@@ -1,0 +1,249 @@
+import React from 'react';
+import { StatusBadge } from './StatusBadge';
+import {
+  X,
+  Layers,
+  CheckCircle2,
+  Clock,
+  Circle,
+  AlertTriangle,
+  GitCommit,
+  ShieldAlert,
+  ListChecks,
+  ChevronRight
+} from 'lucide-react';
+
+export const DetailsPanel = ({
+  selectedNode,
+  nodeDetails,
+  graphStats,
+  onClose,
+  onStatusChange,
+  onSelectNode
+}) => {
+  if (!selectedNode) {
+    // Project Level Overview Panel
+    if (!graphStats) return null;
+
+    return (
+      <aside className="w-80 h-full bg-dark-950 border-l border-white/10 p-4 flex flex-col flex-shrink-0 z-20 glass-panel overflow-y-auto box-border">
+        <div className="flex items-center justify-between pb-3 border-b border-white/10">
+          <div className="flex items-center gap-2 text-slate-200 font-mono text-xs font-semibold tracking-widest uppercase">
+            <Layers className="w-4 h-4 text-slate-400" />
+            Visão Geral do Projeto
+          </div>
+        </div>
+
+        {/* Completion Progress Bar */}
+        <div className="mt-4 p-3.5 rounded-xl bg-white/5 border border-white/10">
+          <div className="flex justify-between items-center mb-2 font-mono text-xs">
+            <span className="text-slate-400 tracking-wider text-[11px]">PROGRESSO GERAL</span>
+            <span className="text-white font-bold text-xs">{graphStats.completion_percentage}%</span>
+          </div>
+          <div className="w-full bg-dark-900 h-2 rounded-full overflow-hidden border border-white/10">
+            <div
+              className="bg-gradient-to-r from-slate-300 to-white h-full rounded-full transition-all duration-500 shadow-sm shadow-white/20"
+              style={{ width: `${graphStats.completion_percentage}%` }}
+            />
+          </div>
+        </div>
+
+        {/* Metrics Grid */}
+        <div className="mt-4 grid grid-cols-2 gap-2.5 font-mono">
+          <div className="p-3 rounded-xl bg-white/5 border border-white/10">
+            <span className="text-[10px] text-slate-400 block mb-1 tracking-wider uppercase">Total de Nós</span>
+            <span className="text-lg font-bold text-white">{graphStats.nodes_count}</span>
+          </div>
+          <div className="p-3 rounded-xl bg-white/5 border border-white/10">
+            <span className="text-[10px] text-slate-400 block mb-1 tracking-wider uppercase">Relacionamentos</span>
+            <span className="text-lg font-bold text-white">{graphStats.relationships_count}</span>
+          </div>
+        </div>
+
+        {/* Breakdown Status list */}
+        <div className="mt-5 space-y-2 font-mono">
+          <h4 className="text-[11px] font-semibold text-slate-400 uppercase tracking-widest mb-2.5">Status dos Elementos</h4>
+          
+          <div className="flex items-center justify-between p-2.5 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-xs">
+            <span className="flex items-center gap-2 text-emerald-400">
+              <CheckCircle2 className="w-3.5 h-3.5" /> Concluídos
+            </span>
+            <span className="font-bold text-slate-200">{graphStats.completed}</span>
+          </div>
+
+          <div className="flex items-center justify-between p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/20 text-xs">
+            <span className="flex items-center gap-2 text-amber-400">
+              <Clock className="w-3.5 h-3.5" /> Em andamento
+            </span>
+            <span className="font-bold text-slate-200">{graphStats.in_progress}</span>
+          </div>
+
+          <div className="flex items-center justify-between p-2.5 rounded-lg bg-indigo-500/10 border border-indigo-500/20 text-xs">
+            <span className="flex items-center gap-2 text-indigo-400">
+              <Circle className="w-3.5 h-3.5" /> Pendentes
+            </span>
+            <span className="font-bold text-slate-200">{graphStats.pending}</span>
+          </div>
+
+          <div className="flex items-center justify-between p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/20 text-xs">
+            <span className="flex items-center gap-2 text-rose-400">
+              <AlertTriangle className="w-3.5 h-3.5" /> Bloqueados
+            </span>
+            <span className="font-bold text-slate-200">{graphStats.blocked}</span>
+          </div>
+        </div>
+
+        <div className="mt-auto pt-4 text-[10px] text-slate-500 text-center font-mono tracking-wider uppercase">
+          💡 Clique em qualquer nó para visualizar detalhes e alterar o status.
+        </div>
+      </aside>
+    );
+  }
+
+  // Selected Node Details Panel (Strict w-80 width to avoid off-screen overflow)
+  const statusOptions = [
+    { value: 'pending', label: '○ Pendente' },
+    { value: 'in_progress', label: '◐ Em andamento' },
+    { value: 'completed', label: '✓ Concluído' },
+    { value: 'blocked', label: '! Bloqueado' }
+  ];
+
+  return (
+    <aside className="w-80 h-full bg-dark-950 border-l border-white/10 p-4 flex flex-col flex-shrink-0 z-20 glass-panel overflow-y-auto box-border">
+      {/* Top Controls */}
+      <div className="flex items-center justify-between pb-3 border-b border-white/10">
+        <button
+          onClick={onClose}
+          className="text-[11px] font-mono text-slate-300 hover:text-white flex items-center gap-1 uppercase tracking-wider font-semibold"
+        >
+          ← Voltar à visão geral
+        </button>
+        <button
+          onClick={onClose}
+          className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 transition-colors"
+        >
+          <X className="w-4 h-4" />
+        </button>
+      </div>
+
+      {/* Node Header */}
+      <div className="mt-3">
+        <div className="flex items-center gap-2 mb-1.5">
+          <span className="text-[9px] font-mono uppercase px-2 py-0.5 rounded-full bg-white/10 border border-white/20 text-slate-200 font-semibold tracking-wider">
+            {selectedNode.type}
+          </span>
+          <span className="text-[9px] font-mono text-slate-400 uppercase">Nível {selectedNode.level}</span>
+        </div>
+        <h3 className="text-sm font-bold text-white font-mono leading-tight uppercase tracking-wide break-words">{selectedNode.name}</h3>
+      </div>
+
+      {/* Interactive Status Selector */}
+      <div className="mt-4 p-3 rounded-xl bg-white/5 border border-white/10">
+        <label className="text-[10px] font-mono text-slate-400 block mb-2 font-semibold tracking-wider uppercase">Status de Desenvolvimento</label>
+        <div className="grid grid-cols-2 gap-1.5 font-mono text-[10px]">
+          {statusOptions.map((opt) => (
+            <button
+              key={opt.value}
+              onClick={() => onStatusChange(selectedNode.id, opt.value)}
+              className={`px-2 py-1.5 rounded-lg border text-left transition-all truncate ${
+                selectedNode.status === opt.value
+                  ? 'bg-white/20 border-slate-300 text-white font-bold shadow-md silver-border-glow'
+                  : 'bg-dark-900 border-white/10 text-slate-400 hover:border-white/20 hover:text-slate-200'
+              }`}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Description */}
+      <div className="mt-4">
+        <h4 className="text-[10px] font-mono font-semibold text-slate-400 uppercase tracking-widest mb-1.5">Descrição</h4>
+        <div className="p-3 rounded-xl bg-white/5 border border-white/10 text-[11px] text-slate-300 leading-relaxed font-sans break-words max-h-36 overflow-y-auto">
+          {selectedNode.description || 'Nenhuma descrição detalhada disponível.'}
+        </div>
+      </div>
+
+      {/* Dependencies Section ("Depende de") */}
+      <div className="mt-4">
+        <h4 className="text-[10px] font-mono font-semibold text-slate-400 uppercase tracking-widest mb-1.5 flex items-center gap-1.5">
+          <GitCommit className="w-3.5 h-3.5 text-slate-300" />
+          Depende de ({nodeDetails?.depends_on?.length || 0})
+        </h4>
+        {nodeDetails?.depends_on?.length > 0 ? (
+          <div className="space-y-1.5">
+            {nodeDetails.depends_on.map((dep) => (
+              <div
+                key={dep.id}
+                onClick={() => onSelectNode(dep)}
+                className="p-2 rounded-lg bg-white/5 border border-white/10 hover:border-white/25 flex items-center justify-between cursor-pointer transition-colors group"
+              >
+                <div className="flex items-center gap-1.5 min-w-0 pr-1">
+                  <ChevronRight className="w-3 h-3 text-slate-400 group-hover:translate-x-0.5 transition-transform flex-shrink-0" />
+                  <span className="text-[11px] font-mono text-slate-200 truncate">{dep.name}</span>
+                </div>
+                <StatusBadge status={dep.status} showSymbolOnly={true} />
+              </div>
+            ))}
+          </div>
+        ) : (
+          <p className="text-[10px] font-mono text-slate-500 italic p-2 bg-white/5 rounded border border-white/5">
+            Nenhuma dependência direta identificada.
+          </p>
+        )}
+      </div>
+
+      {/* Impacted Nodes ("Bloqueia") */}
+      <div className="mt-4">
+        <h4 className="text-[10px] font-mono font-semibold text-slate-400 uppercase tracking-widest mb-1.5 flex items-center gap-1.5">
+          <ShieldAlert className="w-3.5 h-3.5 text-rose-400" />
+          Bloqueia ({nodeDetails?.blocks?.length || 0})
+        </h4>
+        {nodeDetails?.blocks?.length > 0 ? (
+          <div className="space-y-1.5">
+            {nodeDetails.blocks.map((blk) => (
+              <div
+                key={blk.id}
+                onClick={() => onSelectNode(blk)}
+                className="p-2 rounded-lg bg-white/5 border border-white/10 hover:border-white/25 flex items-center justify-between cursor-pointer transition-colors group"
+              >
+                <div className="flex items-center gap-1.5 min-w-0 pr-1">
+                  <ChevronRight className="w-3 h-3 text-rose-400 group-hover:translate-x-0.5 transition-transform flex-shrink-0" />
+                  <span className="text-[11px] font-mono text-slate-200 truncate">{blk.name}</span>
+                </div>
+                <StatusBadge status={blk.status} showSymbolOnly={true} />
+              </div>
+            ))}
+          </div>
+        ) : (
+          <p className="text-[10px] font-mono text-slate-500 italic p-2 bg-white/5 rounded border border-white/5">
+            Não bloqueia outros elementos.
+          </p>
+        )}
+      </div>
+
+      {/* Sub-steps / Children */}
+      {nodeDetails?.sub_nodes?.length > 0 && (
+        <div className="mt-4">
+          <h4 className="text-[10px] font-mono font-semibold text-slate-400 uppercase tracking-widest mb-1.5 flex items-center gap-1.5">
+            <ListChecks className="w-3.5 h-3.5 text-amber-400" />
+            Etapas Filhas ({nodeDetails.sub_nodes.length})
+          </h4>
+          <div className="space-y-1.5">
+            {nodeDetails.sub_nodes.map((sub) => (
+              <div
+                key={sub.id}
+                onClick={() => onSelectNode(sub)}
+                className="p-2 rounded-lg bg-white/5 border border-white/10 flex items-center justify-between cursor-pointer hover:bg-white/10"
+              >
+                <span className="text-[11px] font-mono text-slate-300 truncate pr-1">{sub.name}</span>
+                <StatusBadge status={sub.status} showSymbolOnly={true} />
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </aside>
+  );
+};

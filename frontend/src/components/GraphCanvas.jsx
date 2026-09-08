@@ -1,0 +1,324 @@
+import React, { useEffect, useRef } from 'react';
+import cytoscape from 'cytoscape';
+import dagre from 'cytoscape-dagre';
+import { X } from 'lucide-react';
+
+if (!cytoscape.prototype._dagreRegistered) {
+  cytoscape.use(dagre);
+  cytoscape.prototype._dagreRegistered = true;
+}
+
+// Vibrant High-Contrast Development Status Palette (Green, Amber, Blue, Red)
+const STATUS_NODE_STYLES = {
+  completed: { bg: '#059669', border: '#34d399', text: '#ffffff', glow: 'rgba(52, 211, 153, 0.75)' },
+  in_progress: { bg: '#d97706', border: '#fbbf24', text: '#ffffff', glow: 'rgba(251, 191, 36, 0.75)' },
+  pending: { bg: '#3b82f6', border: '#93c5fd', text: '#ffffff', glow: 'rgba(147, 197, 253, 0.75)' },
+  blocked: { bg: '#dc2626', border: '#fca5a5', text: '#ffffff', glow: 'rgba(252, 165, 165, 0.75)' }
+};
+
+const NODE_LEVEL_SIZES = {
+  0: 92, // Project
+  1: 78, // Module
+  2: 66, // Feature / Requirement
+  3: 54  // Step / Task
+};
+
+export const GraphCanvas = ({
+  graphData,
+  selectedNode,
+  onSelectNode,
+  onResetAllFilters,
+  searchQuery,
+  filterStatus,
+  filterLevel,
+  zoomResetTrigger
+}) => {
+  const containerRef = useRef(null);
+  const cyRef = useRef(null);
+  const selectCallbackRef = useRef(onSelectNode);
+
+  useEffect(() => {
+    selectCallbackRef.current = onSelectNode;
+  }, [onSelectNode]);
+
+  // Global ESC key listener to clear selection & restore default overview with 100% bright status colors
+  useEffect(() => {
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        if (onResetAllFilters) onResetAllFilters();
+        if (selectCallbackRef.current) selectCallbackRef.current(null);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [onResetAllFilters]);
+
+  // Initialize Cytoscape and layout ONLY when graph data or filter parameters change
+  useEffect(() => {
+    if (!containerRef.current || !graphData || !graphData.nodes) return;
+
+    // Filter nodes according to level & status
+    const filteredNodes = graphData.nodes.filter((node) => {
+      if (filterStatus !== 'all' && node.status !== filterStatus) return false;
+      if (filterLevel === 'macro' && node.level > 1) return false;
+      if (filterLevel === 'micro' && node.level <= 1) return false;
+      return true;
+    });
+
+    const nodeIds = new Set(filteredNodes.map((n) => n.id));
+
+    // Filter edges
+    const filteredEdges = graphData.edges.filter(
+      (e) => nodeIds.has(e.source) && nodeIds.has(e.target)
+    );
+
+    const cyElements = [
+      ...filteredNodes.map((node) => {
+        const statusStyle = STATUS_NODE_STYLES[node.status] || STATUS_NODE_STYLES.pending;
+        const size = NODE_LEVEL_SIZES[node.level] || 64;
+        const isSearchMatch = searchQuery && node.name.toLowerCase().includes(searchQuery.toLowerCase());
+
+        return {
+          data: {
+            id: node.id,
+            label: node.name,
+            type: node.type,
+            status: node.status,
+            level: node.level,
+            rawNode: node,
+            bg: statusStyle.bg,
+            border: isSearchMatch ? '#fbbf24' : statusStyle.border,
+            borderWidth: isSearchMatch ? 4 : 2.5,
+            textColor: statusStyle.text,
+            size: size,
+            glow: isSearchMatch ? '#fbbf24' : statusStyle.glow
+          }
+        };
+      }),
+
+      ...filteredEdges.map((edge, idx) => {
+        const edgeColor =
+          edge.type === 'depende_de'
+            ? '#f59e0b'
+            : edge.type === 'bloqueia'
+            ? '#f43f5e'
+            : '#38bdf8';
+
+        return {
+          data: {
+            id: `edge_${edge.source}_${edge.target}_${idx}`,
+            source: edge.source,
+            target: edge.target,
+            edgeLabel: edge.type === 'depende_de' ? 'depende de' : edge.type === 'bloqueia' ? 'bloqueia' : '',
+            edgeType: edge.type,
+            edgeColor: edgeColor
+          }
+        };
+      })
+    ];
+
+    if (cyRef.current) {
+      cyRef.current.destroy();
+    }
+
+    const cy = cytoscape({
+      container: containerRef.current,
+      elements: cyElements,
+      style: [
+        {
+          selector: 'node',
+          style: {
+            'background-color': 'data(bg)',
+            'border-color': 'data(border)',
+            'border-width': 'data(borderWidth)',
+            'color': 'data(textColor)',
+            'label': 'data(label)',
+            'shape': 'ellipse',
+            'width': 'data(size)',
+            'height': 'data(size)',
+            'font-size': node => (node.data('level') === 0 ? '11px' : node.data('level') === 1 ? '10px' : '9.5px'),
+            'font-weight': 500, // Sleek medium weight instead of heavy bold
+            'text-valign': 'center',
+            'text-halign': 'center',
+            'text-wrap': 'wrap',
+            'text-max-width': node => `${node.data('size') - 12}px`,
+            'font-family': 'Inter, sans-serif',
+            'shadow-blur': 18,
+            'shadow-color': 'data(glow)',
+            'shadow-opacity': 0.7,
+            'text-outline-color': '#000000',
+            'text-outline-width': 1.5, // Refined outline width
+            'text-outline-opacity': 0.85,
+            'opacity': 1.0,
+            'transition-property': 'opacity, shadow-blur, border-width, border-color',
+            'transition-duration': '0.2s'
+          }
+        },
+        {
+          selector: 'edge',
+          style: {
+            'width': 2.5,
+            'line-color': 'data(edgeColor)',
+            'target-arrow-color': 'data(edgeColor)',
+            'target-arrow-shape': 'triangle',
+            'arrow-scale': 1.1,
+            'curve-style': 'bezier',
+            'opacity': 0.85,
+            'label': 'data(edgeLabel)',
+            'font-size': '8.5px',
+            'font-weight': 500,
+            'color': '#cbd5e1',
+            'text-outline-color': '#000000',
+            'text-outline-width': 2,
+            'text-background-color': '#050507',
+            'text-background-opacity': 0.85,
+            'text-background-padding': '3px',
+            'text-background-shape': 'round-rectangle',
+            'text-rotation': 'autorotate',
+            'transition-property': 'opacity, width, line-color',
+            'transition-duration': '0.2s'
+          }
+        },
+        {
+          selector: 'node:selected',
+          style: {
+            'border-width': 5,
+            'border-color': '#ffffff',
+            'shadow-blur': 30,
+            'shadow-color': '#ffffff',
+            'shadow-opacity': 1,
+            'opacity': 1.0
+          }
+        },
+        {
+          selector: 'node.dimmed',
+          style: {
+            'opacity': 0.25,
+            'shadow-opacity': 0.15
+          }
+        },
+        {
+          selector: 'edge.dimmed',
+          style: {
+            'opacity': 0.12
+          }
+        },
+        {
+          selector: 'edge.highlighted-edge',
+          style: {
+            'width': 4,
+            'opacity': 1.0,
+            'line-color': '#ffffff',
+            'target-arrow-color': '#ffffff'
+          }
+        }
+      ],
+      layout: {
+        name: 'cose',
+        animate: false, // Deterministic static placement so nodes never shift on selection
+        fit: true,
+        padding: 50,
+        randomize: false,
+        componentSpacing: 100,
+        nodeOverlap: 20,
+        idealEdgeLength: 110,
+        edgeElasticity: 100,
+        nestingFactor: 5,
+        gravity: 80,
+        numIter: 1000
+      }
+    });
+
+    cy.on('tap', 'node', (evt) => {
+      const node = evt.target;
+      const raw = node.data('rawNode');
+      if (selectCallbackRef.current) {
+        selectCallbackRef.current(raw);
+      }
+    });
+
+    cy.on('tap', (evt) => {
+      if (evt.target === cy) {
+        if (selectCallbackRef.current) {
+          selectCallbackRef.current(null);
+        }
+      }
+    });
+
+    cyRef.current = cy;
+
+    return () => {
+      if (cyRef.current) {
+        cyRef.current.destroy();
+      }
+    };
+  }, [graphData, filterStatus, filterLevel, searchQuery]);
+
+  // Handle Zoom Reset Trigger
+  useEffect(() => {
+    if (cyRef.current) {
+      cyRef.current.animate({
+        fit: { eles: cyRef.current.elements(), padding: 40 }
+      }, { duration: 300 });
+    }
+  }, [zoomResetTrigger]);
+
+  // Handle container resize when left sidebar collapses/expands
+  useEffect(() => {
+    if (cyRef.current) {
+      setTimeout(() => {
+        if (cyRef.current) cyRef.current.resize();
+      }, 350);
+    }
+  }, [graphData]);
+
+  // Selection sync: Highlights clicked node & direct sub-graph, gently dims unrelated nodes (opacity: 0.25)
+  useEffect(() => {
+    if (!cyRef.current) return;
+    const cy = cyRef.current;
+
+    cy.batch(() => {
+      cy.nodes().unselect();
+      cy.elements().removeClass('dimmed highlighted-edge');
+
+      if (selectedNode) {
+        const cyNode = cy.getElementById(selectedNode.id);
+        if (cyNode.length > 0) {
+          cyNode.select();
+          const connectedEdges = cyNode.connectedEdges();
+          const connectedNodes = connectedEdges.connectedNodes();
+          const subGraph = cyNode.union(connectedNodes).union(connectedEdges);
+          
+          cy.elements().difference(subGraph).addClass('dimmed');
+          connectedEdges.addClass('highlighted-edge');
+        }
+      }
+    });
+  }, [selectedNode]);
+
+  return (
+    <div className="w-full h-full relative bg-black overflow-hidden">
+      {/* Starlink Space Grid Dots */}
+      <div className="absolute inset-0 bg-[radial-gradient(#27272a_1px,transparent_1px)] [background-size:32px_32px] opacity-40 pointer-events-none" />
+
+      {/* Floating Action Button to Reset Selection & Restore Default View */}
+      {selectedNode && (
+        <div className="absolute top-4 left-4 z-20 flex items-center gap-2">
+          <button
+            onClick={() => {
+              if (onResetAllFilters) onResetAllFilters();
+              onSelectNode(null);
+            }}
+            className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-dark-950/90 border border-white/25 text-white text-xs font-mono font-medium shadow-2xl hover:bg-white/15 hover:border-white/40 transition-all silver-border-glow backdrop-blur-md cursor-pointer"
+          >
+            <X className="w-4 h-4 text-slate-300" />
+            <span>Restaurar Visão Geral <span className="text-[10px] text-slate-400 font-mono">(ESC)</span></span>
+          </button>
+        </div>
+      )}
+
+      {/* Cytoscape DOM Canvas */}
+      <div ref={containerRef} className="w-full h-full relative z-10 cursor-grab active:cursor-grabbing" />
+    </div>
+  );
+};
