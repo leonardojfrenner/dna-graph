@@ -9,3 +9,9 @@ api_key.txt
 api-key.txt
 .env
 .DS_Store
+
+# DNA Graph local index
+.dna-graph/index.sqlite
+
+samples/
+plan/

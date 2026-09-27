@@ -4,13 +4,17 @@ import { Header } from './components/Header';
 import { GraphCanvas } from './components/GraphCanvas';
 import { DetailsPanel } from './components/DetailsPanel';
 import { ProcessingModal } from './components/ProcessingModal';
+import { ScanModal } from './components/ScanModal';
+import { TextGraphModal } from './components/TextGraphModal';
+import { CognitiveContextModal } from './components/CognitiveContextModal';
 import {
   checkHealth,
   fetchDatabases,
   fetchDatabaseGraph,
   processDatabase,
   fetchNodeDetails,
-  updateNodeStatus
+  updateNodeStatus,
+  clearProjectData
 } from './services/api';
 import { AlertCircle } from 'lucide-react';
 
@@ -18,29 +22,30 @@ export default function App() {
   const [databases, setDatabases] = useState([]);
   const [selectedDbId, setSelectedDbId] = useState(null);
   const [graphData, setGraphData] = useState(null);
-  
-  // Single Source of Truth for Navigation State (Immutable String ID)
+
   const [selectedNodeId, setSelectedNodeId] = useState(null);
   const [nodeDetails, setNodeDetails] = useState(null);
-  
+
   const [searchQuery, setSearchQuery] = useState('');
   const [filterStatus, setFilterStatus] = useState('all');
   const [filterLevel, setFilterLevel] = useState('all');
+  const [activeVisualLayer, setActiveVisualLayer] = useState(1);
 
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
+  const [isScanModalOpen, setIsScanModalOpen] = useState(false);
+  const [isTextModalOpen, setIsTextModalOpen] = useState(false);
+  const [isCognitiveModalOpen, setIsCognitiveModalOpen] = useState(false);
   const [apiConnected, setApiConnected] = useState(false);
   const [llmModel, setLlmModel] = useState('');
   const [zoomResetTrigger, setZoomResetTrigger] = useState(0);
   const [errorMessage, setErrorMessage] = useState(null);
 
-  // Derive active selected node directly from graphData and selectedNodeId (100% reference stability)
   const selectedNode = useMemo(() => {
     if (!graphData || !graphData.nodes || !selectedNodeId) return null;
     return graphData.nodes.find((n) => n.id === selectedNodeId) || null;
   }, [graphData, selectedNodeId]);
 
-  // Health check & Initial DB list
   const loadInitialData = useCallback(async () => {
     try {
       const health = await checkHealth();
@@ -51,7 +56,9 @@ export default function App() {
       setDatabases(dbs);
 
       if (dbs.length > 0 && !selectedDbId) {
-        setSelectedDbId(dbs[0].id);
+        // Default to ecommerce-system sample or first available project
+        const defaultDb = dbs.find(d => d.id === 'ecommerce-system') || dbs[0];
+        setSelectedDbId(defaultDb.id);
       }
     } catch (err) {
       setApiConnected(false);
@@ -63,7 +70,6 @@ export default function App() {
     loadInitialData();
   }, [loadInitialData]);
 
-  // Load active database graph
   const loadGraph = useCallback(async (dbId) => {
     if (!dbId) return;
     setErrorMessage(null);
@@ -73,7 +79,7 @@ export default function App() {
       setSelectedNodeId(null);
       setNodeDetails(null);
     } catch (err) {
-      setErrorMessage(`Erro ao carregar o grafo da base ${dbId}.`);
+      setErrorMessage(`Erro ao carregar o grafo do projeto ${dbId}.`);
     }
   }, []);
 
@@ -83,16 +89,15 @@ export default function App() {
     }
   }, [selectedDbId, loadGraph]);
 
-  // Reset all filters to default overview
   const handleResetAllFilters = useCallback(() => {
     setSearchQuery('');
     setFilterStatus('all');
     setFilterLevel('all');
+    setActiveVisualLayer(1);
     setSelectedNodeId(null);
     setNodeDetails(null);
   }, []);
 
-  // Handle Reprocess
   const handleReprocess = async (dbId = selectedDbId) => {
     if (!dbId) return;
     setIsProcessing(true);
@@ -103,17 +108,53 @@ export default function App() {
       setSelectedNodeId(null);
       setNodeDetails(null);
 
-      // Refresh DB list
       const dbs = await fetchDatabases();
       setDatabases(dbs);
     } catch (err) {
-      setErrorMessage(`Erro ao processar a base com GraphRAG: ${err.message || 'Verifique as configurações'}`);
+      setErrorMessage(`Erro ao re-indexar projeto com Tree-sitter: ${err.message || 'Verifique o diretório'}`);
     } finally {
       setIsProcessing(false);
     }
   };
 
-  // Handle Node selection by string ID (Deterministic)
+  const handleClearDb = async (dbId = selectedDbId) => {
+    if (!dbId) return;
+    const targetDb = databases.find(d => d.id === dbId);
+    const dbTitle = targetDb?.title || dbId;
+
+    const confirmWipe = window.confirm(
+      `Deseja realmente excluir e remover o projeto "${dbTitle}" do menu lateral?\n\nTodos os dados indexados e o conhecimento do repositório serão apagados e ele sairá da lista.`
+    );
+
+    if (!confirmWipe) return;
+
+    setIsProcessing(true);
+    setErrorMessage(null);
+    try {
+      await clearProjectData(dbId);
+
+      const dbs = await fetchDatabases();
+      setDatabases(dbs);
+
+      if (selectedDbId === dbId) {
+        const remainingDbs = dbs.filter(d => d.id !== dbId);
+        const nextDbId = remainingDbs.length > 0 ? remainingDbs[0].id : null;
+        setSelectedDbId(nextId => nextDbId);
+        if (nextDbId) {
+          await loadGraph(nextDbId);
+        } else {
+          setGraphData(null);
+        }
+      }
+      setSelectedNodeId(null);
+      setNodeDetails(null);
+    } catch (err) {
+      setErrorMessage(`Erro ao excluir projeto ${dbTitle}: ${err.message || 'Falha no servidor'}`);
+    } finally {
+      setIsProcessing(false);
+    }
+  };
+
   const handleSelectNode = async (node) => {
     const targetId = typeof node === 'string' ? node : node?.id || null;
     setSelectedNodeId(targetId);
@@ -131,14 +172,12 @@ export default function App() {
     }
   };
 
-  // Handle Status Update via immutable Node ID
   const handleStatusChange = async (nodeId, newStatus) => {
     if (!selectedDbId || !nodeId) return;
     try {
       const updatedGraph = await updateNodeStatus(selectedDbId, nodeId, newStatus);
       setGraphData(updatedGraph);
 
-      // Refresh DB list metrics
       const dbs = await fetchDatabases();
       setDatabases(dbs);
     } catch (err) {
@@ -146,25 +185,32 @@ export default function App() {
     }
   };
 
+  const handleScanComplete = async (newProjectId) => {
+    const dbs = await fetchDatabases();
+    setDatabases(dbs);
+    if (newProjectId) {
+      setSelectedDbId(newProjectId);
+    }
+  };
+
   const currentDb = databases.find((d) => d.id === selectedDbId);
 
   return (
     <div className="flex h-screen w-screen overflow-hidden bg-dark-950 text-slate-100 font-sans">
-      {/* Sidebar (Collapsible) */}
       {!isSidebarCollapsed && (
         <Sidebar
           databases={databases}
           selectedDb={currentDb}
           onSelectDb={(id) => setSelectedDbId(id)}
           onReprocessDb={(id) => handleReprocess(id)}
+          onClearDb={(id) => handleClearDb(id)}
+          onOpenScanModal={() => setIsScanModalOpen(true)}
           isProcessing={isProcessing}
           onToggleSidebar={() => setIsSidebarCollapsed(true)}
         />
       )}
 
-      {/* Main Workspace */}
       <div className="flex-1 flex flex-col h-full relative overflow-hidden min-w-0">
-        {/* Header */}
         <Header
           currentDb={currentDb}
           searchQuery={searchQuery}
@@ -173,19 +219,24 @@ export default function App() {
           onFilterStatusChange={setFilterStatus}
           filterLevel={filterLevel}
           onFilterLevelChange={setFilterLevel}
+          activeVisualLayer={activeVisualLayer}
+          onSelectVisualLayer={setActiveVisualLayer}
           onResetZoom={() => {
             setZoomResetTrigger((prev) => prev + 1);
             handleResetAllFilters();
           }}
           onReprocess={() => handleReprocess()}
+          onClearDb={() => handleClearDb()}
+          onOpenScanModal={() => setIsScanModalOpen(true)}
+          onOpenTextModal={() => setIsTextModalOpen(true)}
+          onOpenCognitiveModal={() => setIsCognitiveModalOpen(true)}
           isProcessing={isProcessing}
           isSidebarCollapsed={isSidebarCollapsed}
           onToggleSidebar={() => setIsSidebarCollapsed((prev) => !prev)}
         />
 
-        {/* Error Toast */}
         {errorMessage && (
-          <div className="absolute top-20 left-6 right-6 z-30 p-4 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 font-mono text-xs flex items-center justify-between shadow-xl">
+          <div className="absolute top-24 left-6 right-6 z-30 p-4 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 font-mono text-xs flex items-center justify-between shadow-xl">
             <div className="flex items-center gap-2">
               <AlertCircle className="w-4 h-4 text-rose-400 flex-shrink-0" />
               <span>{errorMessage}</span>
@@ -199,9 +250,7 @@ export default function App() {
           </div>
         )}
 
-        {/* Canvas & Details Panel Container */}
         <div className="flex-1 flex h-full relative overflow-hidden min-w-0">
-          {/* Neo4j Style Interactive Graph Canvas */}
           <main className="flex-1 h-full relative min-w-0">
             <GraphCanvas
               graphData={graphData}
@@ -211,15 +260,16 @@ export default function App() {
               searchQuery={searchQuery}
               filterStatus={filterStatus}
               filterLevel={filterLevel}
+              activeVisualLayer={activeVisualLayer}
               zoomResetTrigger={zoomResetTrigger}
             />
           </main>
 
-          {/* Details Drawer (Always fixed w-80, min-w-[320px], flex-shrink-0) */}
           <DetailsPanel
             selectedNode={selectedNode}
             nodeDetails={nodeDetails}
             graphStats={graphData?.stats}
+            selectedDbId={selectedDbId}
             onClose={() => handleSelectNode(null)}
             onStatusChange={handleStatusChange}
             onSelectNode={handleSelectNode}
@@ -227,8 +277,24 @@ export default function App() {
         </div>
       </div>
 
-      {/* Processing Modal */}
       <ProcessingModal isOpen={isProcessing} baseName={currentDb?.title} />
+      <ScanModal
+        isOpen={isScanModalOpen}
+        onClose={() => setIsScanModalOpen(false)}
+        onScanComplete={handleScanComplete}
+      />
+      <TextGraphModal
+        isOpen={isTextModalOpen}
+        onClose={() => setIsTextModalOpen(false)}
+        graphData={graphData}
+        currentDb={currentDb}
+      />
+      <CognitiveContextModal
+        isOpen={isCognitiveModalOpen}
+        onClose={() => setIsCognitiveModalOpen(false)}
+        selectedDbId={selectedDbId}
+        projectTitle={currentDb?.title}
+      />
     </div>
   );
 }
