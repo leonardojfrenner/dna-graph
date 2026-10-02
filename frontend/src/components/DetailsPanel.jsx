@@ -8,21 +8,16 @@ import {
   Circle,
   AlertTriangle,
   GitCommit,
-  ShieldAlert,
   ChevronRight,
-  Flame,
   GitBranch,
   FileCode,
-  BookOpen,
   AlertCircle,
-  GitPullRequest,
   CheckCircle,
   Activity,
   Sparkles,
   Bot,
   TrendingUp,
-  Target,
-  Share2
+  Target
 } from 'lucide-react';
 import { fetchNodeSubgraph, investigateNodeWithAgent } from '../services/api';
 
@@ -260,6 +255,24 @@ export const DetailsPanel = ({
               {selectedNode.description || `Símbolo '${selectedNode.name}' indexado via AST.`}
             </p>
           </div>
+
+          {meta.sub_items && meta.sub_items.length > 0 && (
+            <div className="p-3.5 rounded-xl bg-white/5 border border-white/10 space-y-2 font-mono">
+              <h4 className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">
+                Componentes e Fontes Mapeadas
+              </h4>
+              <div className="flex flex-wrap gap-1.5 pt-1">
+                {meta.sub_items.map((item, idx) => (
+                  <span
+                    key={idx}
+                    className="px-2.5 py-1 rounded-lg bg-blue-500/10 border border-blue-500/30 text-blue-300 text-[11px] font-medium"
+                  >
+                    ✦ {item}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
 
           <div className="p-3.5 rounded-xl bg-white/5 border border-white/10 space-y-2">
             <h4 className="text-[10px] font-mono font-bold text-slate-400 uppercase tracking-widest">

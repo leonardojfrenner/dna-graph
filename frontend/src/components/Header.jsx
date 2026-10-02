@@ -146,8 +146,8 @@ export const Header = ({
           </span>
 
           {[
-            { id: 1, label: '1. Visão Geral (Macro)' },
-            { id: 2, label: '2. Arquitetura & Entidades' },
+            { id: 1, label: '1. Visão Geral (Ideia & Ecossistema)' },
+            { id: 2, label: '2. Módulos & Arquitetura' },
             { id: 3, label: '3. Componentes' },
             { id: 4, label: '4. Grafo Detalhado (AST)' }
           ].map((layer) => (
@@ -168,19 +168,15 @@ export const Header = ({
         {/* Natural Progression Flow Indicator */}
         <div className="hidden lg:flex items-center gap-1 text-[10px] text-slate-400 font-mono tracking-tight">
           <Compass className="w-3 h-3 text-emerald-400 mr-0.5" />
-          <span className="text-slate-300">visão geral</span>
+          <span className="text-slate-300">ideia & ecossistema</span>
           <span className="text-slate-600">→</span>
-          <span className="text-slate-300">arquitetura</span>
+          <span className="text-slate-300">módulos & arquitetura</span>
           <span className="text-slate-600">→</span>
-          <span className="text-slate-300">componente</span>
+          <span className="text-slate-300">componentes</span>
           <span className="text-slate-600">→</span>
-          <span className="text-slate-300">relações</span>
+          <span className="text-slate-300">relações ast</span>
           <span className="text-slate-600">→</span>
-          <span className="text-slate-300">complexidade</span>
-          <span className="text-slate-600">→</span>
-          <span className="text-slate-300">histórico</span>
-          <span className="text-slate-600">→</span>
-          <span className="text-purple-300 font-semibold">análise (IA)</span>
+          <span className="text-purple-300 font-semibold">análise (ia)</span>
         </div>
       </div>
     </header>

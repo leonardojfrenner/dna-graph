@@ -1,5 +1,5 @@
 import React from 'react';
-import { Database, RefreshCw, Layers, CheckCircle2, Clock, PanelLeftClose, FolderGit2, Plus, Trash2 } from 'lucide-react';
+import { Database, RefreshCw, Layers, CheckCircle2, Clock, PanelLeftClose, FolderGit2, Trash2 } from 'lucide-react';
 
 export const Sidebar = ({
   databases,

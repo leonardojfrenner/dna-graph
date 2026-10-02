@@ -29,17 +29,17 @@ export const scanProjectDirectory = async (projectPath, projectId = null, forceR
     project_path: projectPath,
     project_id: projectId,
     force_reindex: forceReindex
-  });
+  }, { timeout: 180000 });
   return res.data;
 };
 
 export const fetchDatabaseGraph = async (databaseId) => {
-  const res = await api.get(`/projects/${databaseId}/graph`);
+  const res = await api.get(`/projects/${databaseId}/graph`, { timeout: 180000 });
   return res.data;
 };
 
 export const processDatabase = async (databaseId, reprocess = true) => {
-  const res = await api.post(`/projects/${databaseId}/process?reprocess=${reprocess}`);
+  const res = await api.post(`/projects/${databaseId}/process?reprocess=${reprocess}`, {}, { timeout: 180000 });
   return res.data;
 };
 

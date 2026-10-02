@@ -7,7 +7,10 @@ export const CognitiveContextModal = ({ isOpen, onClose, selectedDbId, projectTi
   const [isLoading, setIsLoading] = useState(false);
 
   useEffect(() => {
-    if (!isOpen || !selectedDbId) return;
+    if (!isOpen || !selectedDbId) {
+      setContextData(null);
+      return;
+    }
 
     const loadContext = async () => {
       setIsLoading(true);

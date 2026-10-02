@@ -18,6 +18,8 @@ import {
 } from './services/api';
 import { AlertCircle } from 'lucide-react';
 
+import { CognitiveOverviewCanvas } from './components/CognitiveOverviewCanvas';
+
 export default function App() {
   const [databases, setDatabases] = useState([]);
   const [selectedDbId, setSelectedDbId] = useState(null);
@@ -148,6 +150,7 @@ export default function App() {
       }
       setSelectedNodeId(null);
       setNodeDetails(null);
+      setIsCognitiveModalOpen(false);
     } catch (err) {
       setErrorMessage(`Erro ao excluir projeto ${dbTitle}: ${err.message || 'Falha no servidor'}`);
     } finally {
@@ -252,18 +255,34 @@ export default function App() {
 
         <div className="flex-1 flex h-full relative overflow-hidden min-w-0">
           <main className="flex-1 h-full relative min-w-0">
-            <GraphCanvas
-              graphData={graphData}
-              selectedNode={selectedNode}
-              onSelectNode={handleSelectNode}
-              onResetAllFilters={handleResetAllFilters}
-              searchQuery={searchQuery}
-              filterStatus={filterStatus}
-              filterLevel={filterLevel}
-              activeVisualLayer={activeVisualLayer}
-              zoomResetTrigger={zoomResetTrigger}
-            />
+            {activeVisualLayer === 1 ? (
+              <CognitiveOverviewCanvas
+                currentDb={currentDb}
+                onSelectVisualLayer={setActiveVisualLayer}
+                onSelectNode={handleSelectNode}
+                graphData={graphData}
+                selectedNode={selectedNode}
+                onResetAllFilters={handleResetAllFilters}
+                searchQuery={searchQuery}
+                filterStatus={filterStatus}
+                filterLevel={filterLevel}
+                zoomResetTrigger={zoomResetTrigger}
+              />
+            ) : (
+              <GraphCanvas
+                graphData={graphData}
+                selectedNode={selectedNode}
+                onSelectNode={handleSelectNode}
+                onResetAllFilters={handleResetAllFilters}
+                searchQuery={searchQuery}
+                filterStatus={filterStatus}
+                filterLevel={filterLevel}
+                activeVisualLayer={activeVisualLayer}
+                zoomResetTrigger={zoomResetTrigger}
+              />
+            )}
           </main>
+
 
           <DetailsPanel
             selectedNode={selectedNode}

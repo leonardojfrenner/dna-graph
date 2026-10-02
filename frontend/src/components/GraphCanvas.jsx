@@ -1,7 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import cytoscape from 'cytoscape';
 import dagre from 'cytoscape-dagre';
-import { X, Flame, ShieldAlert, Zap } from 'lucide-react';
+import { X } from 'lucide-react';
 
 if (!cytoscape.prototype._dagreRegistered) {
   cytoscape.use(dagre);
@@ -61,13 +61,13 @@ export const GraphCanvas = ({
 
       // Progressive Visual Layer filtering
       if (activeVisualLayer === 1) {
-        // Camada 1: Visão Geral (Macro) -> Root (0) e Módulos de Alto Nível (1)
+        // Camada 1: Visão Geral (Macro) -> Raiz do Projeto (Level 0) e Módulos Conceitual do LLM (Level 1)
         if (node.level > 1) return false;
       } else if (activeVisualLayer === 2) {
-        // Camada 2: Arquitetura & Entidades -> Root (0), Módulos (1) e Camadas/Entidades (2)
+        // Camada 2: Arquitetura & Entidades -> Módulos (1) e Camadas/Entidades (2)
         if (node.level > 2) return false;
       } else if (activeVisualLayer === 3) {
-        // Camada 3: Componentes -> Root (0), Módulos (1), Camadas (2) e Arquivos Componentes (3)
+        // Camada 3: Componentes -> Módulos (1), Camadas (2) e Arquivos Componentes (3)
         if (node.level > 3) return false;
       }
       // Camada 4: Grafo Detalhado (AST) -> Todos os níveis (0, 1, 2, 3, 4)
@@ -96,28 +96,70 @@ export const GraphCanvas = ({
         let bg = riskStyle.bg;
         let border = isSearchMatch ? '#fbbf24' : riskStyle.border;
         let glow = isSearchMatch ? '#fbbf24' : riskStyle.glow;
+        let shape = 'ellipse';
 
-        if (node.level === 0) {
-          bg = '#0f172a';
+        if (node.type === 'Project' || node.level === 0) {
+          bg = '#0369a1';
           border = isSearchMatch ? '#fbbf24' : '#38bdf8';
-          glow = isSearchMatch ? '#fbbf24' : 'rgba(56, 189, 248, 0.9)';
+          glow = isSearchMatch ? '#fbbf24' : 'rgba(56, 189, 248, 0.95)';
+          shape = 'ellipse';
+        } else if (node.type === 'Module' || meta.kind === 'cognitive_module') {
+          bg = '#4338ca';
+          border = isSearchMatch ? '#fbbf24' : '#818cf8';
+          glow = isSearchMatch ? '#fbbf24' : 'rgba(129, 140, 248, 0.9)';
+          shape = 'ellipse';
+        } else if (node.type === 'Entity' || meta.kind === 'ast_entity') {
+          bg = '#be185d';
+          border = isSearchMatch ? '#fbbf24' : '#f472b6';
+          glow = isSearchMatch ? '#fbbf24' : 'rgba(244, 114, 182, 0.9)';
+          shape = 'ellipse';
+        } else if (node.type === 'Requirement' || meta.kind === 'cognitive_rule') {
+          bg = '#047857';
+          border = isSearchMatch ? '#fbbf24' : '#34d399';
+          glow = isSearchMatch ? '#fbbf24' : 'rgba(52, 211, 153, 0.9)';
+          shape = 'ellipse';
+        } else if (node.type === 'Input' || meta.kind === 'ecosystem_input') {
+          bg = '#0e7490';
+          border = isSearchMatch ? '#fbbf24' : '#22d3ee';
+          glow = isSearchMatch ? '#fbbf24' : 'rgba(34, 211, 238, 0.85)';
+          shape = 'ellipse';
+        } else if (node.type === 'Processing' || meta.kind === 'ecosystem_processing') {
+          bg = '#b45309';
+          border = isSearchMatch ? '#fbbf24' : '#fbbf24';
+          glow = isSearchMatch ? '#fbbf24' : 'rgba(251, 191, 36, 0.85)';
+          shape = 'ellipse';
+        } else if (node.type === 'Output' || meta.kind === 'ecosystem_output') {
+          bg = '#c2410c';
+          border = isSearchMatch ? '#fbbf24' : '#fb923c';
+          glow = isSearchMatch ? '#fbbf24' : 'rgba(251, 146, 60, 0.85)';
+          shape = 'ellipse';
         } else if (node.level === 1) {
           bg = '#1e1b4b';
-          border = isSearchMatch ? '#fbbf24' : '#c084fc';
-          glow = isSearchMatch ? '#fbbf24' : 'rgba(192, 132, 252, 0.85)';
+          border = isSearchMatch ? '#fbbf24' : '#818cf8';
+          glow = isSearchMatch ? '#fbbf24' : 'rgba(129, 140, 248, 0.75)';
+          shape = 'ellipse';
         } else if (node.level === 2) {
           bg = '#064e3b';
           border = isSearchMatch ? '#fbbf24' : '#2dd4bf';
           glow = isSearchMatch ? '#fbbf24' : 'rgba(45, 212, 191, 0.8)';
-        } else if (node.level === 3) {
-          bg = '#1e3a8a';
-          border = isSearchMatch ? '#fbbf24' : '#60a5fa';
-          glow = isSearchMatch ? '#fbbf24' : 'rgba(96, 165, 250, 0.75)';
+          shape = 'ellipse';
         }
 
         let displayName = node.name;
-        if (node.level >= 4 && complexity > 30) {
-          displayName = `${riskStyle.badge} ${node.name} [${complexity}]`;
+        if ((node.type === 'Project' || node.level === 0) && !node.name.includes('🌐')) {
+          displayName = `🌐 ${node.name}`;
+        } else if (node.type === 'Module' && !node.name.includes('📦')) {
+          displayName = `📦 ${node.name}`;
+        } else if (node.type === 'Entity' && !node.name.includes('✦')) {
+          displayName = `✦ ${node.name}`;
+        } else if (node.type === 'Requirement' && !node.name.includes('📜')) {
+          displayName = `📜 ${node.name}`;
+        } else if ((node.type === 'Input' || meta.kind === 'ecosystem_input') && !node.name.includes('📥')) {
+          displayName = `📥 ${node.name}`;
+        } else if ((node.type === 'Processing' || meta.kind === 'ecosystem_processing') && !node.name.includes('⚡')) {
+          displayName = `⚡ ${node.name}`;
+        } else if ((node.type === 'Output' || meta.kind === 'ecosystem_output') && !node.name.includes('📤')) {
+          displayName = `📤 ${node.name}`;
         }
 
         return {
@@ -132,9 +174,10 @@ export const GraphCanvas = ({
             rawNode: node,
             bg: bg,
             border: border,
-            borderWidth: isSearchMatch ? 4 : (node.level <= 1 ? 3.5 : 2.5),
+            borderWidth: isSearchMatch ? 5 : (node.level <= 1 ? 4 : 2.5),
             textColor: '#ffffff',
-            size: size,
+            size: node.level === 0 ? 105 : node.level === 1 ? 78 : size,
+            shape: shape,
             glow: glow
           }
         };
@@ -144,23 +187,32 @@ export const GraphCanvas = ({
         let edgeColor = '#38bdf8';
         let lineStyle = 'solid';
 
-        const layer = edge.source_layer || 'ast';
-        if (layer === 'git') {
+        if (edge.type === 'HAS_MODULE') {
+          edgeColor = '#818cf8';
+        } else if (edge.type === 'CONTAINS_ENTITY') {
+          edgeColor = '#f472b6';
+        } else if (edge.type === 'GOVERNED_BY') {
+          edgeColor = '#34d399';
+        } else if (edge.label === 'fontes de entrada' || edge.type === 'fontes_de_entrada') {
+          edgeColor = '#34d399';
+          lineStyle = 'dashed';
+        } else if (edge.label === 'processamento central' || edge.type === 'processamento_central') {
+          edgeColor = '#c084fc';
+          lineStyle = 'solid';
+        } else if (edge.label === 'entregáveis' || edge.type === 'entregaveis') {
           edgeColor = '#fb923c';
           lineStyle = 'dashed';
-        } else if (layer === 'markdown') {
-          edgeColor = '#a855f7';
-          lineStyle = 'dashed';
-        } else if (layer === 'inferred') {
-          edgeColor = '#94a3b8';
-          lineStyle = 'dotted';
         } else {
-          if (edge.type === 'depende_de' || edge.type === 'calls') {
-            edgeColor = '#f59e0b';
-          } else if (edge.type === 'bloqueia') {
-            edgeColor = '#f43f5e';
-          } else if (edge.type === 'contains' || edge.type === 'possui') {
-            edgeColor = '#64748b';
+          const layer = edge.source_layer || 'ast';
+          if (layer === 'git') {
+            edgeColor = '#fb923c';
+            lineStyle = 'dashed';
+          } else if (layer === 'markdown') {
+            edgeColor = '#a855f7';
+            lineStyle = 'dashed';
+          } else if (layer === 'inferred') {
+            edgeColor = '#94a3b8';
+            lineStyle = 'dotted';
           }
         }
 
@@ -169,7 +221,7 @@ export const GraphCanvas = ({
             id: `edge_${edge.source}_${edge.target}_${idx}`,
             source: edge.source,
             target: edge.target,
-            edgeLabel: edge.label || (edge.type === 'depende_de' ? 'chama' : edge.type === 'contains' ? 'declara' : ''),
+            edgeLabel: edge.label || edge.type || 'relates_to',
             edgeType: edge.type,
             edgeColor: edgeColor,
             lineStyle: lineStyle
@@ -194,7 +246,7 @@ export const GraphCanvas = ({
             'border-width': 'data(borderWidth)',
             'color': 'data(textColor)',
             'label': 'data(label)',
-            'shape': 'ellipse',
+            'shape': 'data(shape)',
             'width': 'data(size)',
             'height': 'data(size)',
             'font-size': node => (node.data('level') === 0 ? '11px' : node.data('level') === 1 ? '10px' : '9px'),
@@ -371,24 +423,28 @@ export const GraphCanvas = ({
         </div>
       )}
 
-      {/* Legend Badge Overlay */}
-      <div className="absolute bottom-4 left-4 z-20 hidden md:flex items-center gap-3 p-2.5 rounded-xl bg-dark-900/90 border border-white/10 text-[10px] font-mono text-slate-300 backdrop-blur-md shadow-xl">
-        <span className="text-slate-400 font-semibold uppercase tracking-wider">Complexidade:</span>
-        <div className="flex items-center gap-1.5 text-rose-400">
-          <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse" />
-          <span>🔥 Crítica (75-99)</span>
+      {/* Neo4j Node Types Legend Overlay */}
+      <div className="absolute bottom-4 left-4 z-20 hidden md:flex items-center gap-3 p-2.5 rounded-xl bg-dark-900/90 border border-white/15 text-[10px] font-mono text-slate-300 backdrop-blur-md shadow-2xl">
+        <span className="text-slate-400 font-bold uppercase tracking-wider">Neo4j Nodes:</span>
+        <div className="flex items-center gap-1.5 text-sky-300 font-semibold">
+          <span className="w-2.5 h-2.5 rounded-full bg-sky-500" />
+          <span>:Project</span>
         </div>
-        <div className="flex items-center gap-1.5 text-amber-400">
-          <span className="w-2 h-2 rounded-full bg-amber-500" />
-          <span>⚠️ Alta (50-74)</span>
+        <div className="flex items-center gap-1.5 text-indigo-300 font-semibold">
+          <span className="w-2.5 h-2.5 rounded-full bg-indigo-500" />
+          <span>:Module</span>
         </div>
-        <div className="flex items-center gap-1.5 text-blue-400">
-          <span className="w-2 h-2 rounded-full bg-blue-500" />
-          <span>⚡ Média (30-49)</span>
+        <div className="flex items-center gap-1.5 text-pink-300 font-semibold">
+          <span className="w-2.5 h-2.5 rounded-full bg-pink-500" />
+          <span>:Entity</span>
         </div>
-        <div className="flex items-center gap-1.5 text-emerald-400">
-          <span className="w-2 h-2 rounded-full bg-emerald-500" />
-          <span>✓ Baixa (10-29)</span>
+        <div className="flex items-center gap-1.5 text-emerald-300 font-semibold">
+          <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
+          <span>:Rule</span>
+        </div>
+        <div className="flex items-center gap-1.5 text-amber-300 font-semibold">
+          <span className="w-2.5 h-2.5 rounded-full bg-amber-500" />
+          <span>:Tech</span>
         </div>
       </div>
 

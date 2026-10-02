@@ -1,7 +1,7 @@
 from typing import List, Optional, Dict, Any, Literal
 from pydantic import BaseModel, Field
 
-NodeType = Literal["Project", "Module", "Feature", "Epic", "Requirement", "Step", "Task", "Entity"]
+NodeType = Literal["Project", "Module", "Feature", "Epic", "Requirement", "Step", "Task", "Entity", "Input", "Processing", "Output", "Database"]
 NodeStatus = Literal["pending", "in_progress", "completed", "blocked"]
 EdgeLayer = Literal["ast", "git", "markdown", "inferred"]
 
@@ -136,8 +136,13 @@ class CognitiveContextResponse(BaseModel):
     main_modules: List[str] = Field(default_factory=list)
     technologies: List[str] = Field(default_factory=list)
     integrations: List[str] = Field(default_factory=list)
+    boot_commands: List[str] = Field(default_factory=list)
+    entry_points: List[str] = Field(default_factory=list)
+    ast_entities: List[str] = Field(default_factory=list)
     cognitive_rules_count: int = 0
     cognitive_rules: List[Dict[str, Any]] = Field(default_factory=list)
+    raw_markdown: str = ""
+
 
 
 class AgentInvestigationRequest(BaseModel):
