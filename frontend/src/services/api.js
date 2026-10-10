@@ -7,7 +7,7 @@ const api = axios.create({
   headers: {
     'Content-Type': 'application/json',
   },
-  timeout: 60000
+  timeout: 180000
 });
 
 export const checkHealth = async () => {
@@ -43,3 +43,40 @@ export const updateNodeStatus = async (databaseId, nodeId, status) => {
   const res = await api.put(`/databases/${databaseId}/nodes/${nodeId}/status`, { status });
   return res.data;
 };
+
+export const fetchCurrentProject = async () => {
+  const res = await api.get('/databases/project');
+  return res.data;
+};
+
+export const linkProject = async (projectPath) => {
+  const res = await api.post('/databases/link', { project_path: projectPath });
+  return res.data;
+};
+
+export const deleteDatabase = async (databaseId) => {
+  const res = await api.delete(`/databases/${databaseId}`);
+  return res.data;
+};
+
+export const scanAndIndexProject = async () => {
+  const res = await api.post('/databases/scan-index');
+  return res.data;
+};
+
+export const fetchOverview = async () => {
+  const res = await api.get('/databases/overview');
+  return res.data;
+};
+
+export const fetchNodeEvidence = async (nodeId) => {
+  const res = await api.get(`/databases/node-evidence/${nodeId}`);
+  return res.data;
+};
+
+export const fetchFileContent = async (relativePath) => {
+  const res = await api.get(`/databases/file-content?path=${encodeURIComponent(relativePath)}`);
+  return res.data;
+};
+
+

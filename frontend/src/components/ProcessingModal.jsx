@@ -2,8 +2,6 @@ import React, { useState, useEffect } from 'react';
 import { Sparkles, CheckCircle2, Loader2, Circle } from 'lucide-react';
 
 export const ProcessingModal = ({ isOpen, baseName }) => {
-  if (!isOpen) return null;
-
   const [step, setStep] = useState(1);
 
   useEffect(() => {
@@ -22,6 +20,8 @@ export const ProcessingModal = ({ isOpen, baseName }) => {
       clearTimeout(t3);
     };
   }, [isOpen]);
+
+  if (!isOpen) return null;
 
   const steps = [
     { title: 'Lendo Markdown', status: step > 1 ? 'completed' : step === 1 ? 'active' : 'pending' },

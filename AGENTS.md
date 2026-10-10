@@ -1,0 +1,77 @@
+# AGENTS.md - Diretrizes e Registro de Evolução do Projeto
+
+Este arquivo serve como guia de contexto, regras de desenvolvimento e registro contínuo de progresso para a IA e desenvolvedores no projeto **dna-graph**.
+
+---
+
+## 🎯 Contexto da Branch Atual: `fase003-nova-arquitetura`
+
+* **Objetivo**: Explorar, projetar e implementar uma nova arquitetura para o GraphRAG Project Planner a partir da versão base (v1).
+* **Ponto de Partida**: Commit `fea05ad` (*"iniciando projeto"*).
+* **Data de Início**: 03/10/2026.
+
+---
+
+## 🛠️ Arquitetura de Referência (v1 Baseline)
+
+### Backend (`/api`)
+* **Tecnologias**: Python 3.10+, FastAPI, Pydantic, Uvicorn.
+* **LLM Engine**: OpenRouter API (`google/gemini-3.1-flash-lite`).
+* **Cache**: Arquivos JSON salvos no diretório `.cache/`.
+* **Endpoints Chave**:
+  * `GET /health`: Status da API e configuração do LLM.
+  * `GET /databases`: Lista bases `.md` registradas.
+  * `POST /databases/{id}/process`: Processa o escopo via LLM GraphRAG e gera o grafo JSON.
+  * `GET /databases/{id}/graph`: Retorna o grafo estruturado.
+  * `PUT /databases/{id}/nodes/{node_id}/status`: Atualiza status do nó (`pending`, `in_progress`, `completed`, `blocked`).
+
+### Frontend (`/frontend`)
+* **Tecnologias**: React 18, Vite, Cytoscape.js, Axios, Tailwind CSS.
+* **Componentes Principais**:
+  * `Sidebar.jsx`: Seleção de projetos/bases `.md`.
+  * `Header.jsx`: Métricas de progresso (%) e contadores de status.
+  * `GraphCanvas.jsx`: Visualizador interativo do grafo via Cytoscape.
+  * `DetailsPanel.jsx`: Inspeção de nós, requisitos e alteração de status.
+
+---
+
+## 📋 Regras de Trabalho e Pair Programming
+
+1. **Incrementalismo**: Todas as alterações arquiteturais devem ser feitas por partes, validadas passo a passo.
+2. **Compatibilidade**: Garantir que alterações no backend reflitam com precisão nos schemas Pydantic e nos serviços frontend.
+3. **Validação**: Executar testes / chamadas de verificação após cada módulo modificado.
+4. **Documentação**: Manter este arquivo `AGENTS.md` atualizado com as decisões tomadas e os próximos passos alinhados.
+
+---
+
+## 📌 Log de Progresso e Roadmap
+
+### Status Atual
+- [x] **Restauração da v1**: Branch `fase003-nova-arquitetura` criada a partir de `fea05ad`.
+- [x] **Auditoria e Verificação**: Backend FastAPI (`:8000`) e Frontend (`:5173`) validados e em execução.
+- [x] **Criação do AGENTS.md**: Registro de controle inicial estabelecido.
+- [x] **Vínculo Dinâmico com Projeto Real**: Removido o uso de diretórios estáticos ou exemplos legados. O sistema vincula dinamicamente qualquer repositório real de código via `TARGET_PROJECT_PATH` pela interface (`Sidebar.jsx`).
+- [x] **Interface de Gerenciamento de Projetos (Frontend)**:
+  - Adicionado formulário/campo no [Sidebar.jsx](file:///c:/Users/leona/ws-antigravity/dna-graph/frontend/src/components/Sidebar.jsx) para informar e alterar o caminho do projeto real dinamicamente via `POST /databases/link`.
+  - Adicionado botão de ação "Excluir do DNA Graph" (`Trash2`) para apagar o cache e remover a base do DNA Graph via `DELETE /databases/{id}`.
+
+- [x] **Plano de Arquitetura Cognitiva & Estratégia Mestra**:
+  - Plano de 3 Camadas de Memória em [`plan/arquitetura_cognitiva_plan.md`](file:///c:/Users/leona/ws-antigravity/dna-graph/plan/arquitetura_cognitiva_plan.md).
+  - Análise Estratégica Cruzada em [`plan/analise_cruzada_estrategia.md`](file:///c:/Users/leona/ws-antigravity/dna-graph/plan/analise_cruzada_estrategia.md).
+  - Histórico de Commits & Git Heatmap em [`plan/receita_de_bolo_evolucao_git.md`](file:///c:/Users/leona/ws-antigravity/dna-graph/plan/receita_de_bolo_evolucao_git.md).
+  - **Estratégia Mestra Definitiva (Alinhada com `ideia.md`)**: [`plan/estrategia_mestra_dna_graph.md`](file:///c:/Users/leona/ws-antigravity/dna-graph/plan/estrategia_mestra_dna_graph.md).
+
+- [x] **Fase 1: Mapeador Sintático (AST Engine) + Hashes SQLite + Grafo Mínimo + Overview Agent (Piloto)**
+  - Implementado indexador estático determinístico ([`code_parser_service.py`](file:///c:/Users/leona/ws-antigravity/dna-graph/api/app/services/code_parser_service.py)) e persistência em SQLite ([`sqlite_index_service.py`](file:///c:/Users/leona/ws-antigravity/dna-graph/api/app/services/sqlite_index_service.py) -> `.cache/index.db`).
+  - Implementado agente piloto de Visão Geral ([`overview_agent.py`](file:///c:/Users/leona/ws-antigravity/dna-graph/api/app/services/overview_agent.py)) gerando `.dna-graph/overview.md` com marcadores de rastreabilidade (`[Fato observável]`, `[Documentado]`, `[Inferência IA]`).
+  - Implementado o Grafo Mínimo no `RAGService.build_minimum_pilot_graph` e endpoints `POST /databases/scan-index` e `GET /databases/overview`.
+  - Conectado o botão de ação "Escanear AST & Cérebro" na interface ([`Sidebar.jsx`](file:///c:/Users/leona/ws-antigravity/dna-graph/frontend/src/components/Sidebar.jsx)).
+  - **8 de 8 critérios de aceitação validados com sucesso!**
+- [ ] **Fase 2: Motor de Evolução Git, Índice & Heatmap de Manutenção**
+  - Implementar `git_analyzer_service.py` para extrair histórico de commits, churn por nó, autores, acoplamento temporal e criar o índice de símbolos.
+- [ ] **Fase 3: Agentes Cognitivos & Memória Declarativa (.dna-graph/ Obsidian)**
+  - Implementar agentes LLM incrementais para sintetizar notas `.md` fragmentadas com `frontmatter`, `[[wikilinks]]` e contexto de alteração/risco na pasta `.dna-graph/` do projeto.
+- [ ] **Fase 4: Leitor de Grafo Cognitivo no Backend (Fusão & Métricas de Calor)**
+  - Fazer o merge incremental dos deltas salvos em `.dna-graph/` e das métricas Git para o modelo `GraphResponse` (Nodes, Edges e Heatmaps).
+- [ ] **Fase 5: Interface Interativa, Mapa de Calor & Inspeção de Commits (Frontend React + Cytoscape)**
+  - Ajustar Cytoscape.js para visualização por gradiente de calor (Hotspots), inspeção de commits do Git por nó e simulação de impacto.

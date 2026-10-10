@@ -1,0 +1,633 @@
+==============================================================
+OBSIDIAN PARA DESENVOLVEDORES - SEGUNDO CÉREBRO TÉCNICO
+Versão 2: estratégia do artigo do DevBetortiz + melhorias
+==============================================================
+
+COMO LER ESTE DOCUMENTO
+  [AUTOR]     ideia que vem do artigo "Obsidian para desenvolvedores:
+              criando um segundo cérebro técnico" (devbetortiz,
+              03/10/2026), aqui reescrita com outras palavras.
+  [MELHORIA]  acréscimo ou ajuste que NÃO está no artigo.
+
+IDEIA CENTRAL DA ESTRATÉGIA [AUTOR]
+  O problema do desenvolvedor raramente é falta de informação; é
+  reencontrar o que já aprendeu. A solução é um vault de arquivos
+  Markdown locais, simples, que:
+    - separa trabalho ativo de conhecimento de referência;
+    - guarda o PORQUÊ das decisões, não só o quê;
+    - cresce aos poucos (pasta -> propriedades -> Git -> Dataview ->
+      IA/MCP/RAG);
+    - é fácil de alimentar, ou seja, sobrevive depois da empolgação
+      da primeira semana.
+  "Um segundo cérebro técnico não precisa ser sofisticado. Precisa
+  ser confiável."
+
+
+--------------------------------------------------------------
+1. POR QUE OBSIDIAN FUNCIONA PARA DEV [AUTOR]
+--------------------------------------------------------------
+  - Markdown simples e portátil
+  - Dados locais sob seu controle
+  - Links entre notas com [[wikilinks]]
+  - Blocos de código nativos
+  - Metadados com frontmatter
+  - Versionamento fácil com Git
+  - Automação por plugins e scripts
+  - Boa base para IA, MCP e RAG
+
+  Mentalidade: não é só um app de anotações; é uma camada de
+  documentação pessoal entre o código, os projetos e o que você
+  aprendeu.
+
+
+--------------------------------------------------------------
+2. ESTRUTURA DE PASTAS [AUTOR]
+--------------------------------------------------------------
+  00-Inbox/      captura rápida, sem decidir onde guardar
+  10-Projetos/   uma pasta por projeto ativo (docs, decisões,
+                 troubleshooting, links, próximos passos)
+  20-Areas/      conhecimento contínuo (DevOps, backend, frontend,
+                 banco de dados, segurança, arquitetura, IA)
+  30-Recursos/   referências, tutoriais, ferramentas, bibliotecas,
+                 cursos, conceitos para consultar de novo
+  40-Arquivo/    projetos concluídos e material antigo
+  50-Snippets/   biblioteca de comandos e trechos (bash, sql, docker)
+  60-ADRs/       registros de decisão de arquitetura
+  Templates/     modelos de nota
+
+  [MELHORIA] Regras para a estrutura não virar bagunça:
+  - Máximo de 2 níveis de subpasta dentro de Areas/Recursos. Se
+    precisar de seis níveis para salvar uma nota, simplifique.
+  - Pastas dizem o ESTADO (ativo, referência, arquivado); links dizem
+    o ASSUNTO. Não tente resolver tudo com pastas.
+  - Para ADRs, decida: pasta global 60-ADRs (como no artigo) OU
+    pasta dentro de cada projeto. Escolha uma e mantenha. Se usar a
+    global, ponha sempre a propriedade "project" para filtrar.
+
+
+--------------------------------------------------------------
+3. UMA NOTA PRINCIPAL POR PROJETO [AUTOR]
+--------------------------------------------------------------
+  Cada projeto tem uma nota-índice, ponto de entrada para tudo.
+
+  Modelo:
+    # Projeto: Nome do projeto
+
+    ## Objetivo
+    ## Stack
+    - tecnologias
+    ## Links
+    - [[Infraestrutura do projeto]]
+    - [[Backup]]
+    - [[Deploy]]
+    ## Próximos passos
+    - [ ] tarefa
+
+  [MELHORIA]
+  - Acrescente as seções "Decisões" (links para ADRs), "Problemas
+    conhecidos" e "Como rodar localmente" (comandos de setup).
+    Quem abre o projeto semanas depois, você ou uma IA, se situa em
+    minutos.
+  - Ao concluir, escreva um resumo de lições aprendidas no topo e
+    mova a pasta para 40-Arquivo.
+
+
+--------------------------------------------------------------
+4. REGISTRE DECISÕES DE ARQUITETURA (ADR) [AUTOR]
+--------------------------------------------------------------
+  O dado mais valioso e mais esquecido é POR QUE uma decisão foi
+  tomada.
+
+  Modelo:
+    # ADR-004 - Título da decisão
+
+    ## Contexto
+    ## Decisão
+    ## Motivos
+    - motivo 1
+    ## Consequências
+    - positivas e negativas
+
+  [MELHORIA]
+  - Frontmatter no ADR: type: adr, status (proposed | accepted |
+    superseded), project: [[Projeto]], date.
+  - Seção "Alternativas consideradas" (por que NÃO as outras).
+  - Quando uma decisão for substituída, não apague: mude o status
+    para superseded e linke o ADR novo.
+  - Numere sempre (ADR-001, 002...) para ordenar e citar.
+
+
+--------------------------------------------------------------
+5. BIBLIOTECA DE SNIPPETS [AUTOR]
+--------------------------------------------------------------
+  Obsidian como biblioteca pessoal de comandos. O contexto em volta
+  do código importa tanto quanto o código.
+
+  Modelo:
+    # Docker - limpar imagens não utilizadas
+
+    ```bash
+    docker image prune -a
+    ```
+
+    ## Quando usar
+    ## Atenção
+
+  [MELHORIA]
+  - Propriedades: type: snippet, language/technology, tested: data.
+    Snippet sem data de teste envelhece sem aviso.
+  - Antes de salvar comandos destrutivos (rm, prune, drop), sempre
+    escreva a seção "Atenção" com o que será perdido.
+  - Nunca salve tokens, senhas ou chaves em snippets.
+
+
+--------------------------------------------------------------
+6. DOCUMENTE TROUBLESHOOTING [AUTOR]
+--------------------------------------------------------------
+  Registre o problema enquanto a solução está fresca. Isso cria um
+  histórico pessoal de incidentes e evita resolver o mesmo erro duas
+  vezes.
+
+  Modelo:
+    # Erro: descrição curta
+
+    ## Sintoma
+    ## Diagnóstico
+    (comandos usados, logs)
+    ## Causa
+    ## Solução
+    ## Relacionado
+    [[Nota relacionada]]
+
+  [MELHORIA]
+  - Dê ao título a mensagem de erro real ou o sintoma exato; é o que
+    você vai buscar depois.
+  - Se o mesmo erro aparecer 3 vezes, promova para um runbook (passo
+    a passo operacional) em 20-Areas.
+
+
+--------------------------------------------------------------
+7. TEMPLATES PARA REDUZIR ATRITO [AUTOR]
+--------------------------------------------------------------
+  Se toda nota começa do zero, capturar vira trabalho.
+
+  PROJETO
+    ---
+    type: project
+    status: active
+    created: {{date}}
+    tags:
+      - project
+    ---
+    # {{title}}
+    ## Objetivo
+    ## Stack
+    ## Arquitetura
+    ## Decisões
+    ## Problemas conhecidos
+    ## Próximos passos
+    ## Links relacionados
+
+  BUG
+    ---
+    type: bug
+    status: open
+    created: {{date}}
+    ---
+    # {{title}}
+    ## Sintoma
+    ## Ambiente
+    ## Como reproduzir
+    ## Logs
+    ## Hipóteses
+    ## Solução
+    ## Referências
+
+  [MELHORIA] Templates adicionais para completar o sistema:
+
+  ADR
+    ---
+    type: adr
+    status: proposed
+    project:
+    created: {{date}}
+    ---
+    # ADR-000 - {{title}}
+    ## Contexto
+    ## Alternativas consideradas
+    ## Decisão
+    ## Motivos
+    ## Consequências
+
+  SNIPPET
+    ---
+    type: snippet
+    technology:
+    created: {{date}}
+    ---
+    # {{title}}
+    ## Comando / código
+    ## Quando usar
+    ## Atenção
+
+  RECURSO / ESTUDO
+    ---
+    type: resource
+    technology:
+    level: beginner | intermediate | advanced
+    status: seedling | evergreen
+    created: {{date}}
+    updated: {{date}}
+    ---
+    # {{title}}
+    ## Em uma frase
+    ## O que aprendi
+    ## Quando usar / quando não usar
+    ## Fonte
+
+  Dica: o Obsidian tem o plugin nativo "Modelos" (Templates). O
+  Templater (comunitário) permite datas e lógica dinâmicas. Comece
+  pelo nativo; só migre se sentir falta.
+
+
+--------------------------------------------------------------
+8. LINKS EM VEZ DE HIERARQUIAS COMPLEXAS [AUTOR]
+--------------------------------------------------------------
+  Uma nota pode pertencer a vários assuntos sem existir em várias
+  pastas:
+    [[Docker]]  [[WordPress em VPS]]  [[Backup de containers]]
+
+  Sintaxe útil:
+    [[Nota]]               link
+    [[Nota|texto]]         link com texto alternativo
+    [[Nota#Seção]]         link para um título
+    ![[Nota]]              embute a nota
+
+  [MELHORIA] MOCs (Maps of Content)
+  - Quando um tema passar de ~7 a 10 notas, crie uma nota-índice
+    (ex.: "MOC - Docker") listando e agrupando os links.
+  - Crie uma nota "Home" fixada na barra lateral com links para
+    projetos ativos, MOCs e o Inbox.
+  - Regra de ouro: toda nota nova precisa de pelo menos 1 link de
+    entrada (de um projeto, MOC ou nota relacionada).
+
+
+--------------------------------------------------------------
+9. PROPRIEDADES (FRONTMATTER) [AUTOR]
+--------------------------------------------------------------
+  Exemplo:
+    ---
+    type: resource
+    technology: docker
+    level: intermediate
+    status: evergreen
+    created: 2026-10-03
+    updated: 2026-10-03
+    tags:
+      - devops
+      - containers
+    ---
+
+  Servem para filtrar com Dataview, scripts ou sistemas de IA.
+
+  [MELHORIA] Padronize o vocabulário e escreva-o no vault:
+    type:    project | resource | bug | adr | snippet | meeting
+    status:  active | open | closed | proposed | accepted |
+             superseded | evergreen | seedling | archived
+    project: [[Nome]] (quando fizer sentido)
+  - Use SEMPRE os mesmos valores (sem "ativo" numa nota e "active"
+    em outra). Dashboards e IA dependem dessa consistência.
+  - Crie uma nota "Convenções do vault" com essa lista.
+  - Atualize "updated" ao editar de verdade (ou automatize via
+    plugin/Templater).
+
+
+--------------------------------------------------------------
+10. DASHBOARDS COM DATAVIEW [AUTOR]
+--------------------------------------------------------------
+  Projetos ativos:
+    ```dataview
+    TABLE status, updated
+    FROM "10-Projetos"
+    WHERE status = "active"
+    SORT updated DESC
+    ```
+
+  [MELHORIA] Mais consultas úteis:
+
+  Bugs abertos:
+    ```dataview
+    TABLE project, created
+    WHERE type = "bug" AND status = "open"
+    SORT created DESC
+    ```
+
+  ADRs por projeto:
+    ```dataview
+    TABLE status, created
+    FROM "60-ADRs"
+    SORT file.name ASC
+    ```
+
+  Notas editadas nos últimos 7 dias:
+    ```dataview
+    LIST
+    WHERE file.mtime >= date(today) - dur(7 days)
+    SORT file.mtime DESC
+    ```
+
+  Notas órfãs (para a revisão semanal):
+    ```dataview
+    LIST
+    WHERE length(file.inlinks) = 0
+    AND !contains(file.folder, "Templates")
+    AND !contains(file.folder, "40-Arquivo")
+    ```
+
+  Princípio do artigo: crie dashboards só quando a necessidade
+  aparecer. Em versões recentes do Obsidian também existe o plugin
+  nativo Bases, que mostra propriedades em tabelas sem código;
+  vale testar antes de depender do Dataview (verifique na sua
+  versão).
+
+
+--------------------------------------------------------------
+11. GIT PARA VERSIONAR O VAULT [AUTOR]
+--------------------------------------------------------------
+    git init
+    git add .
+    git commit -m "Inicializa segundo cérebro técnico"
+
+  Benefícios: histórico de alterações, restauração de notas,
+  sincronização com repositório privado, auditoria do que
+  automações alteraram.
+  Se o vault tiver informação sensível: repositório PRIVADO e
+  revisão do que é sincronizado.
+
+  [MELHORIA]
+  - .gitignore sugerido:
+      .obsidian/workspace.json
+      .obsidian/workspaces.json
+      .trash/
+  - Rode uma busca por segredos antes do primeiro push (tokens,
+    chaves, senhas, URLs com credenciais). Ferramentas como gitleaks
+    ou trufflehog ajudam.
+  - Plugin "Obsidian Git" automatiza commits periódicos.
+  - Regra 3-2-1 de backup: 3 cópias, 2 tipos de mídia, 1 fora do
+    local. O Git remoto conta como uma; mantenha outra independente.
+  - Se usar sincronização por nuvem E Git na mesma pasta, tenha
+    cuidado com conflitos; escolha um mecanismo principal.
+
+
+--------------------------------------------------------------
+12. NÃO TRANSFORME O VAULT EM CEMITÉRIO DE LINKS [AUTOR]
+--------------------------------------------------------------
+  Em vez de salvar só a URL, escreva o que você aprendeu:
+
+    ## Docker networking
+    Resumo do que o artigo explica, com suas palavras.
+    Ponto principal: o aprendizado em uma frase.
+    Fonte: URL
+
+  A nota guarda o que você aprendeu, não só onde achou.
+
+  [MELHORIA] Fluxo "link -> conhecimento" em 3 passos:
+    1) Clipe ou cole no Inbox (o Web Clipper oficial ajuda).
+    2) Na revisão, escreva 2 a 3 linhas com suas palavras.
+    3) Se não valer o resumo, apague. Link sem contexto é ruído.
+
+
+--------------------------------------------------------------
+13. NOTAS ATÔMICAS, QUANDO FAZ SENTIDO [AUTOR]
+--------------------------------------------------------------
+  Regra prática do artigo:
+    - conceito reutilizável        -> nota própria
+    - detalhe específico de projeto -> fica no projeto
+    - troubleshooting recorrente    -> nota própria
+    - comando isolado               -> biblioteca de snippets
+
+  Não é preciso transformar cada frase em um arquivo.
+
+
+--------------------------------------------------------------
+14. TAREFAS SEM VIRAR JIRA [AUTOR]
+--------------------------------------------------------------
+  Use checklists no contexto da nota (seção "Próximos passos").
+  Para squads, dependências e workflows formais, use a ferramenta
+  adequada.
+
+  [MELHORIA]
+  - O plugin Tasks permite datas de vencimento e recorrência, e
+    uma consulta única lista todas as tarefas abertas:
+      ```tasks
+      not done
+      path includes 10-Projetos
+      ```
+  - Limite: no máximo 3 "próximos passos" por projeto em foco, para
+    a lista não virar backlog infinito.
+
+
+--------------------------------------------------------------
+15. IA, MCP E RAG [AUTOR + MELHORIAS]
+--------------------------------------------------------------
+  DO ARTIGO
+  - Com o vault estruturado, ele vira fonte de contexto para IA:
+    resumir notas longas, achar relações entre projetos, gerar
+    documentação, transformar troubleshooting em runbooks, criar
+    artigos a partir do conhecimento acumulado, consultar
+    semanticamente.
+  - MCP conecta o vault a assistentes de IA.
+  - RAG recupera notas por significado quando a busca por palavra
+    deixa de bastar. Fluxo:
+      Pergunta -> Embedding -> Busca vetorial -> Notas relevantes
+      -> LLM -> Resposta com fontes
+
+  [MELHORIA] Boas práticas ao ligar IA ao vault:
+  1) COMECE SOMENTE LEITURA. Dê à IA acesso de leitura primeiro.
+     Escrita automática só depois de testar, com Git para reverter
+     (o artigo já cita auditoria de alterações; aproveite isso).
+  2) CHUNKING POR TÍTULO. Divida as notas por cabeçalhos (##) em
+     vez de por tamanho fixo; cada trecho mantém o sentido. Guarde
+     junto: caminho do arquivo, título da seção e propriedades.
+  3) USE O FRONTMATTER COMO FILTRO. Permita buscas como "só
+     type: adr" ou "só project: X" antes da busca vetorial. É aqui
+     que as propriedades padronizadas pagam o investimento.
+  4) INDEXAÇÃO INCREMENTAL. Reindexe só as notas alteradas (use o
+     hash do conteúdo ou o mtime), e remova do índice as apagadas.
+  5) EXIJA FONTES. Toda resposta deve citar as notas usadas (link
+     para o arquivo). Sem fonte, desconfie.
+  6) EXCLUA O QUE É SENSÍVEL. Defina pastas/propriedades que nunca
+     entram no índice (ex.: privado: true, notas pessoais,
+     credenciais).
+  7) MODELO LOCAL PARA NOTAS PRIVADAS. Embeddings e LLM rodando na
+     sua máquina evitam enviar conteúdo a serviços externos. Para
+     conteúdo não sensível, um serviço externo pode servir.
+  8) AVALIE. Monte 10 a 20 perguntas reais ("por que escolhemos
+     pgvector?") com a nota esperada e teste o sistema sempre que
+     mudar o chunking ou o modelo de embedding.
+  9) CUIDADO COM NOTAS DESATUALIZADAS. Considere usar status
+     (superseded, archived) e "updated" para despriorizar conteúdo
+     velho nas respostas.
+
+
+--------------------------------------------------------------
+16. WORKFLOW DIÁRIO E SEMANAL [AUTOR + MELHORIAS]
+--------------------------------------------------------------
+  DURANTE O DIA [AUTOR]
+  - Capture rápido no Inbox.
+  - Registre erros importantes enquanto resolve.
+  - Atualize a nota do projeto quando uma decisão mudar.
+
+  NO FIM DO DIA [AUTOR]
+  - Processe os itens relevantes do Inbox.
+  - Crie links para notas relacionadas.
+  - Atualize os próximos passos dos projetos.
+
+  UMA VEZ POR SEMANA [AUTOR]
+  - Arquive projetos concluídos.
+  - Revise notas órfãs.
+  - Consolide aprendizados importantes.
+  - Remova conteúdo sem valor.
+
+  [MELHORIA]
+  - Limite de tempo: fim do dia = 10 min; revisão semanal = 20 a
+    30 min, com horário fixo no calendário.
+  - Nota diária opcional: o artigo não usa. Se você sentir falta de
+    um log cronológico, ative o plugin nativo "Notas diárias" em
+    uma pasta separada (ex.: 70-Diario) com 3 campos: foco, log,
+    próximo passo. Se o Inbox já bastar, não adicione.
+  - Meta do sistema (do artigo): encontrar conhecimento deve custar
+    menos que reaprender. Se buscar na nota está mais caro que
+    pesquisar de novo, o problema é contexto ou links, não falta de
+    notas.
+  - Revisão mensal (15 min): conferir links quebrados, valores
+    inconsistentes de propriedades e plugins que não usa mais.
+
+
+--------------------------------------------------------------
+17. EXEMPLO DE ESTRUTURA COMPLETA [AUTOR]
+--------------------------------------------------------------
+  Vault/
+  ├── 00-Inbox/
+  │   └── ideias.md
+  ├── 10-Projetos/
+  │   ├── blog-exemplo/
+  │   └── homelab/
+  ├── 20-Areas/
+  │   ├── DevOps/
+  │   ├── Backend/
+  │   ├── Segurança/
+  │   └── IA/
+  ├── 30-Recursos/
+  │   ├── Docker/
+  │   ├── PostgreSQL/
+  │   └── WordPress/
+  ├── 40-Arquivo/
+  ├── 50-Snippets/
+  │   ├── bash/
+  │   ├── sql/
+  │   └── docker/
+  ├── 60-ADRs/
+  └── Templates/
+
+  [MELHORIA] Notas na raiz: "Home" e "Convenções do vault".
+
+
+--------------------------------------------------------------
+18. PLUGINS [AUTOR + MELHORIAS]
+--------------------------------------------------------------
+  DO ARTIGO
+    Dataview       consultas e dashboards sobre propriedades
+    Templater      templates dinâmicos
+    Obsidian Git   versionamento e sincronização com Git
+    Tasks          gestão avançada de tarefas
+    QuickAdd       captura rápida e automações
+
+  Evite dezenas de plugins no início: cada um é complexidade e
+  manutenção. Comece com o mínimo.
+
+  [MELHORIA]
+  - Ordem sugerida de adoção: (1) nativos: Modelos, Backlinks,
+    Propriedades; (2) Obsidian Git; (3) Dataview ou Bases;
+    (4) QuickAdd para captura no Inbox; (5) Tasks e Templater só
+    se sentir a dor.
+  - QuickAdd: configure uma captura "Inbox rápido" que cria uma nota
+    em 00-Inbox com um atalho de teclado.
+  - Diagramas: o Mermaid já funciona nativamente em blocos
+    ```mermaid; para desenhos livres, Excalidraw.
+  - A cada trimestre, desative plugins que você não usou.
+
+
+--------------------------------------------------------------
+19. ERROS COMUNS [AUTOR]
+--------------------------------------------------------------
+  - Hierarquias demais
+  - Mais tempo organizando do que aprendendo
+  - Salvar sem contexto
+  - Não revisar projetos encerrados (eles guardam aprendizados que
+    merecem virar notas reutilizáveis)
+
+  [MELHORIA] Mais armadilhas:
+  - Propriedades inconsistentes (quebram dashboards e RAG)
+  - Segredos dentro do vault ou do repositório
+  - Sem backup independente
+  - Automação com escrita irrestrita no vault sem Git
+  - Perfeccionismo: nota imperfeita escrita hoje vale mais que a
+    nota perfeita que nunca existe
+
+
+--------------------------------------------------------------
+20. PLANO DE IMPLANTAÇÃO EM 4 ETAPAS [MELHORIA]
+--------------------------------------------------------------
+  ETAPA 1 - DIA 1 (30 min)
+    [ ] Criar o vault e as pastas da seção 2
+    [ ] Criar a nota "Home" e a nota "Convenções do vault"
+    [ ] Criar templates de projeto e bug
+    [ ] Capturar 3 itens reais no Inbox
+
+  ETAPA 2 - SEMANA 1
+    [ ] Criar a nota principal de 1 projeto real
+    [ ] Registrar 1 ADR e 1 troubleshooting
+    [ ] Criar 5 snippets que você realmente usa
+    [ ] Inicializar Git com repositório privado e .gitignore
+
+  ETAPA 3 - MÊS 1
+    [ ] Padronizar propriedades nas notas existentes
+    [ ] Criar o primeiro dashboard (projetos ativos)
+    [ ] Fazer 4 revisões semanais seguidas
+    [ ] Criar o primeiro MOC
+
+  ETAPA 4 - QUANDO O VAULT TIVER ~100+ NOTAS
+    [ ] Testar um servidor MCP em modo somente leitura
+    [ ] Montar o conjunto de perguntas de avaliação
+    [ ] Só então experimentar RAG (chunking por título, filtros por
+        propriedade, fontes obrigatórias)
+
+
+--------------------------------------------------------------
+CHECKLIST FINAL DO SEGUNDO CÉREBRO TÉCNICO [AUTOR + MELHORIAS]
+--------------------------------------------------------------
+  [ ] Estrutura de pastas simples
+  [ ] Inbox para captura rápida
+  [ ] Uma nota principal por projeto
+  [ ] ADRs para decisões importantes
+  [ ] Biblioteca de snippets
+  [ ] Notas de troubleshooting
+  [ ] Templates configurados
+  [ ] Frontmatter consistente (vocabulário documentado) [MELHORIA]
+  [ ] Links entre notas relacionadas (MOCs/Home) [MELHORIA]
+  [ ] Git para versionamento, sem segredos
+  [ ] Dashboards apenas quando necessários
+  [ ] Rotina semanal de revisão
+  [ ] Backup do vault (independente do Git) [MELHORIA]
+
+CONCLUSÃO
+  Comece com poucos diretórios, notas de projeto e snippets. Depois
+  adicione propriedades, Git, Dataview e automações conforme a
+  necessidade aparecer. Quando a base estiver madura, MCP e RAG
+  podem transformar o vault em uma camada de memória ativa para IA,
+  sem abandonar a simplicidade dos arquivos Markdown.
+
+==============================================================
+Fim do documento.
+==============================================================

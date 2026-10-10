@@ -4,13 +4,34 @@ from pydantic import BaseModel
 
 class Settings(BaseModel):
     PROJECT_ROOT: Path = Path(__file__).resolve().parent.parent.parent.parent
-    DATABASES_DIR: Path = PROJECT_ROOT / "databases"
+    TARGET_PROJECT_PATH: Path = Path(os.environ.get("PROJECT_PATH", PROJECT_ROOT))
+    DATABASES_DIR: Path = TARGET_PROJECT_PATH
     CACHE_DIR: Path = PROJECT_ROOT / ".cache"
     MODEL_FILE_1: Path = PROJECT_ROOT / "model.txt"
     MODEL_FILE_2: Path = PROJECT_ROOT / "model_txt.txt"
     API_KEY_FILE_1: Path = PROJECT_ROOT / "api_key.txt"
     API_KEY_FILE_2: Path = PROJECT_ROOT / "api-key.txt"
     OPENROUTER_BASE_URL: str = "https://openrouter.ai/api/v1"
+
+    def get_target_project_path(self) -> Path:
+        return self.TARGET_PROJECT_PATH
+
+    def set_target_project_path(self, new_path: str) -> Path:
+        p = Path(new_path)
+        if not p.is_absolute():
+            candidate = (self.PROJECT_ROOT / p).resolve()
+            if candidate.exists() and candidate.is_dir():
+                p = candidate
+            else:
+                p = p.resolve()
+        else:
+            p = p.resolve()
+
+        if not p.exists() or not p.is_dir():
+            raise ValueError(f"Caminho do projeto não encontrado ou inválido: '{new_path}'")
+        self.TARGET_PROJECT_PATH = p
+        self.DATABASES_DIR = p
+        return p
 
     def get_model_name(self) -> str:
         if self.MODEL_FILE_1.exists():
@@ -39,5 +60,4 @@ class Settings(BaseModel):
         return bool(key and len(key) > 5)
 
 settings = Settings()
-settings.DATABASES_DIR.mkdir(parents=True, exist_ok=True)
 settings.CACHE_DIR.mkdir(parents=True, exist_ok=True)

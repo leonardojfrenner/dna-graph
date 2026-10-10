@@ -64,3 +64,12 @@ class HealthResponse(BaseModel):
     llm_configured: bool
     model: str
     databases_count: int
+
+class ProjectLinkRequest(BaseModel):
+    project_path: str
+
+class ProjectConfigResponse(BaseModel):
+    project_path: str
+    project_name: str
+    databases: List[DatabaseInfo] = []
+

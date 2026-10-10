@@ -39,6 +39,41 @@ class GraphService:
         }
         cache_path.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
         return graph_resp
+    @staticmethod
+    def clear_cache(database_id: str) -> bool:
+        cache_path = GraphService.get_cache_path(database_id)
+        if cache_path.exists():
+            cache_path.unlink()
+            return True
+        return False
+
+    @staticmethod
+    def get_ignored_path() -> Path:
+        return settings.CACHE_DIR / "ignored_databases.json"
+
+    @staticmethod
+    def get_ignored_databases() -> set:
+        path = GraphService.get_ignored_path()
+        if not path.exists():
+            return set()
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            return set(data)
+        except Exception:
+            return set()
+
+    @staticmethod
+    def ignore_database(database_id: str):
+        ignored = GraphService.get_ignored_databases()
+        ignored.add(database_id)
+        path = GraphService.get_ignored_path()
+        path.write_text(json.dumps(list(ignored), indent=2), encoding="utf-8")
+
+    @staticmethod
+    def clear_ignored():
+        path = GraphService.get_ignored_path()
+        if path.exists():
+            path.unlink()
 
     @staticmethod
     def slugify(text: str) -> str:

@@ -10,7 +10,10 @@ import {
   GitCommit,
   ShieldAlert,
   ListChecks,
-  ChevronRight
+  ChevronRight,
+  Search,
+  Folder,
+  FileText
 } from 'lucide-react';
 
 export const DetailsPanel = ({
@@ -19,7 +22,8 @@ export const DetailsPanel = ({
   graphStats,
   onClose,
   onStatusChange,
-  onSelectNode
+  onSelectNode,
+  onInspectNode
 }) => {
   if (!selectedNode) {
     // Project Level Overview Panel
@@ -93,6 +97,16 @@ export const DetailsPanel = ({
           </div>
         </div>
 
+        <div className="mt-4">
+          <button
+            onClick={() => onInspectNode && onInspectNode({ id: 'project_root', name: 'Arquivos do Projeto', type: 'Project' })}
+            className="w-full py-2.5 px-3 rounded-xl bg-white/5 hover:bg-white/10 text-slate-200 font-mono text-xs flex items-center justify-center gap-2 border border-white/10 transition-colors shadow-sm"
+          >
+            <Folder className="w-3.5 h-3.5 text-blue-400" />
+            <span>Explorar Todos os Arquivos</span>
+          </button>
+        </div>
+
         <div className="mt-auto pt-4 text-[10px] text-slate-500 text-center font-mono tracking-wider uppercase">
           💡 Clique em qualquer nó para visualizar detalhes e alterar o status.
         </div>
@@ -163,6 +177,17 @@ export const DetailsPanel = ({
         <div className="p-3 rounded-xl bg-white/5 border border-white/10 text-[11px] text-slate-300 leading-relaxed font-sans break-words max-h-36 overflow-y-auto">
           {selectedNode.description || 'Nenhuma descrição detalhada disponível.'}
         </div>
+      </div>
+
+      {/* Evidence & Files Inspection Button */}
+      <div className="mt-3.5">
+        <button
+          onClick={() => onInspectNode && onInspectNode(selectedNode)}
+          className="w-full py-2.5 px-3 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-mono text-xs font-semibold flex items-center justify-center gap-2 shadow-lg shadow-blue-500/20 transition-all border border-blue-400/30 active:scale-[0.98]"
+        >
+          <Search className="w-3.5 h-3.5" />
+          <span>Ver Arquivos & Documentação</span>
+        </button>
       </div>
 
       {/* Dependencies Section ("Depende de") */}

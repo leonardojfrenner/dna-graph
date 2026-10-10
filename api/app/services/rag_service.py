@@ -13,66 +13,68 @@ class RAGService:
     @staticmethod
     def list_databases() -> List[DatabaseInfo]:
         results: List[DatabaseInfo] = []
-        if not settings.DATABASES_DIR.exists():
+        target_dir = settings.get_target_project_path()
+        if not target_dir.exists():
             return results
 
-        for md_file in sorted(settings.DATABASES_DIR.glob("*.md")):
-            db_id = md_file.stem
-            is_cached = GraphService.is_cached(db_id)
-            status = "processed" if is_cached else "unprocessed"
+        proj_id = GraphService.slugify(target_dir.name)
+        is_cached = GraphService.is_cached(proj_id)
+        status = "processed" if is_cached else "unprocessed"
 
-            title = db_id.replace("-", " ").replace("_", " ").title()
-            node_count = 0
-            rel_count = 0
-            pct = 0.0
+        node_count = 0
+        rel_count = 0
+        pct = 0.0
 
-            if is_cached:
-                cached_graph = GraphService.load_cached_graph(db_id)
-                if cached_graph:
-                    title = cached_graph.nodes[0].name if cached_graph.nodes else title
-                    node_count = cached_graph.stats.nodes_count
-                    rel_count = cached_graph.stats.relationships_count
-                    pct = cached_graph.stats.completion_percentage
+        if is_cached:
+            cached_graph = GraphService.load_cached_graph(proj_id)
+            if cached_graph:
+                node_count = cached_graph.stats.nodes_count
+                rel_count = cached_graph.stats.relationships_count
+                pct = cached_graph.stats.completion_percentage
 
-            results.append(DatabaseInfo(
-                id=db_id,
-                filename=md_file.name,
-                title=title,
-                status=status,
-                node_count=node_count,
-                relationship_count=rel_count,
-                completion_percentage=pct,
-                file_size_bytes=md_file.stat().st_size
-            ))
+        results.append(DatabaseInfo(
+            id=proj_id,
+            filename=f"Projeto: {target_dir.name}",
+            title=target_dir.name,
+            status=status,
+            node_count=node_count,
+            relationship_count=rel_count,
+            completion_percentage=pct,
+            file_size_bytes=0
+        ))
 
         return results
 
     @staticmethod
     async def process_database(database_id: str, force_reprocess: bool = False) -> GraphResponse:
-        file_path = settings.DATABASES_DIR / f"{database_id}.md"
-        if not file_path.exists():
-            raise FileNotFoundError(f"Database Markdown file not found: {database_id}.md")
+        target_dir = settings.get_target_project_path()
+        proj_id = GraphService.slugify(target_dir.name)
 
+        # Se for o projeto adicionado ou visão geral
+        if database_id in (proj_id, "overview", target_dir.name):
+            if not force_reprocess and GraphService.is_cached(proj_id):
+                cached = GraphService.load_cached_graph(proj_id)
+                if cached:
+                    return cached
+
+            # Processa o projeto real determinístico (AST) + Overview Agent + Grafo Mínimo
+            from app.services.code_parser_service import code_parser_service
+            from app.services.overview_agent import overview_agent
+
+            summary = code_parser_service.scan_and_index_project(target_dir)
+            await overview_agent.generate_overview(target_dir)
+            graph = await RAGService.build_minimum_pilot_graph(target_dir, summary)
+            return graph
+
+        # Caso seja uma base específica em cache
         if not force_reprocess and GraphService.is_cached(database_id):
             cached = GraphService.load_cached_graph(database_id)
             if cached:
                 return cached
 
-        content = MarkdownService.read_file(file_path)
-        parsed_md = MarkdownService.parse_structure(content)
+        # Fallback: processa o projeto
+        return await RAGService.process_database(proj_id, force_reprocess=force_reprocess)
 
-        llm_graph = await LLMService.extract_graph_from_markdown(
-            project_name=parsed_md["title"],
-            markdown_content=content
-        )
-
-        if llm_graph and "nodes" in llm_graph and len(llm_graph["nodes"]) > 0:
-            return GraphService.save_cached_graph(database_id, llm_graph["nodes"], llm_graph["edges"])
-
-        # Fallback structural GraphRAG builder if LLM API is unavailable/fails
-        logger.info(f"Using structural GraphRAG parser fallback for {database_id}")
-        fallback_data = RAGService._build_fallback_graph(parsed_md)
-        return GraphService.save_cached_graph(database_id, fallback_data["nodes"], fallback_data["edges"])
 
     @staticmethod
     def _build_fallback_graph(parsed_md: Dict[str, Any]) -> Dict[str, Any]:
@@ -158,3 +160,104 @@ class RAGService:
                 })
 
         return {"nodes": nodes, "edges": edges}
+
+    @staticmethod
+    async def build_minimum_pilot_graph(project_path: Path, index_summary: Dict[str, Any]) -> GraphResponse:
+        from app.services.sqlite_index_service import sqlite_index_service
+
+        proj_name = project_path.name
+        proj_id = GraphService.slugify(proj_name)
+
+        raw_nodes: List[Dict[str, Any]] = [
+            {
+                "id": proj_id,
+                "name": f"Projeto {proj_name}",
+                "type": "Project",
+                "status": "completed",
+                "description": f"Repositório sob análise: {project_path}",
+                "level": 0
+            },
+            {
+                "id": f"{proj_id}_overview",
+                "name": "Visão Geral (.dna-graph/overview.md)",
+                "type": "Module",
+                "status": "completed",
+                "description": "Memória Cognitiva Declarativa de Visão do Produto",
+                "level": 1
+            },
+            {
+                "id": f"{proj_id}_code_ast",
+                "name": f"Código & AST ({index_summary.get('code_files', 0)} arquivos)",
+                "type": "Module",
+                "status": "completed",
+                "description": f"{index_summary.get('total_symbols', 0)} símbolos extraídos via AST determinística sem uso de LLM",
+                "level": 1
+            },
+            {
+                "id": f"{proj_id}_docs",
+                "name": f"Documentação ({index_summary.get('doc_files', 0)} arquivos)",
+                "type": "Module",
+                "status": "completed",
+                "description": "Arquivos Markdown/Texto lidos como contexto de entrada",
+                "level": 1
+            },
+            {
+                "id": f"{proj_id}_configs",
+                "name": f"Configurações ({index_summary.get('config_files', 0)} arquivos)",
+                "type": "Module",
+                "status": "completed",
+                "description": "Arquivos de configuração e build detectados",
+                "level": 1
+            }
+        ]
+
+        raw_edges: List[Dict[str, Any]] = [
+            {"source": proj_id, "target": f"{proj_id}_overview", "type": "possui", "label": "contém memória"},
+            {"source": proj_id, "target": f"{proj_id}_code_ast", "type": "possui", "label": "contém código"},
+            {"source": proj_id, "target": f"{proj_id}_docs", "type": "possui", "label": "contém docs"},
+            {"source": proj_id, "target": f"{proj_id}_configs", "type": "possui", "label": "contém configs"},
+            {"source": f"{proj_id}_overview", "target": f"{proj_id}_code_ast", "type": "depende_de", "label": "baseado em"}
+        ]
+
+        # Add top symbols as Level 2 nodes
+        symbols = sqlite_index_service.get_all_symbols()
+        routes = [s for s in symbols if s["symbol_type"] == "route"]
+        classes = [s for s in symbols if s["symbol_type"] == "class"]
+
+        for idx, r in enumerate(routes[:10]):
+            r_id = GraphService.slugify(f"{proj_id}_route_{r['name']}_{idx}")
+            raw_nodes.append({
+                "id": r_id,
+                "name": r["signature"] or r["name"],
+                "type": "Feature",
+                "status": "completed",
+                "description": f"Rota de API extraída por AST ({r['relative_path']}:L{r['line_start']})",
+                "level": 2
+            })
+            raw_edges.append({
+                "source": f"{proj_id}_code_ast",
+                "target": r_id,
+                "type": "possui",
+                "label": "rota api"
+            })
+
+        for idx, c in enumerate(classes[:10]):
+            c_id = GraphService.slugify(f"{proj_id}_class_{c['name']}_{idx}")
+            raw_nodes.append({
+                "id": c_id,
+                "name": f"Class {c['name']}",
+                "type": "Entity",
+                "status": "completed",
+                "description": f"Classe extraída por AST ({c['relative_path']}:L{c['line_start']})",
+                "level": 2
+            })
+            raw_edges.append({
+                "source": f"{proj_id}_code_ast",
+                "target": c_id,
+                "type": "possui",
+                "label": "classe"
+            })
+
+        graph_resp = GraphService.save_cached_graph(proj_id, raw_nodes, raw_edges)
+        return graph_resp
+

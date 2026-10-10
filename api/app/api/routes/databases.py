@@ -1,10 +1,13 @@
 from typing import List
 from fastapi import APIRouter, HTTPException, Query
+from app.core.config import settings
 from app.schemas.graph import (
     DatabaseInfo,
     GraphResponse,
     NodeDetailResponse,
-    StatusUpdateRequest
+    StatusUpdateRequest,
+    ProjectLinkRequest,
+    ProjectConfigResponse
 )
 from app.services.rag_service import RAGService
 from app.services.graph_service import GraphService
@@ -13,6 +16,168 @@ router = APIRouter(prefix="/databases", tags=["databases"])
 
 @router.get("", response_model=List[DatabaseInfo])
 def list_databases():
+    return RAGService.list_databases()
+
+@router.get("/project", response_model=ProjectConfigResponse)
+def get_current_project():
+    path = settings.get_target_project_path()
+    return ProjectConfigResponse(
+        project_path=str(path),
+        project_name=path.name,
+        databases=RAGService.list_databases()
+    )
+
+@router.post("/link", response_model=ProjectConfigResponse)
+def link_project(payload: ProjectLinkRequest):
+    try:
+        updated_path = settings.set_target_project_path(payload.project_path)
+        GraphService.clear_ignored()
+        return ProjectConfigResponse(
+            project_path=str(updated_path),
+            project_name=updated_path.name,
+            databases=RAGService.list_databases()
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Erro ao vincular projeto: {str(e)}")
+
+@router.post("/scan-index")
+async def scan_and_index_project():
+    try:
+        from app.services.code_parser_service import code_parser_service
+        from app.services.overview_agent import overview_agent
+        project_path = settings.get_target_project_path()
+
+        # 1. AST Deterministic Indexing -> SQLite (.cache/index.db)
+        index_summary = code_parser_service.scan_and_index_project(project_path)
+
+        # 2. Cognitive Overview Agent -> .dna-graph/overview.md
+        overview_result = await overview_agent.generate_overview(project_path)
+
+        # 3. Build Minimum Pilot Graph
+        min_graph = await RAGService.build_minimum_pilot_graph(project_path, index_summary)
+
+        return {
+            "status": "success",
+            "project_name": project_path.name,
+            "project_path": str(project_path),
+            "index_summary": index_summary,
+            "overview": overview_result,
+            "graph": min_graph
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Erro ao escanear e indexar projeto: {str(e)}")
+
+@router.get("/overview")
+def get_overview_content():
+    project_path = settings.get_target_project_path()
+    overview_file = project_path / ".dna-graph" / "overview.md"
+    if not overview_file.exists():
+        raise HTTPException(status_code=404, detail="Visão Geral (.dna-graph/overview.md) não encontrada. Execute POST /databases/scan-index primeiro.")
+    
+    from app.services.sqlite_index_service import sqlite_index_service
+    return {
+        "project_name": project_path.name,
+        "overview_markdown": overview_file.read_text(encoding="utf-8", errors="ignore"),
+        "index_summary": sqlite_index_service.get_index_summary()
+    }
+
+@router.get("/node-evidence/{node_id}")
+def get_node_evidence(node_id: str):
+    from app.services.sqlite_index_service import sqlite_index_service
+    project_path = settings.get_target_project_path()
+
+    node_lower = node_id.lower()
+    
+    if node_lower.endswith("_docs") or "doc" in node_lower:
+        files = sqlite_index_service.get_files_by_type("doc")
+        category = "doc"
+        title = "Documentação do Projeto"
+    elif node_lower.endswith("_code_ast") or "code" in node_lower:
+        files = sqlite_index_service.get_files_by_type("code")
+        category = "code"
+        title = "Código-Fonte & AST"
+    elif node_lower.endswith("_configs") or "config" in node_lower:
+        files = sqlite_index_service.get_files_by_type("config")
+        category = "config"
+        title = "Arquivos de Configuração"
+    elif node_lower.endswith("_overview") or "overview" in node_lower:
+        overview_file = project_path / ".dna-graph" / "overview.md"
+        content = overview_file.read_text(encoding="utf-8", errors="ignore") if overview_file.exists() else ""
+        return {
+            "node_id": node_id,
+            "category": "overview",
+            "title": "Visão Geral (.dna-graph/overview.md)",
+            "files_count": 1 if content else 0,
+            "overview_markdown": content,
+            "files": [{
+                "id": 0,
+                "relative_path": ".dna-graph/overview.md",
+                "language": "markdown",
+                "file_type": "doc",
+                "size_bytes": len(content),
+                "symbols_count": 0,
+                "symbols": []
+            }]
+        }
+    else:
+        files = sqlite_index_service.get_all_files()
+        category = "project"
+        title = f"Projeto {project_path.name}"
+
+    enriched_files = []
+    for f in files:
+        symbols = sqlite_index_service.get_file_symbols(f["id"])
+        enriched_files.append({
+            "id": f["id"],
+            "relative_path": f["relative_path"],
+            "language": f["language"],
+            "file_type": f["file_type"],
+            "size_bytes": f["size_bytes"],
+            "hash": f["hash"],
+            "symbols_count": len(symbols),
+            "symbols": symbols[:20]
+        })
+
+    return {
+        "node_id": node_id,
+        "category": category,
+        "title": title,
+        "files_count": len(enriched_files),
+        "files": enriched_files,
+        "overview_markdown": ""
+    }
+
+@router.get("/file-content")
+def get_file_content(path: str = Query(..., description="Caminho relativo do arquivo no projeto")):
+    project_path = settings.get_target_project_path()
+    file_path = (project_path / path).resolve()
+
+    # Prevenir directory traversal
+    if not str(file_path).startswith(str(project_path.resolve())):
+        raise HTTPException(status_code=403, detail="Acesso negado: fora do escopo do projeto.")
+
+    if not file_path.exists() or not file_path.is_file():
+        raise HTTPException(status_code=404, detail=f"Arquivo '{path}' não encontrado no projeto.")
+
+    try:
+        content = file_path.read_text(encoding="utf-8", errors="ignore")
+        return {
+            "relative_path": path,
+            "filename": file_path.name,
+            "content": content,
+            "size_bytes": file_path.stat().st_size,
+            "language": file_path.suffix.lstrip(".") or "txt"
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Erro ao ler arquivo: {str(e)}")
+
+
+
+@router.delete("/{database_id}", response_model=List[DatabaseInfo])
+def delete_database(database_id: str):
+    GraphService.clear_cache(database_id)
     return RAGService.list_databases()
 
 @router.get("/{database_id}", response_model=DatabaseInfo)

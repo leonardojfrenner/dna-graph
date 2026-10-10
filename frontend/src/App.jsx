@@ -4,13 +4,18 @@ import { Header } from './components/Header';
 import { GraphCanvas } from './components/GraphCanvas';
 import { DetailsPanel } from './components/DetailsPanel';
 import { ProcessingModal } from './components/ProcessingModal';
+import { NodeInspectionModal } from './components/NodeInspectionModal';
 import {
   checkHealth,
   fetchDatabases,
   fetchDatabaseGraph,
   processDatabase,
   fetchNodeDetails,
-  updateNodeStatus
+  updateNodeStatus,
+  fetchCurrentProject,
+  linkProject,
+  deleteDatabase,
+  scanAndIndexProject
 } from './services/api';
 import { AlertCircle } from 'lucide-react';
 
@@ -18,10 +23,12 @@ export default function App() {
   const [databases, setDatabases] = useState([]);
   const [selectedDbId, setSelectedDbId] = useState(null);
   const [graphData, setGraphData] = useState(null);
+  const [currentProjectPath, setCurrentProjectPath] = useState('');
   
   // Single Source of Truth for Navigation State (Immutable String ID)
   const [selectedNodeId, setSelectedNodeId] = useState(null);
   const [nodeDetails, setNodeDetails] = useState(null);
+  const [inspectingNode, setInspectingNode] = useState(null);
   
   const [searchQuery, setSearchQuery] = useState('');
   const [filterStatus, setFilterStatus] = useState('all');
@@ -40,18 +47,19 @@ export default function App() {
     return graphData.nodes.find((n) => n.id === selectedNodeId) || null;
   }, [graphData, selectedNodeId]);
 
-  // Health check & Initial DB list
+  // Health check & Initial Project / DB list
   const loadInitialData = useCallback(async () => {
     try {
       const health = await checkHealth();
       setApiConnected(health.status === 'ok');
       setLlmModel(health.model || '');
 
-      const dbs = await fetchDatabases();
-      setDatabases(dbs);
+      const proj = await fetchCurrentProject();
+      setCurrentProjectPath(proj.project_path || '');
+      setDatabases(proj.databases || []);
 
-      if (dbs.length > 0 && !selectedDbId) {
-        setSelectedDbId(dbs[0].id);
+      if (proj.databases && proj.databases.length > 0 && !selectedDbId) {
+        setSelectedDbId(proj.databases[0].id);
       }
     } catch (err) {
       setApiConnected(false);
@@ -62,6 +70,46 @@ export default function App() {
   useEffect(() => {
     loadInitialData();
   }, [loadInitialData]);
+
+  // Handle Project Link
+  const handleLinkProject = async (newPath) => {
+    setIsProcessing(true);
+    setErrorMessage(null);
+    try {
+      const res = await linkProject(newPath);
+      setCurrentProjectPath(res.project_path);
+      setDatabases(res.databases);
+      if (res.databases && res.databases.length > 0) {
+        setSelectedDbId(res.databases[0].id);
+      } else {
+        setSelectedDbId(null);
+        setGraphData(null);
+      }
+    } catch (err) {
+      setErrorMessage(err.response?.data?.detail || `Erro ao vincular caminho '${newPath}'.`);
+    } finally {
+      setIsProcessing(false);
+    }
+  };
+
+  // Handle Delete / Clear DB Cache from DNA Graph
+  const handleDeleteDb = async (dbId) => {
+    setErrorMessage(null);
+    try {
+      const updatedDbs = await deleteDatabase(dbId);
+      setDatabases(updatedDbs);
+      if (selectedDbId === dbId) {
+        if (updatedDbs.length > 0) {
+          setSelectedDbId(updatedDbs[0].id);
+        } else {
+          setSelectedDbId(null);
+          setGraphData(null);
+        }
+      }
+    } catch (err) {
+      setErrorMessage(`Erro ao excluir '${dbId}' do DNA Graph.`);
+    }
+  };
 
   // Load active database graph
   const loadGraph = useCallback(async (dbId) => {
@@ -104,8 +152,8 @@ export default function App() {
       setNodeDetails(null);
 
       // Refresh DB list
-      const dbs = await fetchDatabases();
-      setDatabases(dbs);
+      const proj = await fetchCurrentProject();
+      setDatabases(proj.databases || []);
     } catch (err) {
       setErrorMessage(`Erro ao processar a base com GraphRAG: ${err.message || 'Verifique as configurações'}`);
     } finally {
@@ -139,10 +187,31 @@ export default function App() {
       setGraphData(updatedGraph);
 
       // Refresh DB list metrics
-      const dbs = await fetchDatabases();
-      setDatabases(dbs);
+      const proj = await fetchCurrentProject();
+      setDatabases(proj.databases || []);
     } catch (err) {
       setErrorMessage(`Erro ao atualizar o status do elemento.`);
+    }
+  };
+
+  // Handle AST Scan & Overview Agent
+  const handleScanAndIndex = async () => {
+    setIsProcessing(true);
+    setErrorMessage(null);
+    try {
+      const res = await scanAndIndexProject();
+      if (res.graph) {
+        setGraphData(res.graph);
+      }
+      const proj = await fetchCurrentProject();
+      setDatabases(proj.databases || []);
+      if (proj.databases && proj.databases.length > 0) {
+        setSelectedDbId(proj.databases[0].id);
+      }
+    } catch (err) {
+      setErrorMessage(`Erro ao escanear AST e gerar Cérebro: ${err.message || 'Verifique o backend'}`);
+    } finally {
+      setIsProcessing(false);
     }
   };
 
@@ -157,6 +226,10 @@ export default function App() {
           selectedDb={currentDb}
           onSelectDb={(id) => setSelectedDbId(id)}
           onReprocessDb={(id) => handleReprocess(id)}
+          onDeleteDb={handleDeleteDb}
+          currentProjectPath={currentProjectPath}
+          onLinkProject={handleLinkProject}
+          onScanAndIndex={handleScanAndIndex}
           isProcessing={isProcessing}
           onToggleSidebar={() => setIsSidebarCollapsed(true)}
         />
@@ -223,12 +296,20 @@ export default function App() {
             onClose={() => handleSelectNode(null)}
             onStatusChange={handleStatusChange}
             onSelectNode={handleSelectNode}
+            onInspectNode={(node) => setInspectingNode(node)}
           />
         </div>
       </div>
 
       {/* Processing Modal */}
       <ProcessingModal isOpen={isProcessing} baseName={currentDb?.title} />
+
+      {/* Node Evidence Inspection Modal */}
+      <NodeInspectionModal
+        isOpen={!!inspectingNode}
+        onClose={() => setInspectingNode(null)}
+        node={inspectingNode}
+      />
     </div>
   );
 }
