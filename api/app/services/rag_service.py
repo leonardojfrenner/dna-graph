@@ -1,6 +1,6 @@
 import logging
 from pathlib import Path
-from typing import Dict, Any, List
+from typing import Dict, Any, List, Optional
 from app.core.config import settings
 from app.services.markdown_service import MarkdownService
 from app.services.llm_service import LLMService
@@ -57,13 +57,14 @@ class RAGService:
                 if cached:
                     return cached
 
-            # Processa o projeto real determinístico (AST) + Overview Agent + Grafo Mínimo
             from app.services.code_parser_service import code_parser_service
             from app.services.overview_agent import overview_agent
+            from app.services.sqlite_index_service import sqlite_index_service
 
-            summary = code_parser_service.scan_and_index_project(target_dir)
-            await overview_agent.generate_overview(target_dir)
-            graph = await RAGService.build_minimum_pilot_graph(target_dir, summary)
+            proj_id = sqlite_index_service.normalize_project_id(target_dir)
+            summary = code_parser_service.scan_and_index_project(target_dir, proj_id)
+            await overview_agent.generate_overview(target_dir, proj_id)
+            graph = await RAGService.build_minimum_pilot_graph(target_dir, summary, proj_id)
             return graph
 
         # Caso seja uma base específica em cache
@@ -162,11 +163,15 @@ class RAGService:
         return {"nodes": nodes, "edges": edges}
 
     @staticmethod
-    async def build_minimum_pilot_graph(project_path: Path, index_summary: Dict[str, Any]) -> GraphResponse:
+    async def build_minimum_pilot_graph(
+        project_path: Path,
+        index_summary: Dict[str, Any],
+        project_id: Optional[str] = None
+    ) -> GraphResponse:
         from app.services.sqlite_index_service import sqlite_index_service
 
+        proj_id = project_id or sqlite_index_service.normalize_project_id(project_path)
         proj_name = project_path.name
-        proj_id = GraphService.slugify(proj_name)
 
         raw_nodes: List[Dict[str, Any]] = [
             {
@@ -219,10 +224,14 @@ class RAGService:
             {"source": f"{proj_id}_overview", "target": f"{proj_id}_code_ast", "type": "depende_de", "label": "baseado em"}
         ]
 
-        # Add top symbols as Level 2 nodes
-        symbols = sqlite_index_service.get_all_symbols()
-        routes = [s for s in symbols if s["symbol_type"] == "route"]
+        # Add top symbols as Level 2 nodes filtered by project
+        symbols = sqlite_index_service.get_all_symbols(proj_id)
+        routes = [
+            s for s in symbols
+            if s["symbol_type"] == "route" and not ("{$" in s["name"] or "${" in s["name"] or s["name"].count("{") != s["name"].count("}"))
+        ]
         classes = [s for s in symbols if s["symbol_type"] == "class"]
+        tables = [s for s in symbols if s["symbol_type"] == "table"]
 
         for idx, r in enumerate(routes[:10]):
             r_id = GraphService.slugify(f"{proj_id}_route_{r['name']}_{idx}")
@@ -256,6 +265,23 @@ class RAGService:
                 "target": c_id,
                 "type": "possui",
                 "label": "classe"
+            })
+
+        for idx, t in enumerate(tables[:8]):
+            t_id = GraphService.slugify(f"{proj_id}_table_{t['name']}_{idx}")
+            raw_nodes.append({
+                "id": t_id,
+                "name": f"Tabela {t['name']}",
+                "type": "Entity",
+                "status": "completed",
+                "description": f"Tabela de banco extraída por AST ({t['relative_path']}:L{t['line_start']})",
+                "level": 2
+            })
+            raw_edges.append({
+                "source": f"{proj_id}_code_ast",
+                "target": t_id,
+                "type": "possui",
+                "label": "tabela"
             })
 
         graph_resp = GraphService.save_cached_graph(proj_id, raw_nodes, raw_edges)

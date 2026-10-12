@@ -63,10 +63,22 @@ Este arquivo serve como guia de contexto, regras de desenvolvimento e registro c
 
 - [x] **Fase 1: Mapeador Sintático (AST Engine) + Hashes SQLite + Grafo Mínimo + Overview Agent (Piloto)**
   - Implementado indexador estático determinístico ([`code_parser_service.py`](file:///c:/Users/leona/ws-antigravity/dna-graph/api/app/services/code_parser_service.py)) e persistência em SQLite ([`sqlite_index_service.py`](file:///c:/Users/leona/ws-antigravity/dna-graph/api/app/services/sqlite_index_service.py) -> `.cache/index.db`).
-  - Implementado agente piloto de Visão Geral ([`overview_agent.py`](file:///c:/Users/leona/ws-antigravity/dna-graph/api/app/services/overview_agent.py)) gerando `.dna-graph/overview.md` com marcadores de rastreabilidade (`[Fato observável]`, `[Documentado]`, `[Inferência IA]`).
-  - Implementado o Grafo Mínimo no `RAGService.build_minimum_pilot_graph` e endpoints `POST /databases/scan-index` e `GET /databases/overview`.
-  - Conectado o botão de ação "Escanear AST & Cérebro" na interface ([`Sidebar.jsx`](file:///c:/Users/leona/ws-antigravity/dna-graph/frontend/src/components/Sidebar.jsx)).
-  - **8 de 8 critérios de aceitação validados com sucesso!**
+  - **Refatoração Universal & Auto-Discovery**: Substituída a whitelist hardcoded por descoberta dinâmica de arquivos via `git ls-files` (respeitando `.gitignore` nativamente em ms) com fallback recursivo e blacklist de binários/ruído.
+  - **Suporte Multi-Linguagem Determinístico**: Adicionado analisador sintático completo para PHP (classes, interfaces, traits, métodos, rotas Laravel `Route::`), JavaScript/TypeScript (classes, arrow functions, rotas express) e fallback universal regex.
+  - **Resultados Validados no InspecFlow AI**: Indexação saltou de 28 para **609 arquivos**, **348 classes**, **1.708 funções/métodos** e **243 rotas**, com **1.762 relações** registradas no SQLite.
+  - Implementado agente piloto de Visão Geral ([`overview_agent.py`](file:///c:/Users/leona/ws-antigravity/dna-graph/api/app/services/overview_agent.py)) gerando `.dna-graph/overview.md` com marcadores de rastreabilidade (`[Fato observável]`, `[Documentado]`, `[Inferência IA]`) e ingestão de `README.md`, `composer.json`, `routes_list.txt`.
+  - Implementado o Grafo Mínimo no `RAGService.build_minimum_pilot_graph` e endpoints `POST /databases/scan-index`, `GET /databases/overview` e `GET /databases/node-evidence/{node_id}` com foco direto em símbolos e arquivos fonte.
+  - **Isolamento Multi-Projeto & Consistência Atômica SQLite**:
+    - Introduzido `project_id` estável e restrição composta `UNIQUE(project_id, relative_path)` em `files` e `UNIQUE(project_id, layer)` em `cognitive_memory`.
+    - Atualização incremental atômica em `replace_file_analysis` (evita duplicação e garante integridade transacional de símbolos/relações).
+    - Exclusão segura em `delete_removed_files(project_id, paths)` com guarda contra inventário vazio por falha de discovery.
+    - Versionamento de extração (`parser_version = "v2.0.0"`) e estados de análise (`parsed`, `partial`, `unsupported`, `error`).
+    - **Motor Semântico Universal & Resolução de Lacunas (v2.1.0)**:
+      - Ontologia semântica universal: `class`, `function`, `route` (com filtro de qualidade), `table` (migrações/models) e `component` (UI/templates).
+      - Relações semânticas universais: `import`, `inherits`, `handles` (rota -> controller), `relates_to` (ORM), `renders` (templates/JSX), `references` (chaves estrangeiras).
+      - Suporte determinístico agnóstico a Python (FastAPI/Django/SQLAlchemy), PHP (Laravel/Symfony), JavaScript/TypeScript (React/Express), SQL e Templates (Blade/Jinja/HTML).
+      - Resultados reais validados no `InspecFlow AI`: **609 arquivos**, **348 classes**, **1.455 funções**, **86 tabelas de banco**, **167 componentes de UI**, **241 rotas limpas** e **2.696 relações** registradas no SQLite.
+      - Suite de testes automatizados expandida para 11 testes (100% aprovados) em [`api/tests/test_sqlite_index_service.py`](file:///c:/Users/leona/ws-antigravity/dna-graph/api/tests/test_sqlite_index_service.py).
 - [ ] **Fase 2: Motor de Evolução Git, Índice & Heatmap de Manutenção**
   - Implementar `git_analyzer_service.py` para extrair histórico de commits, churn por nó, autores, acoplamento temporal e criar o índice de símbolos.
 - [ ] **Fase 3: Agentes Cognitivos & Memória Declarativa (.dna-graph/ Obsidian)**

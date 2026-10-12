@@ -47,21 +47,24 @@ async def scan_and_index_project():
     try:
         from app.services.code_parser_service import code_parser_service
         from app.services.overview_agent import overview_agent
+        from app.services.sqlite_index_service import sqlite_index_service
         project_path = settings.get_target_project_path()
+        project_id = sqlite_index_service.normalize_project_id(project_path)
 
-        # 1. AST Deterministic Indexing -> SQLite (.cache/index.db)
-        index_summary = code_parser_service.scan_and_index_project(project_path)
+        # 1. AST Deterministic Indexing -> SQLite (.cache/index.db) com isolamento
+        index_summary = code_parser_service.scan_and_index_project(project_path, project_id)
 
         # 2. Cognitive Overview Agent -> .dna-graph/overview.md
-        overview_result = await overview_agent.generate_overview(project_path)
+        overview_result = await overview_agent.generate_overview(project_path, project_id)
 
         # 3. Build Minimum Pilot Graph
-        min_graph = await RAGService.build_minimum_pilot_graph(project_path, index_summary)
+        min_graph = await RAGService.build_minimum_pilot_graph(project_path, index_summary, project_id)
 
         return {
             "status": "success",
             "project_name": project_path.name,
             "project_path": str(project_path),
+            "project_id": project_id,
             "index_summary": index_summary,
             "overview": overview_result,
             "graph": min_graph
@@ -77,29 +80,32 @@ def get_overview_content():
         raise HTTPException(status_code=404, detail="Visão Geral (.dna-graph/overview.md) não encontrada. Execute POST /databases/scan-index primeiro.")
     
     from app.services.sqlite_index_service import sqlite_index_service
+    project_id = sqlite_index_service.normalize_project_id(project_path)
     return {
         "project_name": project_path.name,
+        "project_id": project_id,
         "overview_markdown": overview_file.read_text(encoding="utf-8", errors="ignore"),
-        "index_summary": sqlite_index_service.get_index_summary()
+        "index_summary": sqlite_index_service.get_index_summary(project_id)
     }
 
 @router.get("/node-evidence/{node_id}")
 def get_node_evidence(node_id: str):
     from app.services.sqlite_index_service import sqlite_index_service
     project_path = settings.get_target_project_path()
+    project_id = sqlite_index_service.normalize_project_id(project_path)
 
     node_lower = node_id.lower()
     
     if node_lower.endswith("_docs") or "doc" in node_lower:
-        files = sqlite_index_service.get_files_by_type("doc")
+        files = sqlite_index_service.get_files_by_type("doc", project_id)
         category = "doc"
         title = "Documentação do Projeto"
     elif node_lower.endswith("_code_ast") or "code" in node_lower:
-        files = sqlite_index_service.get_files_by_type("code")
+        files = sqlite_index_service.get_files_by_type("code", project_id)
         category = "code"
         title = "Código-Fonte & AST"
     elif node_lower.endswith("_configs") or "config" in node_lower:
-        files = sqlite_index_service.get_files_by_type("config")
+        files = sqlite_index_service.get_files_by_type("config", project_id)
         category = "config"
         title = "Arquivos de Configuração"
     elif node_lower.endswith("_overview") or "overview" in node_lower:
@@ -121,8 +127,47 @@ def get_node_evidence(node_id: str):
                 "symbols": []
             }]
         }
+    elif "_class_" in node_lower or "_route_" in node_lower or "_table_" in node_lower or "_component_" in node_lower:
+        # Extract potential symbol name and symbol_type from node_id
+        sym_type = None
+        if "_table_" in node_lower:
+            sym_type = "table"
+        elif "_class_" in node_lower:
+            sym_type = "class"
+        elif "_route_" in node_lower:
+            sym_type = "route"
+        elif "_component_" in node_lower:
+            sym_type = "component"
+
+        parts = node_id.split("_")
+        query = parts[-2] if len(parts) >= 3 else parts[-1]
+        sym = sqlite_index_service.find_symbol_by_query(query, project_id, symbol_type=sym_type)
+        if not sym:
+            sym = sqlite_index_service.find_symbol_by_query(query, project_id)
+        if sym:
+            all_syms = sqlite_index_service.get_file_symbols(sym["file_id"])
+            return {
+                "node_id": node_id,
+                "category": "symbol",
+                "title": f"Declaração: {sym.get('signature') or sym.get('name')}",
+                "files_count": 1,
+                "files": [{
+                    "id": sym["file_id"],
+                    "relative_path": sym["relative_path"],
+                    "language": sym["language"],
+                    "file_type": sym["file_type"],
+                    "size_bytes": sym["size_bytes"],
+                    "hash": "",
+                    "symbols_count": len(all_syms),
+                    "symbols": all_syms
+                }],
+                "overview_markdown": ""
+            }
+        files = sqlite_index_service.get_files_by_type("code", project_id)
+        category = "code"
+        title = f"Código-Fonte: {node_id}"
     else:
-        files = sqlite_index_service.get_all_files()
+        files = sqlite_index_service.get_all_files(project_id)
         category = "project"
         title = f"Projeto {project_path.name}"
 
