@@ -79,4 +79,30 @@ export const fetchFileContent = async (relativePath) => {
   return res.data;
 };
 
+export const fetchGitSummary = async () => {
+  const res = await api.get('/databases/git-summary');
+  return res.data;
+};
+
+export const fetchHotspots = async (limit = 20) => {
+  const res = await api.get(`/databases/hotspots?limit=${limit}`);
+  return res.data;
+};
+
+export const fetchTemporalCoupling = async (filePath = null, limit = 20) => {
+  const url = filePath
+    ? `/databases/temporal-coupling?file_path=${encodeURIComponent(filePath)}&limit=${limit}`
+    : `/databases/temporal-coupling?limit=${limit}`;
+  const res = await api.get(url);
+  return res.data;
+};
+
+export const fetchCommits = async (path = null, limit = 30) => {
+  const url = path
+    ? `/databases/commits?path=${encodeURIComponent(path)}&limit=${limit}`
+    : `/databases/commits?limit=${limit}`;
+  const res = await api.get(url);
+  return res.data;
+};
+
 

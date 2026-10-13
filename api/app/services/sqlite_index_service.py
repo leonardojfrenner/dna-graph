@@ -36,13 +36,17 @@ class SQLiteIndexService:
         """
         if not project:
             if root_path:
-                return SQLiteIndexService.slugify(Path(root_path).name)
+                return SQLiteIndexService.slugify(Path(root_path).resolve().name)
             return "default"
 
         p_str = str(project).strip()
-        if "/" in p_str or "\\" in p_str or ":" in p_str:
-            return SQLiteIndexService.slugify(Path(p_str).name)
-        return SQLiteIndexService.slugify(p_str)
+        if isinstance(project, Path) or "/" in p_str or "\\" in p_str or ":" in p_str or p_str in (".", ".."):
+            p_name = Path(project).resolve().name
+            slug = SQLiteIndexService.slugify(p_name)
+            if slug:
+                return slug
+        slug = SQLiteIndexService.slugify(p_str)
+        return slug or "default"
 
     def _init_db(self):
         with self.get_connection() as conn:
@@ -119,6 +123,55 @@ class SQLiteIndexService:
                 );
             """)
             conn.execute("CREATE INDEX IF NOT EXISTS idx_cognitive_memory_project_layer ON cognitive_memory(project_id, layer);")
+
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS git_commits (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    project_id TEXT NOT NULL,
+                    commit_hash TEXT NOT NULL,
+                    author_name TEXT NOT NULL,
+                    author_email TEXT,
+                    committed_at TIMESTAMP NOT NULL,
+                    message TEXT NOT NULL,
+                    files_changed_count INTEGER DEFAULT 0,
+                    UNIQUE(project_id, commit_hash)
+                );
+            """)
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_git_commits_project ON git_commits(project_id);")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_git_commits_date ON git_commits(project_id, committed_at);")
+
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS git_file_churn (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    project_id TEXT NOT NULL,
+                    relative_path TEXT NOT NULL,
+                    commit_count INTEGER NOT NULL DEFAULT 0,
+                    lines_added INTEGER NOT NULL DEFAULT 0,
+                    lines_deleted INTEGER NOT NULL DEFAULT 0,
+                    last_commit_hash TEXT,
+                    last_committed_at TIMESTAMP,
+                    last_author TEXT,
+                    risk_score REAL DEFAULT 0.0,
+                    risk_level TEXT DEFAULT 'low',
+                    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    UNIQUE(project_id, relative_path)
+                );
+            """)
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_git_churn_project ON git_file_churn(project_id);")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_git_churn_risk ON git_file_churn(project_id, risk_score DESC);")
+
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS git_co_commits (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    project_id TEXT NOT NULL,
+                    file_a TEXT NOT NULL,
+                    file_b TEXT NOT NULL,
+                    co_commit_count INTEGER NOT NULL DEFAULT 1,
+                    UNIQUE(project_id, file_a, file_b)
+                );
+            """)
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_git_co_commits_project ON git_co_commits(project_id);")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_git_co_commits_count ON git_co_commits(project_id, co_commit_count DESC);")
             conn.commit()
 
     def _ensure_migrated(self, conn: sqlite3.Connection):
@@ -572,5 +625,182 @@ class SQLiteIndexService:
                 params = [f"%{query}%", f"%{query}%"] + type_params + [query, f"{query}%"]
                 row = conn.execute(sql, params).fetchone()
             return dict(row) if row else None
+
+    def save_git_analysis(
+        self,
+        project_id: str,
+        commits: List[Dict[str, Any]],
+        file_churns: List[Dict[str, Any]],
+        co_commits: List[Dict[str, Any]]
+    ):
+        with self.get_connection() as conn:
+            # 1. Upsert Commits
+            for c in commits:
+                conn.execute("""
+                    INSERT INTO git_commits (project_id, commit_hash, author_name, author_email, committed_at, message, files_changed_count)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(project_id, commit_hash) DO UPDATE SET
+                        author_name = excluded.author_name,
+                        author_email = excluded.author_email,
+                        committed_at = excluded.committed_at,
+                        message = excluded.message,
+                        files_changed_count = excluded.files_changed_count;
+                """, (
+                    project_id,
+                    c["commit_hash"],
+                    c["author_name"],
+                    c.get("author_email", ""),
+                    c["committed_at"],
+                    c["message"],
+                    c.get("files_changed_count", 0)
+                ))
+
+            # 2. Upsert File Churn
+            for fc in file_churns:
+                conn.execute("""
+                    INSERT INTO git_file_churn (
+                        project_id, relative_path, commit_count, lines_added, lines_deleted,
+                        last_commit_hash, last_committed_at, last_author, risk_score, risk_level, updated_at
+                    )
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+                    ON CONFLICT(project_id, relative_path) DO UPDATE SET
+                        commit_count = excluded.commit_count,
+                        lines_added = excluded.lines_added,
+                        lines_deleted = excluded.lines_deleted,
+                        last_commit_hash = excluded.last_commit_hash,
+                        last_committed_at = excluded.last_committed_at,
+                        last_author = excluded.last_author,
+                        risk_score = excluded.risk_score,
+                        risk_level = excluded.risk_level,
+                        updated_at = CURRENT_TIMESTAMP;
+                """, (
+                    project_id,
+                    fc["relative_path"],
+                    fc.get("commit_count", 0),
+                    fc.get("lines_added", 0),
+                    fc.get("lines_deleted", 0),
+                    fc.get("last_commit_hash", ""),
+                    fc.get("last_committed_at"),
+                    fc.get("last_author", ""),
+                    fc.get("risk_score", 0.0),
+                    fc.get("risk_level", "low")
+                ))
+
+            # 3. Upsert Co-commits (Temporal Coupling)
+            for cc in co_commits:
+                conn.execute("""
+                    INSERT INTO git_co_commits (project_id, file_a, file_b, co_commit_count)
+                    VALUES (?, ?, ?, ?)
+                    ON CONFLICT(project_id, file_a, file_b) DO UPDATE SET
+                        co_commit_count = excluded.co_commit_count;
+                """, (
+                    project_id,
+                    cc["file_a"],
+                    cc["file_b"],
+                    cc["co_commit_count"]
+                ))
+
+            conn.commit()
+
+    def get_git_summary(self, project_id: str) -> Dict[str, Any]:
+        with self.get_connection() as conn:
+            total_commits = conn.execute(
+                "SELECT COUNT(*) as count FROM git_commits WHERE project_id = ?",
+                (project_id,)
+            ).fetchone()["count"]
+
+            total_authors = conn.execute(
+                "SELECT COUNT(DISTINCT author_name) as count FROM git_commits WHERE project_id = ?",
+                (project_id,)
+            ).fetchone()["count"]
+
+            last_commit = conn.execute("""
+                SELECT commit_hash, author_name, committed_at, message
+                FROM git_commits
+                WHERE project_id = ?
+                ORDER BY committed_at DESC
+                LIMIT 1
+            """, (project_id,)).fetchone()
+
+            top_authors = conn.execute("""
+                SELECT author_name, COUNT(*) as commit_count
+                FROM git_commits
+                WHERE project_id = ?
+                GROUP BY author_name
+                ORDER BY commit_count DESC
+                LIMIT 5
+            """, (project_id,)).fetchall()
+
+            top_hotspots = conn.execute("""
+                SELECT relative_path, commit_count, lines_added, lines_deleted, risk_score, risk_level, last_committed_at
+                FROM git_file_churn
+                WHERE project_id = ?
+                ORDER BY risk_score DESC, commit_count DESC
+                LIMIT 10
+            """, (project_id,)).fetchall()
+
+            return {
+                "project_id": project_id,
+                "total_commits": total_commits,
+                "total_authors": total_authors,
+                "last_commit": dict(last_commit) if last_commit else None,
+                "top_authors": [dict(r) for r in top_authors],
+                "top_hotspots": [dict(r) for r in top_hotspots]
+            }
+
+    def get_all_hotspots(self, project_id: str, limit: int = 50) -> List[Dict[str, Any]]:
+        with self.get_connection() as conn:
+            rows = conn.execute("""
+                SELECT relative_path, commit_count, lines_added, lines_deleted, risk_score, risk_level, last_author, last_committed_at
+                FROM git_file_churn
+                WHERE project_id = ?
+                ORDER BY risk_score DESC, commit_count DESC
+                LIMIT ?
+            """, (project_id, limit)).fetchall()
+            return [dict(r) for r in rows]
+
+    def get_file_churn(self, project_id: str, relative_path: str) -> Optional[Dict[str, Any]]:
+        with self.get_connection() as conn:
+            row = conn.execute("""
+                SELECT * FROM git_file_churn
+                WHERE project_id = ? AND relative_path = ?
+            """, (project_id, relative_path)).fetchone()
+            return dict(row) if row else None
+
+    def get_temporal_coupling(
+        self,
+        project_id: str,
+        file_path: Optional[str] = None,
+        limit: int = 20
+    ) -> List[Dict[str, Any]]:
+        with self.get_connection() as conn:
+            if file_path:
+                rows = conn.execute("""
+                    SELECT file_a, file_b, co_commit_count
+                    FROM git_co_commits
+                    WHERE project_id = ? AND (file_a = ? OR file_b = ?)
+                    ORDER BY co_commit_count DESC
+                    LIMIT ?
+                """, (project_id, file_path, file_path, limit)).fetchall()
+            else:
+                rows = conn.execute("""
+                    SELECT file_a, file_b, co_commit_count
+                    FROM git_co_commits
+                    WHERE project_id = ?
+                    ORDER BY co_commit_count DESC
+                    LIMIT ?
+                """, (project_id, limit)).fetchall()
+            return [dict(r) for r in rows]
+
+    def get_project_commits(self, project_id: str, limit: int = 50) -> List[Dict[str, Any]]:
+        with self.get_connection() as conn:
+            rows = conn.execute("""
+                SELECT commit_hash, author_name, author_email, committed_at, message, files_changed_count
+                FROM git_commits
+                WHERE project_id = ?
+                ORDER BY committed_at DESC
+                LIMIT ?
+            """, (project_id, limit)).fetchall()
+            return [dict(r) for r in rows]
 
 sqlite_index_service = SQLiteIndexService()

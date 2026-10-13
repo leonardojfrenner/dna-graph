@@ -13,13 +13,16 @@ import {
   ChevronRight,
   Search,
   Folder,
-  FileText
+  FileText,
+  Flame,
+  GitBranch
 } from 'lucide-react';
 
 export const DetailsPanel = ({
   selectedNode,
   nodeDetails,
   graphStats,
+  gitSummary,
   onClose,
   onStatusChange,
   onSelectNode,
@@ -97,6 +100,66 @@ export const DetailsPanel = ({
           </div>
         </div>
 
+        {/* Git Evolution & Hotspots Card */}
+        {gitSummary && gitSummary.total_commits > 0 && (
+          <div className="mt-5 p-3.5 rounded-xl bg-orange-500/5 border border-orange-500/20 font-mono">
+            <div className="flex items-center justify-between mb-2">
+              <span className="flex items-center gap-1.5 text-orange-400 text-xs font-semibold uppercase tracking-wider">
+                <Flame className="w-3.5 h-3.5 text-orange-400" />
+                Evolução Git & Hotspots
+              </span>
+              <span className="text-[10px] text-slate-400">{gitSummary.total_commits} commits</span>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2 text-xs mb-3">
+              <div className="p-2 rounded bg-white/5 border border-white/5">
+                <span className="text-[9px] text-slate-400 block uppercase">Autores</span>
+                <span className="text-white font-bold">{gitSummary.total_authors}</span>
+              </div>
+              <div className="p-2 rounded bg-white/5 border border-white/5">
+                <span className="text-[9px] text-slate-400 block uppercase">Hotspots</span>
+                <span className="text-orange-300 font-bold">{gitSummary.top_hotspots?.length || 0}</span>
+              </div>
+            </div>
+
+            {gitSummary.last_commit && (
+              <div className="p-2 rounded bg-white/5 border border-white/5 mb-3 text-[10px]">
+                <div className="flex justify-between items-center text-slate-400 mb-1">
+                  <span className="text-slate-300 font-semibold truncate max-w-[120px]">{gitSummary.last_commit.author_name}</span>
+                  <span className="text-[9px] font-mono">{gitSummary.last_commit.committed_at?.slice(0, 10)}</span>
+                </div>
+                <p className="text-slate-300 truncate" title={gitSummary.last_commit.message}>
+                  "{gitSummary.last_commit.message}"
+                </p>
+              </div>
+            )}
+
+            {gitSummary.top_hotspots?.length > 0 && (
+              <div className="space-y-1.5">
+                <span className="text-[9px] text-slate-400 uppercase tracking-widest block mb-1">Top Hotspots de Manutenção</span>
+                {gitSummary.top_hotspots.slice(0, 4).map((h) => (
+                  <div
+                    key={h.relative_path}
+                    onClick={() => onInspectNode && onInspectNode({ id: `hotspot_${h.relative_path}`, name: h.relative_path, type: 'Feature' })}
+                    className="p-1.5 rounded bg-white/5 hover:bg-white/10 border border-white/5 flex items-center justify-between cursor-pointer group transition-colors"
+                  >
+                    <span className="text-[10px] text-slate-300 truncate max-w-[160px] group-hover:text-white" title={h.relative_path}>
+                      🔥 {h.relative_path.split('/').pop()}
+                    </span>
+                    <span className={`text-[9px] px-1.5 py-0.5 rounded font-bold uppercase ${
+                      h.risk_level === 'critical' ? 'bg-rose-500/20 text-rose-300 border border-rose-500/30' :
+                      h.risk_level === 'high' ? 'bg-orange-500/20 text-orange-300 border border-orange-500/30' :
+                      'bg-amber-500/20 text-amber-300 border border-amber-500/30'
+                    }`}>
+                      {h.risk_level}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
         <div className="mt-4">
           <button
             onClick={() => onInspectNode && onInspectNode({ id: 'project_root', name: 'Arquivos do Projeto', type: 'Project' })}
@@ -150,6 +213,44 @@ export const DetailsPanel = ({
         </div>
         <h3 className="text-sm font-bold text-white font-mono leading-tight uppercase tracking-wide break-words">{selectedNode.name}</h3>
       </div>
+
+      {/* Git Churn & Heatmap Card */}
+      {selectedNode.metadata && (selectedNode.metadata.commit_count || selectedNode.metadata.risk_level) && (
+        <div className="mt-3.5 p-3 rounded-xl bg-orange-500/10 border border-orange-500/20 font-mono">
+          <div className="flex items-center justify-between mb-2">
+            <span className="flex items-center gap-1.5 text-orange-400 text-xs font-semibold uppercase tracking-wider">
+              <Flame className="w-3.5 h-3.5 text-orange-400" />
+              Calor de Manutenção
+            </span>
+            <span className={`text-[9px] px-2 py-0.5 rounded-full font-bold uppercase tracking-wider ${
+              selectedNode.metadata.risk_level === 'critical' ? 'bg-rose-500/30 text-rose-300 border border-rose-500/40' :
+              selectedNode.metadata.risk_level === 'high' ? 'bg-orange-500/30 text-orange-300 border border-orange-500/40' :
+              selectedNode.metadata.risk_level === 'medium' ? 'bg-amber-500/30 text-amber-300 border border-amber-500/40' :
+              'bg-blue-500/30 text-blue-300 border border-blue-500/40'
+            }`}>
+              Risco {selectedNode.metadata.risk_level || 'low'}
+            </span>
+          </div>
+          <div className="grid grid-cols-2 gap-2 text-xs">
+            <div className="p-2 rounded bg-black/40 border border-white/5">
+              <span className="text-[9px] text-slate-400 block uppercase">Commits</span>
+              <span className="text-white font-bold">{selectedNode.metadata.commit_count || 0}</span>
+            </div>
+            <div className="p-2 rounded bg-black/40 border border-white/5">
+              <span className="text-[9px] text-slate-400 block uppercase">Churn Linhas</span>
+              <span className="text-slate-200 font-bold text-[11px]">
+                +{selectedNode.metadata.lines_added || 0} / -{selectedNode.metadata.lines_deleted || 0}
+              </span>
+            </div>
+          </div>
+          {selectedNode.metadata.last_author && (
+            <div className="mt-2 text-[10px] text-slate-400 flex items-center justify-between border-t border-white/5 pt-1.5">
+              <span>Último autor:</span>
+              <span className="text-slate-200 font-medium truncate max-w-[120px]">{selectedNode.metadata.last_author}</span>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Interactive Status Selector */}
       <div className="mt-4 p-3 rounded-xl bg-white/5 border border-white/10">

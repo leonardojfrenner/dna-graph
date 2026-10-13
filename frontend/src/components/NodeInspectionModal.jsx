@@ -13,9 +13,12 @@ import {
   BookOpen,
   Folder,
   Layers,
-  ChevronRight
+  ChevronRight,
+  Flame,
+  GitCommit,
+  History
 } from 'lucide-react';
-import { fetchNodeEvidence, fetchFileContent } from '../services/api';
+import { fetchNodeEvidence, fetchFileContent, fetchCommits } from '../services/api';
 
 export const NodeInspectionModal = ({ isOpen, onClose, node }) => {
   const [evidenceData, setEvidenceData] = useState(null);
@@ -25,7 +28,9 @@ export const NodeInspectionModal = ({ isOpen, onClose, node }) => {
   const [loadingFileContent, setLoadingFileContent] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [copied, setCopied] = useState(false);
-  const [viewMode, setViewMode] = useState('raw'); // 'raw' or 'preview'
+  const [viewMode, setViewMode] = useState('raw'); // 'raw', 'preview', or 'git'
+  const [fileCommits, setFileCommits] = useState([]);
+  const [loadingCommits, setLoadingCommits] = useState(false);
 
   // Load Evidence when modal opens or node changes
   useEffect(() => {
@@ -33,6 +38,7 @@ export const NodeInspectionModal = ({ isOpen, onClose, node }) => {
       setEvidenceData(null);
       setSelectedFile(null);
       setFileContentData(null);
+      setFileCommits([]);
       return;
     }
 
@@ -59,13 +65,22 @@ export const NodeInspectionModal = ({ isOpen, onClose, node }) => {
     setSelectedFile(fileItem);
     setLoadingFileContent(true);
     setCopied(false);
+    setLoadingCommits(true);
+
+    fetchCommits(fileItem.relative_path, 20)
+      .then(setFileCommits)
+      .catch(() => setFileCommits([]))
+      .finally(() => setLoadingCommits(false));
+
     try {
       const data = await fetchFileContent(fileItem.relative_path);
       setFileContentData(data);
-      if (fileItem.relative_path.endsWith('.md')) {
-        setViewMode('preview');
-      } else {
-        setViewMode('raw');
+      if (viewMode !== 'git') {
+        if (fileItem.relative_path.endsWith('.md')) {
+          setViewMode('preview');
+        } else {
+          setViewMode('raw');
+        }
       }
     } catch (err) {
       console.error('Erro ao buscar conteúdo do arquivo:', err);
@@ -103,6 +118,10 @@ export const NodeInspectionModal = ({ isOpen, onClose, node }) => {
         return <Settings className="w-5 h-5 text-amber-400" />;
       case 'overview':
         return <Sparkles className="w-5 h-5 text-indigo-400" />;
+      case 'hotspot':
+        return <Flame className="w-5 h-5 text-rose-400" />;
+      case 'git_evolution':
+        return <History className="w-5 h-5 text-orange-400" />;
       default:
         return <Layers className="w-5 h-5 text-slate-400" />;
     }
@@ -119,30 +138,30 @@ export const NodeInspectionModal = ({ isOpen, onClose, node }) => {
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h2 className="font-bold text-sm tracking-wider font-mono text-white uppercase">
-                  {evidenceData?.title || node.name}
-                </h2>
-                <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-white/10 border border-white/20 text-slate-300 uppercase">
-                  {evidenceData?.files_count || 0} arquivos
+                <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-white/10 text-slate-300 font-semibold uppercase tracking-wider">
+                  {evidenceData?.category || node.type}
+                </span>
+                <span className="text-xs font-mono text-slate-400">
+                  {evidenceData?.files_count || 0} arquivos mapeados
                 </span>
               </div>
-              <p className="text-[11px] text-slate-400 font-mono tracking-wide mt-0.5">
-                Evidências e arquivos reais vinculados a este elemento no projeto
-              </p>
+              <h2 className="text-base font-bold text-white font-mono mt-0.5">
+                {evidenceData?.title || node.name}
+              </h2>
             </div>
           </div>
 
           <button
             onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 transition-colors"
+            className="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-white/10 transition-colors border border-transparent hover:border-white/10"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        {/* Modal Body: Split View (Files on left, Content on right) */}
-        <div className="flex-1 flex overflow-hidden min-h-0">
-          {/* Left Column: Files Explorer */}
+        {/* Modal Content Split (Files List vs Code/Git Content) */}
+        <div className="flex-1 flex overflow-hidden">
+          {/* Left Column: Files Tree / List */}
           <div className="w-80 md:w-96 border-r border-white/10 flex flex-col bg-dark-950/40">
             {/* Search Input */}
             <div className="p-3 border-b border-white/10">
@@ -153,19 +172,19 @@ export const NodeInspectionModal = ({ isOpen, onClose, node }) => {
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Filtrar arquivos..."
-                  className="w-full pl-8 pr-3 py-1.5 bg-dark-900 border border-white/10 rounded-lg text-xs font-mono text-slate-200 placeholder-slate-500 focus:outline-none focus:border-blue-500/50"
+                  className="w-full pl-8 pr-3 py-1.5 bg-dark-900 border border-white/10 rounded-lg text-xs font-mono text-slate-200 placeholder-slate-500 focus:outline-none focus:border-blue-400"
                 />
               </div>
             </div>
 
             {/* Files List */}
-            <div className="flex-1 overflow-y-auto p-2 space-y-1 font-mono">
+            <div className="flex-1 overflow-y-auto p-2 space-y-1">
               {loadingEvidence ? (
-                <div className="p-6 text-center text-xs text-slate-400 animate-pulse">
-                  Carregando evidências...
+                <div className="p-4 text-center text-xs font-mono text-slate-500 animate-pulse">
+                  Carregando arquivos e evidências...
                 </div>
               ) : filteredFiles.length === 0 ? (
-                <div className="p-6 text-center text-xs text-slate-500">
+                <div className="p-4 text-center text-xs font-mono text-slate-500">
                   Nenhum arquivo encontrado.
                 </div>
               ) : (
@@ -199,7 +218,16 @@ export const NodeInspectionModal = ({ isOpen, onClose, node }) => {
                           <span>{Math.round(fileItem.size_bytes / 1024 * 10) / 10} KB</span>
                           {fileItem.symbols_count > 0 && (
                             <span className="text-blue-400 font-mono">
-                              • {fileItem.symbols_count} símbolos AST
+                              • {fileItem.symbols_count} símbolos
+                            </span>
+                          )}
+                          {fileItem.git_churn && (
+                            <span className={`px-1.5 py-0.2 rounded font-bold uppercase text-[9px] ${
+                              fileItem.git_churn.risk_level === 'critical' ? 'bg-rose-500/20 text-rose-300 border border-rose-500/30' :
+                              fileItem.git_churn.risk_level === 'high' ? 'bg-orange-500/20 text-orange-300 border border-orange-500/30' :
+                              'bg-amber-500/20 text-amber-300'
+                            }`}>
+                              🔥 {fileItem.git_churn.risk_level}
                             </span>
                           )}
                         </div>
@@ -229,8 +257,18 @@ export const NodeInspectionModal = ({ isOpen, onClose, node }) => {
                   </div>
 
                   <div className="flex items-center gap-2 flex-shrink-0">
-                    {selectedFile.relative_path.endsWith('.md') && (
-                      <div className="flex items-center bg-dark-900 border border-white/10 rounded-lg p-0.5 text-xs font-mono">
+                    {/* View Modes Tabs */}
+                    <div className="flex items-center bg-dark-900 border border-white/10 rounded-lg p-0.5 text-xs font-mono">
+                      <button
+                        onClick={() => setViewMode('raw')}
+                        className={`px-2.5 py-1 rounded text-[11px] ${
+                          viewMode === 'raw' ? 'bg-white/10 text-white font-bold' : 'text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        Código
+                      </button>
+
+                      {selectedFile.relative_path.endsWith('.md') && (
                         <button
                           onClick={() => setViewMode('preview')}
                           className={`px-2.5 py-1 rounded text-[11px] ${
@@ -239,30 +277,34 @@ export const NodeInspectionModal = ({ isOpen, onClose, node }) => {
                         >
                           Visualização
                         </button>
-                        <button
-                          onClick={() => setViewMode('raw')}
-                          className={`px-2.5 py-1 rounded text-[11px] ${
-                            viewMode === 'raw' ? 'bg-white/10 text-white font-bold' : 'text-slate-400 hover:text-white'
-                          }`}
-                        >
-                          Texto Bruto
-                        </button>
-                      </div>
-                    )}
+                      )}
 
-                    <button
-                      onClick={handleCopy}
-                      title="Copiar conteúdo"
-                      className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/15 border border-white/10 text-xs font-mono text-slate-300 hover:text-white transition-colors"
-                    >
-                      {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-                      <span>{copied ? 'Copiado!' : 'Copiar'}</span>
-                    </button>
+                      <button
+                        onClick={() => setViewMode('git')}
+                        className={`px-2.5 py-1 rounded text-[11px] flex items-center gap-1.5 ${
+                          viewMode === 'git' ? 'bg-orange-500/20 text-orange-300 font-bold border border-orange-500/30' : 'text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        <History className="w-3 h-3 text-orange-400" />
+                        <span>Histórico Git ({fileCommits.length})</span>
+                      </button>
+                    </div>
+
+                    {viewMode !== 'git' && (
+                      <button
+                        onClick={handleCopy}
+                        title="Copiar conteúdo"
+                        className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/15 border border-white/10 text-xs font-mono text-slate-300 hover:text-white transition-colors"
+                      >
+                        {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                        <span>{copied ? 'Copiado!' : 'Copiar'}</span>
+                      </button>
+                    )}
                   </div>
                 </div>
 
-                {/* Symbols Bar (if code file has symbols) */}
-                {selectedFile.symbols && selectedFile.symbols.length > 0 && (
+                {/* Symbols Bar (if code file has symbols and not in git view) */}
+                {viewMode !== 'git' && selectedFile.symbols && selectedFile.symbols.length > 0 && (
                   <div className="p-2 border-b border-white/10 bg-blue-950/20 flex items-center gap-2 overflow-x-auto text-[10px] font-mono">
                     <span className="text-blue-300 font-semibold uppercase flex-shrink-0">Símbolos AST:</span>
                     <div className="flex items-center gap-1.5 flex-nowrap">
@@ -281,7 +323,101 @@ export const NodeInspectionModal = ({ isOpen, onClose, node }) => {
 
                 {/* Content Body */}
                 <div className="flex-1 p-4 overflow-y-auto font-mono text-xs text-slate-200">
-                  {loadingFileContent ? (
+                  {viewMode === 'git' ? (
+                    <div className="space-y-4">
+                      {/* Churn Summary Banner */}
+                      {selectedFile.git_churn && (
+                        <div className="p-3.5 rounded-xl bg-orange-500/10 border border-orange-500/20 grid grid-cols-2 md:grid-cols-4 gap-3 text-xs">
+                          <div>
+                            <span className="text-[10px] text-slate-400 block uppercase">Nível de Risco</span>
+                            <span className={`font-bold uppercase text-xs ${
+                              selectedFile.git_churn.risk_level === 'critical' ? 'text-rose-400' :
+                              selectedFile.git_churn.risk_level === 'high' ? 'text-orange-400' : 'text-amber-400'
+                            }`}>
+                              🔥 {selectedFile.git_churn.risk_level} ({Math.round(selectedFile.git_churn.risk_score * 100)}%)
+                            </span>
+                          </div>
+                          <div>
+                            <span className="text-[10px] text-slate-400 block uppercase">Frequência</span>
+                            <span className="text-white font-bold">{selectedFile.git_churn.commit_count} commits</span>
+                          </div>
+                          <div>
+                            <span className="text-[10px] text-slate-400 block uppercase">Linhas Alteradas</span>
+                            <span className="text-emerald-400 font-bold">+{selectedFile.git_churn.lines_added}</span>
+                            <span className="text-slate-400 mx-1">/</span>
+                            <span className="text-rose-400 font-bold">-{selectedFile.git_churn.lines_deleted}</span>
+                          </div>
+                          <div>
+                            <span className="text-[10px] text-slate-400 block uppercase">Último Autor</span>
+                            <span className="text-slate-200 truncate block">{selectedFile.git_churn.last_author || 'N/A'}</span>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Temporal Coupling (Arquivos comitados juntos) */}
+                      {selectedFile.temporal_coupling && selectedFile.temporal_coupling.length > 0 && (
+                        <div className="p-3 rounded-xl bg-purple-500/10 border border-purple-500/20">
+                          <span className="text-[10px] text-purple-300 font-semibold uppercase tracking-wider block mb-1.5">
+                            ⚡ Acoplamento Temporal (Comitados Frequentemente Juntos)
+                          </span>
+                          <div className="flex flex-wrap gap-1.5">
+                            {selectedFile.temporal_coupling.map((tc, tcIdx) => {
+                              const otherFile = tc.file_a === selectedFile.relative_path ? tc.file_b : tc.file_a;
+                              return (
+                                <span key={tcIdx} className="px-2 py-1 rounded bg-black/40 border border-purple-500/30 text-purple-200 text-[11px]">
+                                  {otherFile} <strong className="text-purple-400">({tc.co_commit_count}x)</strong>
+                                </span>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Commits Timeline */}
+                      <div>
+                        <h4 className="text-xs font-semibold text-slate-300 uppercase tracking-wider mb-2 flex items-center gap-1.5">
+                          <GitCommit className="w-3.5 h-3.5 text-orange-400" />
+                          Histórico de Commits que alteraram este arquivo
+                        </h4>
+
+                        {loadingCommits ? (
+                          <div className="p-6 text-center text-slate-500 animate-pulse">
+                            Carregando histórico do Git...
+                          </div>
+                        ) : fileCommits.length === 0 ? (
+                          <div className="p-6 text-center text-slate-500 italic border border-white/5 rounded-xl">
+                            Nenhum commit encontrado para este arquivo no histórico do repositório.
+                          </div>
+                        ) : (
+                          <div className="space-y-2">
+                            {fileCommits.map((c, cIdx) => (
+                              <div
+                                key={cIdx}
+                                className="p-2.5 rounded-xl bg-dark-900/60 border border-white/10 hover:border-white/20 transition-colors flex items-start justify-between gap-3"
+                              >
+                                <div className="min-w-0 flex-1">
+                                  <div className="flex items-center gap-2 mb-1">
+                                    <span className="px-1.5 py-0.5 rounded bg-white/10 text-slate-300 font-bold text-[10px]">
+                                      {c.commit_hash?.slice(0, 7)}
+                                    </span>
+                                    <span className="text-slate-300 font-semibold text-xs truncate">
+                                      {c.author_name}
+                                    </span>
+                                    <span className="text-slate-500 text-[10px]">
+                                      {c.committed_at?.slice(0, 19)}
+                                    </span>
+                                  </div>
+                                  <p className="text-slate-300 font-sans text-xs leading-relaxed break-words">
+                                    {c.message}
+                                  </p>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  ) : loadingFileContent ? (
                     <div className="h-full flex items-center justify-center text-slate-500 animate-pulse">
                       Carregando conteúdo do arquivo...
                     </div>

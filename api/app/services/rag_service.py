@@ -60,9 +60,11 @@ class RAGService:
             from app.services.code_parser_service import code_parser_service
             from app.services.overview_agent import overview_agent
             from app.services.sqlite_index_service import sqlite_index_service
+            from app.services.git_analyzer_service import git_analyzer_service
 
             proj_id = sqlite_index_service.normalize_project_id(target_dir)
             summary = code_parser_service.scan_and_index_project(target_dir, proj_id)
+            git_analyzer_service.analyze_and_index_git(target_dir, proj_id)
             await overview_agent.generate_overview(target_dir, proj_id)
             graph = await RAGService.build_minimum_pilot_graph(target_dir, summary, proj_id)
             return graph
@@ -173,6 +175,11 @@ class RAGService:
         proj_id = project_id or sqlite_index_service.normalize_project_id(project_path)
         proj_name = project_path.name
 
+        # Recupera métricas do Git para compor mapa de calor e evolução
+        git_summary = sqlite_index_service.get_git_summary(proj_id)
+        hotspots = sqlite_index_service.get_all_hotspots(proj_id, limit=30)
+        hotspot_by_file = {h["relative_path"]: h for h in hotspots}
+
         raw_nodes: List[Dict[str, Any]] = [
             {
                 "id": proj_id,
@@ -224,7 +231,68 @@ class RAGService:
             {"source": f"{proj_id}_overview", "target": f"{proj_id}_code_ast", "type": "depende_de", "label": "baseado em"}
         ]
 
-        # Add top symbols as Level 2 nodes filtered by project
+        # Módulo de Evolução Git (se houver histórico de commits)
+        if git_summary.get("total_commits", 0) > 0:
+            raw_nodes.append({
+                "id": f"{proj_id}_git_evolution",
+                "name": f"Evolução Git ({git_summary['total_commits']} commits, {git_summary['total_authors']} autores)",
+                "type": "Module",
+                "status": "completed",
+                "description": f"Histórico de evolução temporal: {git_summary['total_commits']} commits. Último commit por {git_summary.get('last_commit', {}).get('author_name', 'N/A') if git_summary.get('last_commit') else 'N/A'}",
+                "level": 1,
+                "metadata": git_summary
+            })
+            raw_edges.append({
+                "source": proj_id,
+                "target": f"{proj_id}_git_evolution",
+                "type": "possui",
+                "label": "evolução git"
+            })
+
+            # Adiciona Top Hotspots como nós de nível 2
+            hotspot_node_ids: Dict[str, str] = {}
+            status_by_risk = {
+                "critical": "blocked",
+                "high": "in_progress",
+                "medium": "pending",
+                "low": "completed"
+            }
+
+            for idx, h in enumerate(hotspots[:6]):
+                h_file = Path(h["relative_path"]).name
+                h_node_id = GraphService.slugify(f"{proj_id}_hotspot_{h['relative_path']}")
+                hotspot_node_ids[h["relative_path"]] = h_node_id
+
+                raw_nodes.append({
+                    "id": h_node_id,
+                    "name": f"🔥 {h_file}",
+                    "type": "Feature",
+                    "status": status_by_risk.get(h["risk_level"], "in_progress"),
+                    "description": f"Hotspot de Manutenção ({h['risk_level'].upper()}): {h['commit_count']} commits, {h['lines_added'] + h['lines_deleted']} linhas alteradas. Risco: {int(h['risk_score'] * 100)}%",
+                    "level": 2,
+                    "metadata": h
+                })
+                raw_edges.append({
+                    "source": f"{proj_id}_git_evolution",
+                    "target": h_node_id,
+                    "type": "possui",
+                    "label": f"risco {h['risk_level']}"
+                })
+
+            # Arestas de acoplamento temporal (arquivos comitados juntos)
+            temporal = sqlite_index_service.get_temporal_coupling(proj_id, limit=10)
+            for tc in temporal:
+                src_node = hotspot_node_ids.get(tc["file_a"])
+                tgt_node = hotspot_node_ids.get(tc["file_b"])
+                if src_node and tgt_node and src_node != tgt_node:
+                    raw_edges.append({
+                        "source": src_node,
+                        "target": tgt_node,
+                        "type": "comitado_junto",
+                        "label": f"{tc['co_commit_count']} co-commits"
+                    })
+
+        # Top symbols as Level 2 nodes filtered by project + enriquecidos com Git Churn
         symbols = sqlite_index_service.get_all_symbols(proj_id)
         routes = [
             s for s in symbols
@@ -235,13 +303,18 @@ class RAGService:
 
         for idx, r in enumerate(routes[:10]):
             r_id = GraphService.slugify(f"{proj_id}_route_{r['name']}_{idx}")
+            meta = {"relative_path": r["relative_path"], "symbol_type": "route"}
+            if r["relative_path"] in hotspot_by_file:
+                meta.update(hotspot_by_file[r["relative_path"]])
+
             raw_nodes.append({
                 "id": r_id,
                 "name": r["signature"] or r["name"],
                 "type": "Feature",
                 "status": "completed",
                 "description": f"Rota de API extraída por AST ({r['relative_path']}:L{r['line_start']})",
-                "level": 2
+                "level": 2,
+                "metadata": meta
             })
             raw_edges.append({
                 "source": f"{proj_id}_code_ast",
@@ -252,13 +325,18 @@ class RAGService:
 
         for idx, c in enumerate(classes[:10]):
             c_id = GraphService.slugify(f"{proj_id}_class_{c['name']}_{idx}")
+            meta = {"relative_path": c["relative_path"], "symbol_type": "class"}
+            if c["relative_path"] in hotspot_by_file:
+                meta.update(hotspot_by_file[c["relative_path"]])
+
             raw_nodes.append({
                 "id": c_id,
                 "name": f"Class {c['name']}",
                 "type": "Entity",
                 "status": "completed",
                 "description": f"Classe extraída por AST ({c['relative_path']}:L{c['line_start']})",
-                "level": 2
+                "level": 2,
+                "metadata": meta
             })
             raw_edges.append({
                 "source": f"{proj_id}_code_ast",
@@ -269,13 +347,18 @@ class RAGService:
 
         for idx, t in enumerate(tables[:8]):
             t_id = GraphService.slugify(f"{proj_id}_table_{t['name']}_{idx}")
+            meta = {"relative_path": t["relative_path"], "symbol_type": "table"}
+            if t["relative_path"] in hotspot_by_file:
+                meta.update(hotspot_by_file[t["relative_path"]])
+
             raw_nodes.append({
                 "id": t_id,
                 "name": f"Tabela {t['name']}",
                 "type": "Entity",
                 "status": "completed",
                 "description": f"Tabela de banco extraída por AST ({t['relative_path']}:L{t['line_start']})",
-                "level": 2
+                "level": 2,
+                "metadata": meta
             })
             raw_edges.append({
                 "source": f"{proj_id}_code_ast",

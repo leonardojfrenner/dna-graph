@@ -60,6 +60,7 @@ Este arquivo serve como guia de contexto, regras de desenvolvimento e registro c
   - Análise Estratégica Cruzada em [`plan/analise_cruzada_estrategia.md`](file:///c:/Users/leona/ws-antigravity/dna-graph/plan/analise_cruzada_estrategia.md).
   - Histórico de Commits & Git Heatmap em [`plan/receita_de_bolo_evolucao_git.md`](file:///c:/Users/leona/ws-antigravity/dna-graph/plan/receita_de_bolo_evolucao_git.md).
   - **Estratégia Mestra Definitiva (Alinhada com `ideia.md`)**: [`plan/estrategia_mestra_dna_graph.md`](file:///c:/Users/leona/ws-antigravity/dna-graph/plan/estrategia_mestra_dna_graph.md).
+  - **Documentação de Construção do Grafo (AST + Git + GraphRAG + UI)**: [`plan/como_o_grafo_e_construido.md`](file:///c:/Users/leona/ws-antigravity/dna-graph/plan/como_o_grafo_e_construido.md).
 
 - [x] **Fase 1: Mapeador Sintático (AST Engine) + Hashes SQLite + Grafo Mínimo + Overview Agent (Piloto)**
   - Implementado indexador estático determinístico ([`code_parser_service.py`](file:///c:/Users/leona/ws-antigravity/dna-graph/api/app/services/code_parser_service.py)) e persistência em SQLite ([`sqlite_index_service.py`](file:///c:/Users/leona/ws-antigravity/dna-graph/api/app/services/sqlite_index_service.py) -> `.cache/index.db`).
@@ -79,8 +80,27 @@ Este arquivo serve como guia de contexto, regras de desenvolvimento e registro c
       - Suporte determinístico agnóstico a Python (FastAPI/Django/SQLAlchemy), PHP (Laravel/Symfony), JavaScript/TypeScript (React/Express), SQL e Templates (Blade/Jinja/HTML).
       - Resultados reais validados no `InspecFlow AI`: **609 arquivos**, **348 classes**, **1.455 funções**, **86 tabelas de banco**, **167 componentes de UI**, **241 rotas limpas** e **2.696 relações** registradas no SQLite.
       - Suite de testes automatizados expandida para 11 testes (100% aprovados) em [`api/tests/test_sqlite_index_service.py`](file:///c:/Users/leona/ws-antigravity/dna-graph/api/tests/test_sqlite_index_service.py).
-- [ ] **Fase 2: Motor de Evolução Git, Índice & Heatmap de Manutenção**
-  - Implementar `git_analyzer_service.py` para extrair histórico de commits, churn por nó, autores, acoplamento temporal e criar o índice de símbolos.
+- [x] **Fase 2: Motor de Evolução Git, Índice & Heatmap de Manutenção**
+  - Implementado analisador de Git determinístico ([`git_analyzer_service.py`](file:///c:/Users/leona/ws-antigravity/dna-graph/api/app/services/git_analyzer_service.py)):
+    - Suporte nativo a repositórios raiz e monorepos/subpastas (`get_git_repo_info`).
+    - Extração de histórico com delimitadores e `--numstat` (`extract_raw_git_log`), tratando renames (`old => new`).
+    - Cálculo de métricas de calor: frequência, churn de linhas (+/-), peso de recência e classificação de risco (`critical`, `high`, `medium`, `low`).
+    - Detecção de acoplamento temporal (`calculate_temporal_coupling`): pares de arquivos frequentemente comitados juntos.
+    - Histórico granular por arquivo (`get_file_commits`) e por símbolo via pickaxe (`get_symbol_commits`).
+  - Persistência e isolamento atômico no SQLite ([`sqlite_index_service.py`](file:///c:/Users/leona/ws-antigravity/dna-graph/api/app/services/sqlite_index_service.py)):
+    - Tabelas `git_commits`, `git_file_churn` e `git_co_commits` com restrições e índices por `project_id`.
+    - Consultas otimizadas: `get_git_summary`, `get_all_hotspots`, `get_file_churn`, `get_temporal_coupling`, `get_project_commits`.
+  - Integração Completa no Backend:
+    - `POST /databases/scan-index` agora executa indexação AST e análise de evolução Git atomicamente.
+    - Endpoints REST dedicados em [`databases.py`](file:///c:/Users/leona/ws-antigravity/dna-graph/api/app/api/routes/databases.py): `GET /databases/git-summary`, `GET /databases/hotspots`, `GET /databases/temporal-coupling` e `GET /databases/commits`.
+    - Grafo Mínimo ([`rag_service.py`](file:///c:/Users/leona/ws-antigravity/dna-graph/api/app/services/rag_service.py)) enriquecido: módulo de Evolução Git, nós de Top Hotspots, arestas de acoplamento temporal (`comitado_junto`) e injeção de churn nos símbolos AST.
+    - Injeção de evidências temporais e commits em `GET /databases/node-evidence/{node_id}`.
+  - Visualização no Frontend (React + Cytoscape):
+    - [DetailsPanel.jsx](file:///c:/Users/leona/ws-antigravity/dna-graph/frontend/src/components/DetailsPanel.jsx): Card de Evolução Git & Top Hotspots na visão geral e Card de Calor de Manutenção no nó selecionado.
+    - [GraphCanvas.jsx](file:///c:/Users/leona/ws-antigravity/dna-graph/frontend/src/components/GraphCanvas.jsx): Nós de risco com contornos térmicos incandescentes e arestas de acoplamento temporal tracejadas roxas (`#c084fc`).
+    - [NodeInspectionModal.jsx](file:///c:/Users/leona/ws-antigravity/dna-graph/frontend/src/components/NodeInspectionModal.jsx): Aba interativa de Histórico Git & Churn exibindo timeline de commits reais e arquivos acoplados.
+  - Suite de Testes Automatizados:
+    - 17 testes passando com 100% de sucesso em [`api/tests/test_git_analyzer_service.py`](file:///c:/Users/leona/ws-antigravity/dna-graph/api/tests/test_git_analyzer_service.py) e [`api/tests/test_sqlite_index_service.py`](file:///c:/Users/leona/ws-antigravity/dna-graph/api/tests/test_sqlite_index_service.py).
 - [ ] **Fase 3: Agentes Cognitivos & Memória Declarativa (.dna-graph/ Obsidian)**
   - Implementar agentes LLM incrementais para sintetizar notas `.md` fragmentadas com `frontmatter`, `[[wikilinks]]` e contexto de alteração/risco na pasta `.dna-graph/` do projeto.
 - [ ] **Fase 4: Leitor de Grafo Cognitivo no Backend (Fusão & Métricas de Calor)**

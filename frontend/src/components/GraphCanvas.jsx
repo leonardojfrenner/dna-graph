@@ -77,6 +77,24 @@ export const GraphCanvas = ({
         const statusStyle = STATUS_NODE_STYLES[node.status] || STATUS_NODE_STYLES.pending;
         const size = NODE_LEVEL_SIZES[node.level] || 64;
         const isSearchMatch = searchQuery && node.name.toLowerCase().includes(searchQuery.toLowerCase());
+        const isHotspot = node.id.includes('_hotspot_') || node.metadata?.risk_level === 'critical';
+        const isHighRisk = node.metadata?.risk_level === 'high';
+
+        let bg = statusStyle.bg;
+        let border = isSearchMatch ? '#fbbf24' : statusStyle.border;
+        let glow = isSearchMatch ? '#fbbf24' : statusStyle.glow;
+        let borderWidth = isSearchMatch ? 4 : 2.5;
+
+        if (isHotspot) {
+          bg = '#dc2626';
+          border = isSearchMatch ? '#fbbf24' : '#fda4af';
+          glow = 'rgba(239, 68, 68, 0.9)';
+          borderWidth = 3.5;
+        } else if (isHighRisk) {
+          border = isSearchMatch ? '#fbbf24' : '#fb923c';
+          glow = 'rgba(251, 146, 60, 0.85)';
+          borderWidth = 3;
+        }
 
         return {
           data: {
@@ -86,30 +104,42 @@ export const GraphCanvas = ({
             status: node.status,
             level: node.level,
             rawNode: node,
-            bg: statusStyle.bg,
-            border: isSearchMatch ? '#fbbf24' : statusStyle.border,
-            borderWidth: isSearchMatch ? 4 : 2.5,
+            bg: bg,
+            border: border,
+            borderWidth: borderWidth,
             textColor: statusStyle.text,
             size: size,
-            glow: isSearchMatch ? '#fbbf24' : statusStyle.glow
+            glow: glow
           }
         };
       }),
 
       ...filteredEdges.map((edge, idx) => {
+        const isTemporal = edge.type === 'comitado_junto';
         const edgeColor =
           edge.type === 'depende_de'
             ? '#f59e0b'
             : edge.type === 'bloqueia'
             ? '#f43f5e'
+            : isTemporal
+            ? '#c084fc'
             : '#38bdf8';
+
+        const edgeLabel =
+          edge.type === 'depende_de'
+            ? 'depende de'
+            : edge.type === 'bloqueia'
+            ? 'bloqueia'
+            : isTemporal
+            ? (edge.label || 'comitado junto')
+            : '';
 
         return {
           data: {
             id: `edge_${edge.source}_${edge.target}_${idx}`,
             source: edge.source,
             target: edge.target,
-            edgeLabel: edge.type === 'depende_de' ? 'depende de' : edge.type === 'bloqueia' ? 'bloqueia' : '',
+            edgeLabel: edgeLabel,
             edgeType: edge.type,
             edgeColor: edgeColor
           }
@@ -177,6 +207,16 @@ export const GraphCanvas = ({
             'text-rotation': 'autorotate',
             'transition-property': 'opacity, width, line-color',
             'transition-duration': '0.2s'
+          }
+        },
+        {
+          selector: 'edge[edgeType = "comitado_junto"]',
+          style: {
+            'line-style': 'dashed',
+            'line-dash-pattern': [6, 4],
+            'width': 2.5,
+            'opacity': 0.9,
+            'target-arrow-shape': 'none'
           }
         },
         {

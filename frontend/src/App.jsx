@@ -15,7 +15,8 @@ import {
   fetchCurrentProject,
   linkProject,
   deleteDatabase,
-  scanAndIndexProject
+  scanAndIndexProject,
+  fetchGitSummary
 } from './services/api';
 import { AlertCircle } from 'lucide-react';
 
@@ -23,6 +24,7 @@ export default function App() {
   const [databases, setDatabases] = useState([]);
   const [selectedDbId, setSelectedDbId] = useState(null);
   const [graphData, setGraphData] = useState(null);
+  const [gitSummary, setGitSummary] = useState(null);
   const [currentProjectPath, setCurrentProjectPath] = useState('');
   
   // Single Source of Truth for Navigation State (Immutable String ID)
@@ -120,6 +122,7 @@ export default function App() {
       setGraphData(graph);
       setSelectedNodeId(null);
       setNodeDetails(null);
+      fetchGitSummary().then(setGitSummary).catch(() => {});
     } catch (err) {
       setErrorMessage(`Erro ao carregar o grafo da base ${dbId}.`);
     }
@@ -154,6 +157,7 @@ export default function App() {
       // Refresh DB list
       const proj = await fetchCurrentProject();
       setDatabases(proj.databases || []);
+      fetchGitSummary().then(setGitSummary).catch(() => {});
     } catch (err) {
       setErrorMessage(`Erro ao processar a base com GraphRAG: ${err.message || 'Verifique as configurações'}`);
     } finally {
@@ -293,6 +297,7 @@ export default function App() {
             selectedNode={selectedNode}
             nodeDetails={nodeDetails}
             graphStats={graphData?.stats}
+            gitSummary={gitSummary}
             onClose={() => handleSelectNode(null)}
             onStatusChange={handleStatusChange}
             onSelectNode={handleSelectNode}
