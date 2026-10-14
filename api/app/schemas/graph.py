@@ -103,3 +103,12 @@ class TopologyImpactResponse(BaseModel):
     edges: List[Dict[str, Any]]
     stats: Dict[str, Any]
 
+class TopologyScopeResponse(BaseModel):
+    project_id: str
+    component_id: str
+    breadcrumbs: List[Dict[str, str]]
+    nodes: List[Dict[str, Any]]
+    edges: List[Dict[str, Any]]
+    stats: Dict[str, Any]
+
+

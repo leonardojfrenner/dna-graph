@@ -19,7 +19,8 @@ import {
   fetchGitSummary,
   expandTopologyNode,
   collapseTopologyNode,
-  fetchTopologyImpact
+  fetchTopologyImpact,
+  fetchComponentScope
 } from './services/api';
 import { AlertCircle } from 'lucide-react';
 
@@ -34,6 +35,8 @@ export default function App() {
   const [expandedNodeIds, setExpandedNodeIds] = useState(new Set());
   const [isImpactView, setIsImpactView] = useState(false);
   const [backupGraphData, setBackupGraphData] = useState(null);
+  const [currentScope, setCurrentScope] = useState(null);
+  const [breadcrumbs, setBreadcrumbs] = useState([]);
   
   // Single Source of Truth for Navigation State (Immutable String ID)
   const [selectedNodeId, setSelectedNodeId] = useState(null);
@@ -278,9 +281,20 @@ export default function App() {
       const visibleNodeIds = graphData.nodes.map(n => n.id);
       const res = await collapseTopologyNode(selectedDbId, nodeId, visibleNodeIds);
 
+      let nodesToRemove = new Set();
       setGraphData(prev => {
         if (!prev) return prev;
-        const nodesToRemove = new Set(prev.nodes.filter(n => n.parent === nodeId).map(n => n.id));
+
+        const getDescendantIds = (parentId, nodes) => {
+          const direct = nodes.filter(n => n.parent === parentId).map(n => n.id);
+          let all = [...direct];
+          for (const cid of direct) {
+            all = [...all, ...getDescendantIds(cid, nodes)];
+          }
+          return all;
+        };
+
+        nodesToRemove = new Set(getDescendantIds(nodeId, prev.nodes));
         const remainingNodes = prev.nodes.filter(n => !nodesToRemove.has(n.id));
 
         const remainingEdges = prev.edges.filter(e => !nodesToRemove.has(e.source) && !nodesToRemove.has(e.target));
@@ -300,6 +314,7 @@ export default function App() {
       setExpandedNodeIds(prev => {
         const next = new Set(prev);
         next.delete(nodeId);
+        nodesToRemove.forEach(id => next.delete(id));
         return next;
       });
     } catch (err) {
@@ -339,6 +354,55 @@ export default function App() {
     }
   };
 
+  const handleEnterScope = async (componentId) => {
+    if (!selectedDbId || !componentId) return;
+    setIsProcessing(true);
+    setErrorMessage(null);
+    try {
+      const scopeData = await fetchComponentScope(selectedDbId, componentId);
+      setGraphData({
+        database_id: selectedDbId,
+        nodes: scopeData.nodes,
+        edges: scopeData.edges,
+        stats: {
+          nodes_count: scopeData.nodes.length,
+          relationships_count: scopeData.edges.length,
+          completed: scopeData.nodes.length,
+          in_progress: 0,
+          pending: 0,
+          blocked: 0,
+          completion_percentage: 100
+        }
+      });
+      setCurrentScope(componentId);
+      setBreadcrumbs(scopeData.breadcrumbs || []);
+      setSelectedNodeId(null);
+      setNodeDetails(null);
+    } catch (err) {
+      setErrorMessage(`Erro ao entrar no componente: ${err.message || 'Verifique o backend'}`);
+    } finally {
+      setIsProcessing(false);
+    }
+  };
+
+  const handleNavigateBreadcrumb = async (item) => {
+    if (!selectedDbId) return;
+    if (item.id === 'macro') {
+      handleRestoreMacroView();
+    } else {
+      await handleEnterScope(item.id);
+    }
+  };
+
+  const handleGoBackScope = async () => {
+    if (!breadcrumbs || breadcrumbs.length <= 1) {
+      handleRestoreMacroView();
+      return;
+    }
+    const parentItem = breadcrumbs[breadcrumbs.length - 2];
+    await handleNavigateBreadcrumb(parentItem);
+  };
+
   const handleRestoreMacroView = () => {
     if (backupGraphData) {
       setGraphData(backupGraphData);
@@ -348,6 +412,10 @@ export default function App() {
     }
     setIsImpactView(false);
     setExpandedNodeIds(new Set());
+    setCurrentScope(null);
+    setBreadcrumbs([]);
+    setSelectedNodeId(null);
+    setNodeDetails(null);
   };
 
   const currentDb = databases.find((d) => d.id === selectedDbId);
@@ -416,6 +484,12 @@ export default function App() {
               selectedNode={selectedNode}
               onSelectNode={handleSelectNode}
               onToggleExpandNode={handleToggleExpandNode}
+              onEnterScope={handleEnterScope}
+              onInvestigateImpact={handleInvestigateImpact}
+              currentScope={currentScope}
+              breadcrumbs={breadcrumbs}
+              onNavigateBreadcrumb={handleNavigateBreadcrumb}
+              onGoBackScope={handleGoBackScope}
               onResetAllFilters={handleResetAllFilters}
               searchQuery={searchQuery}
               filterStatus={filterStatus}
@@ -432,6 +506,9 @@ export default function App() {
             gitSummary={gitSummary}
             isExpanded={selectedNode ? expandedNodeIds.has(selectedNode.id) : false}
             isImpactView={isImpactView}
+            currentScope={currentScope}
+            onEnterScope={(id) => handleEnterScope(id)}
+            onGoBackScope={handleGoBackScope}
             onExpandNode={(node) => handleExpandNode(node.id)}
             onCollapseNode={(node) => handleCollapseNode(node.id)}
             onInvestigateImpact={(node) => handleInvestigateImpact(node.id)}

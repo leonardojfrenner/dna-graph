@@ -140,3 +140,47 @@ class TestTopologyEngine:
         assert "file:app/Services/OrderService.php" in impact_node_ids
         assert "file:app/Http/Controllers/OrderController.php" in impact_node_ids
         assert "file:app/Models/Order.php" in impact_node_ids
+
+    def test_05_progressive_subcomponent_expansion(self, temp_topology_env):
+        topo_svc = temp_topology_env["topology_service"]
+        proj_id = temp_topology_env["project_id"]
+        proj_dir = temp_topology_env["proj_dir"]
+        parser_svc = CodeParserService(index_service=temp_topology_env["index_service"])
+
+        # Cria estrutura aninhada com arquivos diretos e subdiretórios
+        views_dir = proj_dir / "resources" / "views"
+        views_dir.mkdir(parents=True)
+        (views_dir / "welcome.blade.php").write_text("<h1>Welcome</h1>", encoding="utf-8")
+        
+        var_dir = views_dir / "varieties"
+        var_dir.mkdir(parents=True)
+        (var_dir / "create.blade.php").write_text("<form>create</form>", encoding="utf-8")
+        (var_dir / "edit.blade.php").write_text("<form>edit</form>", encoding="utf-8")
+
+        parser_svc.scan_and_index_project(proj_dir, project_id=proj_id)
+
+        macro = topo_svc.get_macro_topology(proj_id)
+        visible_ids = [n["id"] for n in macro["nodes"]]
+
+        # 1. Expande comp:resources/views
+        exp_views = topo_svc.expand_node(proj_id, "comp:resources/views", visible_ids)
+        views_nodes = {n["id"]: n for n in exp_views["new_nodes"]}
+
+        # Deve conter o arquivo direto
+        assert "file:resources/views/welcome.blade.php" in views_nodes
+        assert views_nodes["file:resources/views/welcome.blade.php"]["type"] == "file"
+
+        # Deve conter o subcomponente intermediário para 'varieties' (e NÃO os arquivos de varieties diretamente)
+        assert "comp:resources/views/varieties" in views_nodes
+        assert views_nodes["comp:resources/views/varieties"]["type"] == "structural_component"
+        assert "file:resources/views/varieties/create.blade.php" not in views_nodes
+
+        # 2. Expande o subcomponente comp:resources/views/varieties
+        visible_ids_2 = visible_ids + list(views_nodes.keys())
+        exp_var = topo_svc.expand_node(proj_id, "comp:resources/views/varieties", visible_ids_2)
+        var_nodes = {n["id"]: n for n in exp_var["new_nodes"]}
+
+        # Agora sim os arquivos diretos de varieties devem ser gerados
+        assert "file:resources/views/varieties/create.blade.php" in var_nodes
+        assert "file:resources/views/varieties/edit.blade.php" in var_nodes
+

@@ -128,8 +128,14 @@ Este arquivo serve como guia de contexto, regras de desenvolvimento e registro c
     - Implementada resolução dinâmica sob demanda de nós e dependências de arquivos expandidos (`file:...`) e componentes (`comp:...`) diretamente do SQLite.
     - Persistência e restauração automática do projeto vinculado em `.cache/target_project.txt` em [`config.py`](file:///c:/Users/leona/ws-antigravity/dna-graph/api/app/core/config.py), evitando perda de contexto em hot-reloads do Uvicorn.
     - Fallback resiliente no endpoint de evidências (`/node-evidence`) e leitura de arquivos/commits (`/file-content`, `/commits`).
+  - **Navegação com Foco de Escopo & Duplo-Clique Fluido (Drill-Down)**:
+    - **Navegação Direta por Duplo-Clique**: Eliminado botão intermediário no painel lateral. O usuário clica para selecionar e dá duplo-clique no próprio nó do canvas para avançar na topologia (comportamento nativo Cytoscape + timer de 500ms).
+    - **Nós Circulares ("Grafo Mesmo", Sem Retângulos)**: Todos os diretórios e subdiretórios renderizam como nós circulares elípticos (`shape: 'ellipse'`) com contorno brilhante ciano (`#38bdf8`), mantendo a estética uniforme de grafo sem caixas retangulares.
+    - **Avanço Topológico Recursivo**: Duplo-clique em um nó de diretório (ex: `views` ou `varieties`) desce um nível na topologia, ocultando os grafos externos e exibindo exclusivamente os nós daquele escopo.
+    - **Avanço por Impacto em Arquivos**: Duplo-clique em um nó de arquivo avança projetando seu raio de impacto (Blast Radius).
+    - **Barra de Níveis (Breadcrumbs)**: Mantido o menu persistente no topo (`🏠 Topologia Macro > 📁 resources > 📁 views > 📁 varieties`) com botão `[ ← Voltar ]` e navegação rápida entre níveis.
   - **Suite de Testes Automatizados**:
-    - **21 testes passando com 100% de sucesso** em [`test_topology_engine.py`](file:///c:/Users/leona/ws-antigravity/dna-graph/api/tests/test_topology_engine.py), [`test_git_analyzer_service.py`](file:///c:/Users/leona/ws-antigravity/dna-graph/api/tests/test_git_analyzer_service.py) e [`test_sqlite_index_service.py`](file:///c:/Users/leona/ws-antigravity/dna-graph/api/tests/test_sqlite_index_service.py).
+    - **22 testes passando com 100% de sucesso** em [`test_topology_engine.py`](file:///c:/Users/leona/ws-antigravity/dna-graph/api/tests/test_topology_engine.py), [`test_git_analyzer_service.py`](file:///c:/Users/leona/ws-antigravity/dna-graph/api/tests/test_git_analyzer_service.py) e [`test_sqlite_index_service.py`](file:///c:/Users/leona/ws-antigravity/dna-graph/api/tests/test_sqlite_index_service.py).
 - [ ] **Fase 3: Agentes Cognitivos & Memória Declarativa (.dna-graph/ Obsidian)**
   - Implementar agentes LLM incrementais para sintetizar notas `.md` fragmentadas com `frontmatter`, `[[wikilinks]]` e contexto de alteração/risco na pasta `.dna-graph/` do projeto.
 - [ ] **Fase 4: Leitor de Grafo Cognitivo no Backend (Fusão & Métricas de Calor)**

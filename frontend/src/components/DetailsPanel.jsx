@@ -25,6 +25,9 @@ export const DetailsPanel = ({
   gitSummary,
   isExpanded = false,
   isImpactView = false,
+  currentScope = null,
+  onEnterScope,
+  onGoBackScope,
   onExpandNode,
   onCollapseNode,
   onInvestigateImpact,
@@ -46,6 +49,20 @@ export const DetailsPanel = ({
             Visão Geral do Projeto
           </div>
         </div>
+
+        {currentScope && (
+          <div className="mt-3 p-3 rounded-xl bg-cyan-500/20 border border-cyan-500/30 font-mono text-xs">
+            <div className="flex items-center justify-between mb-2">
+              <span className="text-cyan-300 font-bold uppercase tracking-wider">📁 Escopo: {currentScope.replace('comp:', '')}</span>
+            </div>
+            <button
+              onClick={onRestoreMacroView}
+              className="w-full py-1.5 px-2.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white font-semibold text-[11px] transition-colors cursor-pointer"
+            >
+              ← Restaurar Topologia Macro
+            </button>
+          </div>
+        )}
 
         {isImpactView && (
           <div className="mt-3 p-3 rounded-xl bg-purple-500/20 border border-purple-500/30 font-mono text-xs">
@@ -311,18 +328,28 @@ export const DetailsPanel = ({
           </button>
         )}
 
-        {(selectedNode.type === 'structural_component' || selectedNode.type === 'Module' || selectedNode.id.startsWith('comp:') || selectedNode.id.startsWith('file:')) && (
-          <button
-            onClick={() => isExpanded ? onCollapseNode && onCollapseNode(selectedNode) : onExpandNode && onExpandNode(selectedNode)}
-            className={`w-full py-2.5 px-3 rounded-xl font-mono text-xs font-semibold flex items-center justify-center gap-2 transition-all shadow-md active:scale-[0.98] ${
-              isExpanded
-                ? 'bg-amber-600/30 hover:bg-amber-600/50 text-amber-200 border border-amber-500/40'
-                : 'bg-cyan-600/30 hover:bg-cyan-600/50 text-cyan-200 border border-cyan-500/40'
-            }`}
-          >
-            <Layers className="w-3.5 h-3.5" />
-            <span>{isExpanded ? '[-] Recolher Elementos' : '[+] Expandir Elementos Internos'}</span>
-          </button>
+        {(selectedNode.type === 'structural_component' || selectedNode.id.startsWith('comp:')) && (
+          <div className="p-2.5 rounded-xl bg-cyan-500/10 border border-cyan-500/20 text-cyan-300 text-[11px] font-mono flex items-center gap-2">
+            <Folder className="w-3.5 h-3.5 text-cyan-400 flex-shrink-0" />
+            <span>Duplo-clique no nó no grafo para descer na topologia</span>
+          </div>
+        )}
+
+        {currentScope && (
+          <div className="flex gap-2">
+            <button
+              onClick={onGoBackScope}
+              className="flex-1 py-2 px-3 rounded-xl bg-cyan-600/20 hover:bg-cyan-600/40 text-cyan-200 font-mono text-xs font-semibold flex items-center justify-center gap-1.5 border border-cyan-500/30 transition-all shadow-sm active:scale-[0.98] cursor-pointer"
+            >
+              <span>← Voltar</span>
+            </button>
+            <button
+              onClick={onRestoreMacroView}
+              className="flex-1 py-2 px-3 rounded-xl bg-white/5 hover:bg-white/10 text-slate-300 font-mono text-xs font-semibold flex items-center justify-center gap-1.5 border border-white/10 transition-all shadow-sm active:scale-[0.98] cursor-pointer"
+            >
+              <span>🏠 Macro</span>
+            </button>
+          </div>
         )}
 
         <button

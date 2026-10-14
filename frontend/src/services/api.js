@@ -129,4 +129,10 @@ export const fetchTopologyImpact = async (databaseId, rootId, direction = 'both'
   return res.data;
 };
 
+export const fetchComponentScope = async (databaseId, componentId) => {
+  const res = await api.get(`/databases/${databaseId}/topology/scope?component_id=${encodeURIComponent(componentId)}`);
+  return res.data;
+};
+
+
 

@@ -195,6 +195,174 @@ class TopologyEngineService:
                 }
             }
 
+    def get_component_scope(self, project_id: str, component_id: str) -> Dict[str, Any]:
+        """
+        Retorna a visualização de escopo exclusivo (drill-down) dentro de um componente específico,
+        ocultando nós externos e exibindo apenas arquivos diretos e subdiretórios como nós,
+        juntamente com suas relações internas.
+        """
+        with self.index_service.get_connection() as conn:
+            cursor = conn.cursor()
+            comp_folder = component_id.replace("comp:", "").strip("/")
+
+            # Busca todos os arquivos e churn do projeto
+            files = cursor.execute("""
+                SELECT f.id, f.relative_path, f.language, f.file_type, f.size_bytes,
+                       COALESCE(c.commit_count, 0) as commit_count,
+                       COALESCE(c.lines_added, 0) as lines_added,
+                       COALESCE(c.lines_deleted, 0) as lines_deleted,
+                       COALESCE(c.risk_score, 0.0) as risk_score,
+                       COALESCE(c.risk_level, 'low') as risk_level
+                FROM files f
+                LEFT JOIN git_file_churn c ON f.project_id = c.project_id AND f.relative_path = c.relative_path
+                WHERE f.project_id = ?
+            """, (project_id,)).fetchall()
+
+            if comp_folder in ("root", ""):
+                descendant_files = [
+                    f for f in files
+                    if "/" not in f["relative_path"] or self.get_structural_component_for_path(f["relative_path"]) == "comp:root"
+                ]
+            else:
+                descendant_files = [
+                    f for f in files
+                    if f["relative_path"] == comp_folder or f["relative_path"].startswith(comp_folder + "/")
+                ]
+
+            direct_files: List[Dict[str, Any]] = []
+            sub_dirs_files: Dict[str, List[Dict[str, Any]]] = {}
+            node_map_by_fid: Dict[int, str] = {}
+
+            for f in descendant_files:
+                rel_p = f["relative_path"]
+                if comp_folder and comp_folder != "root":
+                    sub = rel_p[len(comp_folder):].lstrip("/")
+                else:
+                    sub = rel_p
+
+                if "/" not in sub:
+                    f_id_str = f"file:{rel_p}"
+                    direct_files.append(dict(f))
+                    node_map_by_fid[f["id"]] = f_id_str
+                else:
+                    sub_dir = sub.split("/")[0]
+                    sub_comp_folder = f"{comp_folder}/{sub_dir}" if (comp_folder and comp_folder != "root") else sub_dir
+                    sub_comp_id = f"comp:{sub_comp_folder}"
+                    if sub_comp_id not in sub_dirs_files:
+                        sub_dirs_files[sub_comp_id] = []
+                    sub_dirs_files[sub_comp_id].append(dict(f))
+                    node_map_by_fid[f["id"]] = sub_comp_id
+
+            nodes: List[Dict[str, Any]] = []
+
+            # 1. Arquivos diretos
+            for f in direct_files:
+                f_id_str = f"file:{f['relative_path']}"
+                filename = Path(f["relative_path"]).name
+                nodes.append({
+                    "id": f_id_str,
+                    "name": filename,
+                    "label": filename,
+                    "type": "file",
+                    "level": 1,
+                    "status": "completed",
+                    "metadata": {
+                        "file_id": f["id"],
+                        "relative_path": f["relative_path"],
+                        "language": f["language"],
+                        "file_type": f["file_type"],
+                        "commit_count": f["commit_count"],
+                        "risk_score": f["risk_score"],
+                        "risk_level": f["risk_level"]
+                    }
+                })
+
+            # 2. Subdiretórios como nós de componente
+            for sub_comp_id, s_files in sub_dirs_files.items():
+                sub_dir_name = sub_comp_id.split("/")[-1]
+                total_commits = sum(f["commit_count"] for f in s_files)
+                max_risk = max((f["risk_score"] for f in s_files), default=0.0)
+                risk_levels = {f["risk_level"] for f in s_files}
+                if "critical" in risk_levels:
+                    c_risk = "critical"
+                elif "high" in risk_levels:
+                    c_risk = "high"
+                elif "medium" in risk_levels:
+                    c_risk = "medium"
+                else:
+                    c_risk = "low"
+
+                nodes.append({
+                    "id": sub_comp_id,
+                    "name": sub_dir_name,
+                    "label": f"{sub_dir_name} ({len(s_files)})",
+                    "type": "structural_component",
+                    "level": 0,
+                    "status": "completed",
+                    "description": f"Subdiretório: {sub_comp_id[5:]} ({len(s_files)} arquivos)",
+                    "metadata": {
+                        "files_count": len(s_files),
+                        "relative_path": sub_comp_id[5:],
+                        "commit_count": total_commits,
+                        "risk_score": round(max_risk, 3),
+                        "risk_level": c_risk,
+                        "is_subcomponent": True
+                    }
+                })
+
+            # 3. Relações internas no escopo deste componente
+            edges: List[Dict[str, Any]] = []
+            descendant_fids = {f["id"] for f in descendant_files}
+            if descendant_fids:
+                placeholders = ",".join("?" for _ in descendant_fids)
+                query = f"""
+                    SELECT r.id, r.source_file_id, r.target_file_id, r.relation_type
+                    FROM relations r
+                    WHERE r.source_file_id IN ({placeholders}) AND r.target_file_id IN ({placeholders})
+                      AND r.confidence = 'resolved' AND r.is_external = 0
+                """
+                relations = cursor.execute(query, list(descendant_fids) + list(descendant_fids)).fetchall()
+                seen_edges = set()
+                for rel in relations:
+                    s_node = node_map_by_fid.get(rel["source_file_id"])
+                    t_node = node_map_by_fid.get(rel["target_file_id"])
+                    if s_node and t_node and s_node != t_node:
+                        eid = f"rel:{s_node}->{t_node}:{rel['relation_type']}"
+                        if eid not in seen_edges:
+                            seen_edges.add(eid)
+                            edges.append({
+                                "id": eid,
+                                "source": s_node,
+                                "target": t_node,
+                                "type": rel["relation_type"],
+                                "label": rel["relation_type"],
+                                "is_bridge": False
+                            })
+
+            # Breadcrumbs
+            breadcrumbs = [{"id": "macro", "label": "Topologia Macro"}]
+            if comp_folder and comp_folder != "root":
+                accum = ""
+                for part in comp_folder.split("/"):
+                    accum = f"{accum}/{part}" if accum else part
+                    breadcrumbs.append({"id": f"comp:{accum}", "label": part})
+
+            nodes.sort(key=lambda n: (0 if n["type"] == "structural_component" else 1, n["name"]))
+
+            return {
+                "project_id": project_id,
+                "component_id": component_id,
+                "breadcrumbs": breadcrumbs,
+                "nodes": nodes,
+                "edges": edges,
+                "stats": {
+                    "total_files": len(descendant_files),
+                    "direct_files_count": len(direct_files),
+                    "subcomponents_count": len(sub_dirs_files),
+                    "relations_count": len(edges)
+                }
+            }
+
     def expand_node(
         self,
         project_id: str,
@@ -209,9 +377,11 @@ class TopologyEngineService:
         with self.index_service.get_connection() as conn:
             cursor = conn.cursor()
 
-            # Caso 1: Expansão de Componente Macro (comp:...)
+            # Caso 1: Expansão de Componente Estrutural (comp:...)
             if node_id.startswith("comp:"):
-                # Busca todos os arquivos pertencentes a este componente
+                comp_folder = node_id[len("comp:"):]
+
+                # Busca todos os arquivos e churn do projeto
                 files = cursor.execute("""
                     SELECT f.id, f.relative_path, f.language, f.file_type, f.size_bytes,
                            COALESCE(c.commit_count, 0) as commit_count,
@@ -224,16 +394,52 @@ class TopologyEngineService:
                     WHERE f.project_id = ?
                 """, (project_id,)).fetchall()
 
-                child_files = [
-                    f for f in files
-                    if self.get_structural_component_for_path(f["relative_path"]) == node_id
-                ]
+                # Identifica arquivos descendentes deste componente
+                if comp_folder in ("root", ""):
+                    descendant_files = [
+                        f for f in files
+                        if "/" not in f["relative_path"] or self.get_structural_component_for_path(f["relative_path"]) == "comp:root"
+                    ]
+                else:
+                    descendant_files = [
+                        f for f in files
+                        if f["relative_path"] == comp_folder or f["relative_path"].startswith(comp_folder + "/")
+                    ]
 
-                child_file_ids = {f["id"] for f in child_files}
-                child_file_by_id = {f["id"]: f for f in child_files}
+                if not descendant_files:
+                    return {"expanded_node_id": node_id, "new_nodes": [], "new_edges": [], "edges_to_remove": []}
+
+                # Agrupamento progressivo por nível imediato de diretório
+                direct_files: List[Dict[str, Any]] = []
+                sub_dirs_files: Dict[str, List[Dict[str, Any]]] = {}
+                child_repr_by_fid: Dict[int, str] = {}
+
+                for f in descendant_files:
+                    rel_p = f["relative_path"]
+                    if comp_folder and comp_folder != "root":
+                        sub = rel_p[len(comp_folder):].lstrip("/")
+                    else:
+                        sub = rel_p
+
+                    if "/" not in sub:
+                        # Arquivo direto na raiz deste componente
+                        f_id_str = f"file:{rel_p}"
+                        direct_files.append(dict(f))
+                        child_repr_by_fid[f["id"]] = f_id_str
+                    else:
+                        # Arquivo em subdiretório: agrupar no subcomponente imediato
+                        sub_dir = sub.split("/")[0]
+                        sub_comp_folder = f"{comp_folder}/{sub_dir}" if (comp_folder and comp_folder != "root") else sub_dir
+                        sub_comp_id = f"comp:{sub_comp_folder}"
+                        if sub_comp_id not in sub_dirs_files:
+                            sub_dirs_files[sub_comp_id] = []
+                        sub_dirs_files[sub_comp_id].append(dict(f))
+                        child_repr_by_fid[f["id"]] = sub_comp_id
 
                 new_nodes: List[Dict[str, Any]] = []
-                for f in child_files:
+
+                # 1. Cria nós para arquivos diretos
+                for f in direct_files:
                     f_id_str = f"file:{f['relative_path']}"
                     filename = Path(f["relative_path"]).name
                     new_nodes.append({
@@ -255,116 +461,137 @@ class TopologyEngineService:
                         }
                     })
 
-                # Mapeamento reverso para Edge Lifting
+                # 2. Cria nós para subcomponentes intermediários (subdiretórios)
+                for sub_comp_id, s_files in sub_dirs_files.items():
+                    sub_dir_name = sub_comp_id.split("/")[-1]
+                    total_commits = sum(f["commit_count"] for f in s_files)
+                    max_risk = max((f["risk_score"] for f in s_files), default=0.0)
+                    risk_levels = {f["risk_level"] for f in s_files}
+                    if "critical" in risk_levels:
+                        c_risk = "critical"
+                    elif "high" in risk_levels:
+                        c_risk = "high"
+                    elif "medium" in risk_levels:
+                        c_risk = "medium"
+                    else:
+                        c_risk = "low"
+
+                    new_nodes.append({
+                        "id": sub_comp_id,
+                        "name": sub_dir_name,
+                        "label": f"{sub_dir_name} ({len(s_files)})",
+                        "type": "structural_component",
+                        "parent": node_id,
+                        "level": 1,
+                        "status": "completed",
+                        "description": f"Subcomponente: {sub_comp_id[len('comp:'):]} ({len(s_files)} arquivos)",
+                        "metadata": {
+                            "files_count": len(s_files),
+                            "relative_path": sub_comp_id[len("comp:"):],
+                            "commit_count": total_commits,
+                            "risk_score": round(max_risk, 3),
+                            "risk_level": c_risk,
+                            "is_subcomponent": True
+                        }
+                    })
+
+                # Mapas globais para resolução de Edge Lifting
                 all_files_map = {f["id"]: f["relative_path"] for f in files}
                 comp_by_file_id = {f["id"]: self.get_structural_component_for_path(f["relative_path"]) for f in files}
 
-                # Busca todas as relações resolvidas onde o source ou target é um dos filhos
-                child_id_placeholders = ",".join("?" for _ in child_file_ids)
-                if not child_id_placeholders:
-                    return {"expanded_node_id": node_id, "new_nodes": [], "new_edges": [], "edges_to_remove": []}
-
+                # Busca todas as relações onde ao menos um dos arquivos é descendente deste componente
+                descendant_fids = {f["id"] for f in descendant_files}
+                child_id_placeholders = ",".join("?" for _ in descendant_fids)
                 query = f"""
                     SELECT r.id, r.source_file_id, r.target_file_id, r.relation_type, r.confidence
                     FROM relations r
                     WHERE (r.source_file_id IN ({child_id_placeholders}) OR r.target_file_id IN ({child_id_placeholders}))
                       AND r.confidence = 'resolved' AND r.target_file_id IS NOT NULL AND r.is_external = 0
                 """
-                params = list(child_file_ids) + list(child_file_ids)
+                params = list(descendant_fids) + list(descendant_fids)
                 relations = cursor.execute(query, params).fetchall()
 
                 new_edges: List[Dict[str, Any]] = []
                 edges_to_remove: Set[str] = set()
-
-                # Processa relações internas e arestas pontes (Edge Lifting)
                 seen_edges: Set[str] = set()
+
+                def resolve_node_for_relation(fid: int, is_this_comp_descendant: bool) -> Optional[str]:
+                    if is_this_comp_descendant:
+                        return child_repr_by_fid.get(fid)
+
+                    rel_path = all_files_map.get(fid)
+                    if not rel_path:
+                        return None
+
+                    f_str = f"file:{rel_path}"
+                    if f_str in visible_set:
+                        return f_str
+
+                    # Procura componente mais específico em visible_set
+                    matching = [
+                        c for c in visible_set
+                        if c.startswith("comp:") and (
+                            rel_path == c[5:] or rel_path.startswith(c[5:] + "/")
+                        )
+                    ]
+                    if matching:
+                        return max(matching, key=len)
+
+                    return comp_by_file_id.get(fid)
+
                 for rel in relations:
                     s_fid = rel["source_file_id"]
                     t_fid = rel["target_file_id"]
                     r_type = rel["relation_type"]
 
-                    s_rel_p = all_files_map.get(s_fid)
-                    t_rel_p = all_files_map.get(t_fid)
-                    s_file_id_str = f"file:{s_rel_p}" if s_rel_p else None
-                    t_file_id_str = f"file:{t_rel_p}" if t_rel_p else None
+                    s_node = resolve_node_for_relation(s_fid, s_fid in descendant_fids)
+                    t_node = resolve_node_for_relation(t_fid, t_fid in descendant_fids)
 
-                    s_comp = comp_by_file_id.get(s_fid)
-                    t_comp = comp_by_file_id.get(t_fid)
+                    if not s_node or not t_node or s_node == t_node:
+                        continue
 
-                    # Relação Interna (entre dois filhos deste mesmo componente expandido)
-                    if s_fid in child_file_ids and t_fid in child_file_ids:
-                        edge_id = f"rel:{s_file_id_str}->{t_file_id_str}:{r_type}"
+                    # Relação interna entre elementos novos gerados nesta expansão
+                    if s_node in child_repr_by_fid.values() and t_node in child_repr_by_fid.values():
+                        edge_id = f"rel:{s_node}->{t_node}:{r_type}"
                         if edge_id not in seen_edges:
                             seen_edges.add(edge_id)
                             new_edges.append({
                                 "id": edge_id,
-                                "source": s_file_id_str,
-                                "target": t_file_id_str,
+                                "source": s_node,
+                                "target": t_node,
                                 "type": r_type,
                                 "label": r_type,
                                 "is_internal": True,
                                 "is_bridge": False
                             })
-
-                    # Relação Outgoing: de um filho para um nó externo
-                    elif s_fid in child_file_ids:
-                        # Se o arquivo de destino já estiver visível no canvas
-                        if t_file_id_str in visible_set:
-                            edge_id = f"rel:{s_file_id_str}->{t_file_id_str}:{r_type}"
-                            if edge_id not in seen_edges:
-                                seen_edges.add(edge_id)
-                                new_edges.append({
-                                    "id": edge_id,
-                                    "source": s_file_id_str,
-                                    "target": t_file_id_str,
-                                    "type": r_type,
-                                    "label": r_type,
-                                    "is_bridge": False
-                                })
-                        # Se o componente de destino estiver visível no canvas (recolhido)
-                        elif t_comp in visible_set:
-                            bridge_edge_id = f"bridge:{s_file_id_str}->{t_comp}:{r_type}"
-                            if bridge_edge_id not in seen_edges:
-                                seen_edges.add(bridge_edge_id)
-                                new_edges.append({
-                                    "id": bridge_edge_id,
-                                    "source": s_file_id_str,
-                                    "target": t_comp,
-                                    "type": r_type,
-                                    "label": r_type,
-                                    "is_bridge": True
-                                })
-                            edges_to_remove.add(f"macro:{node_id}->{t_comp}")
-
-                    # Relação Incoming: de um nó externo para um filho
-                    elif t_fid in child_file_ids:
-                        # Se o arquivo de origem já estiver visível
-                        if s_file_id_str in visible_set:
-                            edge_id = f"rel:{s_file_id_str}->{t_file_id_str}:{r_type}"
-                            if edge_id not in seen_edges:
-                                seen_edges.add(edge_id)
-                                new_edges.append({
-                                    "id": edge_id,
-                                    "source": s_file_id_str,
-                                    "target": t_file_id_str,
-                                    "type": r_type,
-                                    "label": r_type,
-                                    "is_bridge": False
-                                })
-                        # Se o componente de origem estiver visível no canvas (recolhido)
-                        elif s_comp in visible_set:
-                            bridge_edge_id = f"bridge:{s_comp}->{t_file_id_str}:{r_type}"
-                            if bridge_edge_id not in seen_edges:
-                                seen_edges.add(bridge_edge_id)
-                                new_edges.append({
-                                    "id": bridge_edge_id,
-                                    "source": s_comp,
-                                    "target": t_file_id_str,
-                                    "type": r_type,
-                                    "label": r_type,
-                                    "is_bridge": True
-                                })
-                            edges_to_remove.add(f"macro:{s_comp}->{node_id}")
+                    # Relação externa: de elemento desta expansão para nó visível fora
+                    elif s_node in child_repr_by_fid.values() and t_node in visible_set:
+                        edge_id = f"bridge:{s_node}->{t_node}:{r_type}"
+                        if edge_id not in seen_edges:
+                            seen_edges.add(edge_id)
+                            new_edges.append({
+                                "id": edge_id,
+                                "source": s_node,
+                                "target": t_node,
+                                "type": r_type,
+                                "label": r_type,
+                                "is_bridge": True
+                            })
+                        edges_to_remove.add(f"macro:{node_id}->{t_node}")
+                    # Relação externa: de nó visível fora para elemento desta expansão
+                    elif t_node in child_repr_by_fid.values() and s_node in visible_set:
+                        edge_id = f"bridge:{s_node}->{t_node}:{r_type}"
+                        if edge_id not in seen_edges:
+                            seen_edges.add(edge_id)
+                            new_edges.append({
+                                "id": edge_id,
+                                "source": s_node,
+                                "target": t_node,
+                                "type": r_type,
+                                "label": r_type,
+                                "is_bridge": True
+                            })
+                        edges_to_remove.add(f"macro:{s_node}->{node_id}")
 
                 return {
                     "expanded_node_id": node_id,

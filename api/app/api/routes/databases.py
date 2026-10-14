@@ -15,7 +15,8 @@ from app.schemas.graph import (
     TopologyMacroResponse,
     TopologyExpandResponse,
     TopologyCollapseResponse,
-    TopologyImpactResponse
+    TopologyImpactResponse,
+    TopologyScopeResponse
 )
 from app.services.rag_service import RAGService
 from app.services.graph_service import GraphService
@@ -671,3 +672,25 @@ def get_topology_impact(
         edges=res["edges"],
         stats=res["stats"]
     )
+
+@router.get("/{database_id}/topology/scope", response_model=TopologyScopeResponse)
+def get_component_scope(
+    database_id: str,
+    component_id: str = Query(..., description="ID do componente ou subcomponente a focar (ex: comp:resources/views)")
+):
+    """
+    Retorna a visão de escopo focado (drill-down) dentro de um componente específico,
+    ocultando nós externos e exibindo apenas arquivos diretos e subdiretórios como nós.
+    """
+    target_path = settings.get_target_project_path()
+    project_id = sqlite_index_service.normalize_project_id(target_path) if database_id in ("default", "current", target_path.name) else database_id
+    res = topology_engine_service.get_component_scope(project_id, component_id)
+    return TopologyScopeResponse(
+        project_id=project_id,
+        component_id=component_id,
+        breadcrumbs=res["breadcrumbs"],
+        nodes=res["nodes"],
+        edges=res["edges"],
+        stats=res["stats"]
+    )
+

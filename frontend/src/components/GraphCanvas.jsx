@@ -28,6 +28,12 @@ export const GraphCanvas = ({
   selectedNode,
   onSelectNode,
   onToggleExpandNode,
+  onEnterScope,
+  onInvestigateImpact,
+  currentScope = null,
+  breadcrumbs = [],
+  onNavigateBreadcrumb,
+  onGoBackScope,
   onResetAllFilters,
   searchQuery,
   filterStatus,
@@ -38,6 +44,8 @@ export const GraphCanvas = ({
   const cyRef = useRef(null);
   const selectCallbackRef = useRef(onSelectNode);
   const toggleExpandRef = useRef(onToggleExpandNode);
+  const enterScopeRef = useRef(onEnterScope);
+  const investigateImpactRef = useRef(onInvestigateImpact);
 
   useEffect(() => {
     selectCallbackRef.current = onSelectNode;
@@ -46,6 +54,14 @@ export const GraphCanvas = ({
   useEffect(() => {
     toggleExpandRef.current = onToggleExpandNode;
   }, [onToggleExpandNode]);
+
+  useEffect(() => {
+    enterScopeRef.current = onEnterScope;
+  }, [onEnterScope]);
+
+  useEffect(() => {
+    investigateImpactRef.current = onInvestigateImpact;
+  }, [onInvestigateImpact]);
 
   // Global ESC key listener to clear selection & restore default overview with 100% bright status colors
   useEffect(() => {
@@ -207,10 +223,10 @@ export const GraphCanvas = ({
         {
           selector: 'node[isStructural = 1]',
           style: {
-            'shape': 'round-rectangle',
+            'shape': 'ellipse',
             'border-width': 3.5,
             'border-style': 'solid',
-            'text-max-width': '95px'
+            'text-max-width': '78px'
           }
         },
         {
@@ -291,9 +307,9 @@ export const GraphCanvas = ({
           }
         }
       ],
-      layout: {
+      layout: filteredEdges.length > 0 ? {
         name: 'cose',
-        animate: false, // Deterministic static placement so nodes never shift on selection
+        animate: false,
         fit: true,
         padding: 50,
         randomize: false,
@@ -304,27 +320,64 @@ export const GraphCanvas = ({
         nestingFactor: 5,
         gravity: 80,
         numIter: 1000
+      } : {
+        name: 'concentric',
+        animate: false,
+        fit: true,
+        padding: 60,
+        concentric: (node) => (node.data('isStructural') ? 2 : 1),
+        levelWidth: () => 1,
+        minNodeSpacing: 60,
+        spacingFactor: 1.4
       }
     });
 
+    const handleNodeAdvance = (targetNode) => {
+      const raw = targetNode.data('rawNode');
+      if (!raw) return;
+
+      if (raw.type === 'structural_component' || raw.id?.startsWith('comp:')) {
+        // Se for componente/diretório, descer na topologia
+        if (enterScopeRef.current) {
+          enterScopeRef.current(raw.id);
+        }
+      } else if (raw.type === 'file' || raw.id?.startsWith('file:')) {
+        // Se for arquivo, avançar investigando impacto (Blast Radius)
+        if (investigateImpactRef.current) {
+          investigateImpactRef.current(raw.id);
+        }
+      }
+    };
+
     let lastTapTime = 0;
+    let lastTapNodeId = null;
+
+    // Listener nativo Cytoscape de double-tap
+    cy.on('dbltap', 'node', (evt) => {
+      handleNodeAdvance(evt.target);
+    });
+
     cy.on('tap', 'node', (evt) => {
       const now = Date.now();
       const node = evt.target;
       const raw = node.data('rawNode');
+      const nodeId = node.id();
 
-      if (now - lastTapTime < 350) {
-        // Duplo-clique detectado -> disparar expansão/recolhimento topológico
-        if (toggleExpandRef.current) {
-          toggleExpandRef.current(raw);
-        }
-      } else {
-        // Clique simples -> seleção de inspeção
-        if (selectCallbackRef.current) {
-          selectCallbackRef.current(raw);
-        }
+      // Duplo-clique por temporizador para garantir em qualquer mouse/navegador
+      if (lastTapNodeId === nodeId && (now - lastTapTime < 500)) {
+        lastTapTime = 0;
+        lastTapNodeId = null;
+        handleNodeAdvance(node);
+        return;
       }
+
       lastTapTime = now;
+      lastTapNodeId = nodeId;
+
+      // Clique simples -> seleção de inspeção
+      if (selectCallbackRef.current) {
+        selectCallbackRef.current(raw);
+      }
     });
 
     cy.on('tap', (evt) => {
@@ -394,9 +447,44 @@ export const GraphCanvas = ({
       {/* Starlink Space Grid Dots */}
       <div className="absolute inset-0 bg-[radial-gradient(#27272a_1px,transparent_1px)] [background-size:32px_32px] opacity-40 pointer-events-none" />
 
-      {/* Floating Action Button to Reset Selection & Restore Default View */}
-      {selectedNode && (
-        <div className="absolute top-4 left-4 z-20 flex items-center gap-2">
+      {/* Top Floating Controls: Scope Breadcrumbs & Reset Selection */}
+      <div className="absolute top-4 left-4 z-20 flex flex-wrap items-center gap-2 max-w-[calc(100%-2rem)]">
+        {/* Scope Navigation / Breadcrumbs Bar */}
+        {currentScope && (
+          <div className="flex items-center gap-2 p-1.5 px-3 rounded-xl bg-dark-950/90 border border-cyan-500/40 text-white font-mono text-xs shadow-2xl backdrop-blur-md">
+            <button
+              onClick={onGoBackScope}
+              className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-cyan-600/30 hover:bg-cyan-600/50 text-cyan-200 border border-cyan-500/40 font-semibold text-[11px] transition-all cursor-pointer active:scale-95"
+              title="Subir um nível na hierarquia"
+            >
+              ← Voltar
+            </button>
+            <div className="h-4 w-px bg-white/20 mx-1" />
+            <div className="flex items-center gap-1 text-[11px] overflow-x-auto max-w-[450px]">
+              {breadcrumbs.map((crumb, idx) => {
+                const isLast = idx === breadcrumbs.length - 1;
+                return (
+                  <React.Fragment key={crumb.id || idx}>
+                    {idx > 0 && <span className="text-slate-500">/</span>}
+                    <button
+                      onClick={() => onNavigateBreadcrumb && onNavigateBreadcrumb(crumb)}
+                      className={`px-1.5 py-0.5 rounded transition-colors cursor-pointer truncate max-w-[120px] ${
+                        isLast
+                          ? 'text-cyan-300 font-bold bg-cyan-500/20 border border-cyan-500/30'
+                          : 'text-slate-400 hover:text-white hover:bg-white/10'
+                      }`}
+                    >
+                      {idx === 0 ? '🏠 Macro' : `📁 ${crumb.label}`}
+                    </button>
+                  </React.Fragment>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* Floating Action Button to Reset Selection & Restore Default View */}
+        {selectedNode && (
           <button
             onClick={() => {
               if (onResetAllFilters) onResetAllFilters();
@@ -405,10 +493,10 @@ export const GraphCanvas = ({
             className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-dark-950/90 border border-white/25 text-white text-xs font-mono font-medium shadow-2xl hover:bg-white/15 hover:border-white/40 transition-all silver-border-glow backdrop-blur-md cursor-pointer"
           >
             <X className="w-4 h-4 text-slate-300" />
-            <span>Restaurar Visão Geral <span className="text-[10px] text-slate-400 font-mono">(ESC)</span></span>
+            <span>Desmarcar Nó <span className="text-[10px] text-slate-400 font-mono">(ESC)</span></span>
           </button>
-        </div>
-      )}
+        )}
+      </div>
 
       {/* Cytoscape DOM Canvas */}
       <div ref={containerRef} className="w-full h-full relative z-10 cursor-grab active:cursor-grabbing" />
