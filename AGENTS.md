@@ -61,6 +61,7 @@ Este arquivo serve como guia de contexto, regras de desenvolvimento e registro c
   - Histórico de Commits & Git Heatmap em [`plan/receita_de_bolo_evolucao_git.md`](file:///c:/Users/leona/ws-antigravity/dna-graph/plan/receita_de_bolo_evolucao_git.md).
   - **Estratégia Mestra Definitiva (Alinhada com `ideia.md`)**: [`plan/estrategia_mestra_dna_graph.md`](file:///c:/Users/leona/ws-antigravity/dna-graph/plan/estrategia_mestra_dna_graph.md).
   - **Documentação de Construção do Grafo (AST + Git + GraphRAG + UI)**: [`plan/como_o_grafo_e_construido.md`](file:///c:/Users/leona/ws-antigravity/dna-graph/plan/como_o_grafo_e_construido.md).
+  - **Observabilidade do Grafo na UI (Como a IA enxerga a renderização)**: [`plan/como_o_agente_enxerga_o_grafo.md`](file:///c:/Users/leona/ws-antigravity/dna-graph/plan/como_o_agente_enxerga_o_grafo.md).
 
 - [x] **Fase 1: Mapeador Sintático (AST Engine) + Hashes SQLite + Grafo Mínimo + Overview Agent (Piloto)**
   - Implementado indexador estático determinístico ([`code_parser_service.py`](file:///c:/Users/leona/ws-antigravity/dna-graph/api/app/services/code_parser_service.py)) e persistência em SQLite ([`sqlite_index_service.py`](file:///c:/Users/leona/ws-antigravity/dna-graph/api/app/services/sqlite_index_service.py) -> `.cache/index.db`).
@@ -101,6 +102,34 @@ Este arquivo serve como guia de contexto, regras de desenvolvimento e registro c
     - [NodeInspectionModal.jsx](file:///c:/Users/leona/ws-antigravity/dna-graph/frontend/src/components/NodeInspectionModal.jsx): Aba interativa de Histórico Git & Churn exibindo timeline de commits reais e arquivos acoplados.
   - Suite de Testes Automatizados:
     - 17 testes passando com 100% de sucesso em [`api/tests/test_git_analyzer_service.py`](file:///c:/Users/leona/ws-antigravity/dna-graph/api/tests/test_git_analyzer_service.py) e [`api/tests/test_sqlite_index_service.py`](file:///c:/Users/leona/ws-antigravity/dna-graph/api/tests/test_sqlite_index_service.py).
+- [x] **Fase 2.1: Navegação Topológica Contínua & Eliminação de Caixas Artificiais**:
+  - Especificação técnica em [`plan/fase02-evolucao.md`](file:///c:/Users/leona/ws-antigravity/dna-graph/plan/fase02-evolucao.md) e resultado alvo validado em [`fase02-resultado.md`](file:///c:/Users/leona/ws-antigravity/dna-graph/fase02-resultado.md).
+  - **Premissa Central Concluída:** Topologia de software real derivada deterministicamente do repositório, sem caixas conceituais artificiais ("Código & AST", "Evolução Git") ou taxonomias DDD impostas.
+  - **Resolução de Relações no SQLite**:
+    - Implementado `resolve_and_link_relations(project_id)` em [`sqlite_index_service.py`](file:///c:/Users/leona/ws-antigravity/dna-graph/api/app/services/sqlite_index_service.py).
+    - No InspecFlow AI real: **1.076 relações internas resolvidas** (`target_file_id`), **994 bibliotecas externas detectadas** (`is_external = 1`) e 626 não resolvidas identificadas.
+  - **Motor Topológico Determinístico ([`topology_engine_service.py`](file:///c:/Users/leona/ws-antigravity/dna-graph/api/app/services/topology_engine_service.py))**:
+    - Agrupamento estrutural por diretórios/camadas reais (`comp:app/Http/Controllers`, `comp:app/Services`, `comp:app/Models`, etc.).
+    - Algoritmo de **Edge Lifting** preservando 100% das relações externas como arestas pontes (`is_bridge: true`) e removendo arestas macro obsoletas.
+    - Algoritmo de **Recolhimento Topológico** reversível e sem criação de nós órfãos.
+    - Algoritmo de **Blast Radius (BFS Direcionado)**: cálculo de impacto com profundidade configurável (`upstream`, `downstream`, `both`) tanto para arquivos individuais quanto para componentes inteiros.
+  - **Endpoints REST Dedicados em [`databases.py`](file:///c:/Users/leona/ws-antigravity/dna-graph/api/app/api/routes/databases.py)**:
+    - `GET /databases/{id}/topology/macro`
+    - `POST /databases/{id}/topology/expand`
+    - `POST /databases/{id}/topology/collapse`
+    - `GET /databases/{id}/topology/impact`
+    - Refatoração de `RAGService.process_database` e `build_minimum_pilot_graph` para alimentar o fluxo de topologia real.
+  - **Interface Interativa Cytoscape + React**:
+    - [GraphCanvas.jsx](file:///c:/Users/leona/ws-antigravity/dna-graph/frontend/src/components/GraphCanvas.jsx): Nós estruturais reais, duplo-clique para expandir/recolher nós, arestas pontes estilizadas e controle de layout sem travamento de tela.
+    - [DetailsPanel.jsx](file:///c:/Users/leona/ws-antigravity/dna-graph/frontend/src/components/DetailsPanel.jsx): Ações de expansão progressiva, recolhimento, investigação de impacto (Blast Radius) e restauração da topologia macro.
+    - [App.jsx](file:///c:/Users/leona/ws-antigravity/dna-graph/frontend/src/App.jsx) e [api.js](file:///c:/Users/leona/ws-antigravity/dna-graph/frontend/src/services/api.js): Conexão fluida de todos os eventos topológicos no mesmo canvas.
+  - **Resolução de Roteamento Dinâmico & 404s (Fix Crítico)**:
+    - Adicionado suporte a caminhos com barras nos endpoints do FastAPI via `{node_id:path}` em [`databases.py`](file:///c:/Users/leona/ws-antigravity/dna-graph/api/app/api/routes/databases.py).
+    - Implementada resolução dinâmica sob demanda de nós e dependências de arquivos expandidos (`file:...`) e componentes (`comp:...`) diretamente do SQLite.
+    - Persistência e restauração automática do projeto vinculado em `.cache/target_project.txt` em [`config.py`](file:///c:/Users/leona/ws-antigravity/dna-graph/api/app/core/config.py), evitando perda de contexto em hot-reloads do Uvicorn.
+    - Fallback resiliente no endpoint de evidências (`/node-evidence`) e leitura de arquivos/commits (`/file-content`, `/commits`).
+  - **Suite de Testes Automatizados**:
+    - **21 testes passando com 100% de sucesso** em [`test_topology_engine.py`](file:///c:/Users/leona/ws-antigravity/dna-graph/api/tests/test_topology_engine.py), [`test_git_analyzer_service.py`](file:///c:/Users/leona/ws-antigravity/dna-graph/api/tests/test_git_analyzer_service.py) e [`test_sqlite_index_service.py`](file:///c:/Users/leona/ws-antigravity/dna-graph/api/tests/test_sqlite_index_service.py).
 - [ ] **Fase 3: Agentes Cognitivos & Memória Declarativa (.dna-graph/ Obsidian)**
   - Implementar agentes LLM incrementais para sintetizar notas `.md` fragmentadas com `frontmatter`, `[[wikilinks]]` e contexto de alteração/risco na pasta `.dna-graph/` do projeto.
 - [ ] **Fase 4: Leitor de Grafo Cognitivo no Backend (Fusão & Métricas de Calor)**

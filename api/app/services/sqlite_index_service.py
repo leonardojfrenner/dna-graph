@@ -103,13 +103,19 @@ class SQLiteIndexService:
                     source_file_id INTEGER NOT NULL,
                     target_file_id INTEGER,
                     target_name TEXT NOT NULL,
-                    relation_type TEXT NOT NULL, -- 'import', 'call', 'inherits', 'references'
+                    relation_type TEXT NOT NULL,
+                    project_id TEXT NOT NULL DEFAULT 'default',
+                    source_symbol_id INTEGER,
+                    target_symbol_id INTEGER,
+                    confidence TEXT NOT NULL DEFAULT 'confirmed',
+                    is_external INTEGER NOT NULL DEFAULT 0,
                     FOREIGN KEY (source_file_id) REFERENCES files(id) ON DELETE CASCADE,
                     FOREIGN KEY (target_file_id) REFERENCES files(id) ON DELETE SET NULL
                 );
             """)
             conn.execute("CREATE INDEX IF NOT EXISTS idx_relations_source ON relations(source_file_id);")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_relations_target ON relations(target_file_id);")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_relations_project ON relations(project_id);")
 
             conn.execute("""
                 CREATE TABLE IF NOT EXISTS cognitive_memory (
@@ -182,6 +188,19 @@ class SQLiteIndexService:
         table_names = [r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()]
         if "files" not in table_names:
             return
+
+        if "relations" in table_names:
+            rel_cols = [r[1] for r in conn.execute("PRAGMA table_info(relations)").fetchall()]
+            if "project_id" not in rel_cols:
+                conn.execute("ALTER TABLE relations ADD COLUMN project_id TEXT NOT NULL DEFAULT 'default';")
+            if "source_symbol_id" not in rel_cols:
+                conn.execute("ALTER TABLE relations ADD COLUMN source_symbol_id INTEGER;")
+            if "target_symbol_id" not in rel_cols:
+                conn.execute("ALTER TABLE relations ADD COLUMN target_symbol_id INTEGER;")
+            if "confidence" not in rel_cols:
+                conn.execute("ALTER TABLE relations ADD COLUMN confidence TEXT NOT NULL DEFAULT 'confirmed';")
+            if "is_external" not in rel_cols:
+                conn.execute("ALTER TABLE relations ADD COLUMN is_external INTEGER NOT NULL DEFAULT 0;")
 
         file_cols = [r[1] for r in conn.execute("PRAGMA table_info(files)").fetchall()]
         cm_cols = [r[1] for r in conn.execute("PRAGMA table_info(cognitive_memory)").fetchall()] if "cognitive_memory" in table_names else []
@@ -802,5 +821,140 @@ class SQLiteIndexService:
                 LIMIT ?
             """, (project_id, limit)).fetchall()
             return [dict(r) for r in rows]
+
+    def resolve_and_link_relations(self, project_id: str) -> Dict[str, int]:
+        """
+        Resolve deterministamente os relacionamentos sintáticos extraídos (target_name)
+        associando-os aos arquivos e símbolos reais do projeto (target_file_id e target_symbol_id).
+        Identifica bibliotecas de terceiros como is_external = 1 e confidence = 'external'.
+        Sinaliza relações não resolvidas como confidence = 'unresolved' e is_external = 0.
+        """
+        external_prefixes = (
+            "illuminate\\", "symfony\\", "carbon\\", "laravel\\", "livewire\\", "guzzlehttp\\",
+            "spatie\\", "faker\\", "mockery\\", "monolog\\", "psr\\", "composer\\", "doctrine\\",
+            "react", "react-dom", "axios", "lucide-react", "cytoscape", "dagre", "tailwind",
+            "fastapi", "pydantic", "starlette", "uvicorn", "pytest", "typing", "pathlib", "os", "sys"
+        )
+
+        with self.get_connection() as conn:
+            cursor = conn.cursor()
+
+            # 1. Carrega todos os símbolos e arquivos do projeto para o índice de busca
+            symbols_rows = cursor.execute("""
+                SELECT s.id, s.name, s.symbol_type, f.id, f.relative_path
+                FROM symbols s
+                JOIN files f ON s.file_id = f.id
+                WHERE f.project_id = ?
+            """, (project_id,)).fetchall()
+
+            files_rows = cursor.execute("""
+                SELECT id, relative_path FROM files WHERE project_id = ?
+            """, (project_id,)).fetchall()
+
+            file_by_path = {r["relative_path"]: r["id"] for r in files_rows}
+            class_map: Dict[str, Tuple[int, int]] = {}
+            short_class_map: Dict[str, Tuple[int, int]] = {}
+            table_map: Dict[str, Tuple[int, int]] = {}
+            view_map: Dict[str, Tuple[int, Optional[int]]] = {}
+
+            for s_id, s_name, s_type, f_id, rel_path in symbols_rows:
+                if s_type == "class":
+                    # PSR-4 mapping (Laravel): app/Models/User.php -> App\Models\User
+                    if rel_path.startswith("app/"):
+                        clean_rel = rel_path[4:]
+                        if clean_rel.endswith(".php"):
+                            clean_rel = clean_rel[:-4]
+                        psr4 = "app\\" + clean_rel.replace("/", "\\").lower()
+                        class_map[psr4] = (f_id, s_id)
+                    short_class_map[s_name.lower()] = (f_id, s_id)
+                elif s_type == "table":
+                    table_map[s_name.lower()] = (f_id, s_id)
+                elif s_type == "component":
+                    # Blade views: resources/views/dashboard.blade.php -> dashboard
+                    if rel_path.startswith("resources/views/"):
+                        vname = rel_path[len("resources/views/"):]
+                        if vname.endswith(".blade.php"):
+                            vname = vname[:-len(".blade.php")].replace("/", ".")
+                        view_map[vname.lower()] = (f_id, s_id)
+
+            # Também indexa views diretamente pelos caminhos de arquivo caso não sejam componentes
+            for rel_path, f_id in file_by_path.items():
+                if rel_path.startswith("resources/views/") and rel_path.endswith(".blade.php"):
+                    vname = rel_path[len("resources/views/"):-len(".blade.php")].replace("/", ".").lower()
+                    if vname not in view_map:
+                        view_map[vname] = (f_id, None)
+
+            # 2. Carrega todas as relações do projeto
+            relations_rows = cursor.execute("""
+                SELECT r.id, r.relation_type, r.target_name, f.relative_path
+                FROM relations r
+                JOIN files f ON r.source_file_id = f.id
+                WHERE f.project_id = ?
+            """, (project_id,)).fetchall()
+
+            updates: List[Tuple[Optional[int], Optional[int], str, int, str, int]] = []
+            stats = {"resolved": 0, "external": 0, "unresolved": 0}
+
+            for r_id, rel_type, raw_target, src_path in relations_rows:
+                target_str = (raw_target or "").strip()
+                target_lower = target_str.lower()
+                clean_target = target_lower.lstrip("\\")
+
+                matched: Optional[Tuple[int, Optional[int]]] = None
+                is_ext = 0
+                confidence = "unresolved"
+
+                # Checagem de bibliotecas externas explícitas
+                if clean_target.startswith(external_prefixes) or "vendor/" in clean_target:
+                    is_ext = 1
+                    confidence = "external"
+                    stats["external"] += 1
+                elif rel_type in ("import", "inherits"):
+                    if clean_target in class_map:
+                        matched = class_map[clean_target]
+                    elif clean_target in short_class_map:
+                        matched = short_class_map[clean_target]
+                elif rel_type == "handles":
+                    ctrl_name = target_lower.split("@")[0] if "@" in target_lower else target_lower
+                    ctrl_name = ctrl_name.lstrip("\\")
+                    if ctrl_name in short_class_map:
+                        matched = short_class_map[ctrl_name]
+                    elif f"app\\http\\controllers\\{ctrl_name}" in class_map:
+                        matched = class_map[f"app\\http\\controllers\\{ctrl_name}"]
+                elif rel_type == "renders":
+                    vname = target_lower.strip("'\"")
+                    if vname in view_map:
+                        matched = view_map[vname]
+                elif rel_type in ("relates_to", "references"):
+                    if clean_target in short_class_map:
+                        matched = short_class_map[clean_target]
+                    elif clean_target in table_map:
+                        matched = table_map[clean_target]
+
+                if matched:
+                    tgt_fid, tgt_sid = matched
+                    is_ext = 0
+                    confidence = "resolved"
+                    stats["resolved"] += 1
+                    updates.append((tgt_fid, tgt_sid, confidence, is_ext, project_id, r_id))
+                elif is_ext == 1:
+                    updates.append((None, None, confidence, is_ext, project_id, r_id))
+                else:
+                    stats["unresolved"] += 1
+                    updates.append((None, None, "unresolved", 0, project_id, r_id))
+
+            # Executa atualização em lote
+            cursor.executemany("""
+                UPDATE relations
+                SET target_file_id = ?,
+                    target_symbol_id = ?,
+                    confidence = ?,
+                    is_external = ?,
+                    project_id = ?
+                WHERE id = ?;
+            """, updates)
+            conn.commit()
+
+            return stats
 
 sqlite_index_service = SQLiteIndexService()

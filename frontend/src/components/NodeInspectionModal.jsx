@@ -20,7 +20,7 @@ import {
 } from 'lucide-react';
 import { fetchNodeEvidence, fetchFileContent, fetchCommits } from '../services/api';
 
-export const NodeInspectionModal = ({ isOpen, onClose, node }) => {
+export const NodeInspectionModal = ({ isOpen, onClose, node, databaseId }) => {
   const [evidenceData, setEvidenceData] = useState(null);
   const [loadingEvidence, setLoadingEvidence] = useState(false);
   const [selectedFile, setSelectedFile] = useState(null);
@@ -45,7 +45,7 @@ export const NodeInspectionModal = ({ isOpen, onClose, node }) => {
     const loadEvidence = async () => {
       setLoadingEvidence(true);
       try {
-        const data = await fetchNodeEvidence(node.id);
+        const data = await fetchNodeEvidence(node.id, databaseId);
         setEvidenceData(data);
         if (data.files && data.files.length > 0) {
           handleSelectFile(data.files[0]);

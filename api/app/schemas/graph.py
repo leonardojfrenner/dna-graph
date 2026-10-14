@@ -1,7 +1,7 @@
 from typing import List, Optional, Dict, Any, Literal
 from pydantic import BaseModel, Field
 
-NodeType = Literal["Project", "Module", "Feature", "Epic", "Requirement", "Step", "Task", "Entity"]
+NodeType = str
 NodeStatus = Literal["pending", "in_progress", "completed", "blocked"]
 
 class Node(BaseModel):
@@ -72,4 +72,34 @@ class ProjectConfigResponse(BaseModel):
     project_path: str
     project_name: str
     databases: List[DatabaseInfo] = []
+
+class ExpandTopologyRequest(BaseModel):
+    node_id: str
+    visible_node_ids: List[str] = Field(default_factory=list)
+
+class CollapseTopologyRequest(BaseModel):
+    node_id: str
+    visible_node_ids: List[str] = Field(default_factory=list)
+
+class TopologyMacroResponse(BaseModel):
+    project_id: str
+    nodes: List[Dict[str, Any]]
+    edges: List[Dict[str, Any]]
+    stats: Dict[str, Any]
+
+class TopologyExpandResponse(BaseModel):
+    expanded_node_id: str
+    new_nodes: List[Dict[str, Any]]
+    new_edges: List[Dict[str, Any]]
+    edges_to_remove: List[str]
+
+class TopologyCollapseResponse(BaseModel):
+    collapsed_node_id: str
+    edges_to_restore: List[Dict[str, Any]]
+
+class TopologyImpactResponse(BaseModel):
+    root_id: str
+    nodes: List[Dict[str, Any]]
+    edges: List[Dict[str, Any]]
+    stats: Dict[str, Any]
 

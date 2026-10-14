@@ -16,7 +16,10 @@ import {
   linkProject,
   deleteDatabase,
   scanAndIndexProject,
-  fetchGitSummary
+  fetchGitSummary,
+  expandTopologyNode,
+  collapseTopologyNode,
+  fetchTopologyImpact
 } from './services/api';
 import { AlertCircle } from 'lucide-react';
 
@@ -26,6 +29,11 @@ export default function App() {
   const [graphData, setGraphData] = useState(null);
   const [gitSummary, setGitSummary] = useState(null);
   const [currentProjectPath, setCurrentProjectPath] = useState('');
+  
+  // Topological Continuity State (Expanded Nodes & Impact View)
+  const [expandedNodeIds, setExpandedNodeIds] = useState(new Set());
+  const [isImpactView, setIsImpactView] = useState(false);
+  const [backupGraphData, setBackupGraphData] = useState(null);
   
   // Single Source of Truth for Navigation State (Immutable String ID)
   const [selectedNodeId, setSelectedNodeId] = useState(null);
@@ -219,6 +227,129 @@ export default function App() {
     }
   };
 
+  // Handle Topological Continuous Expansion / Collapse
+  const handleToggleExpandNode = async (node) => {
+    if (!node || !node.id) return;
+    if (expandedNodeIds.has(node.id)) {
+      await handleCollapseNode(node.id);
+    } else {
+      await handleExpandNode(node.id);
+    }
+  };
+
+  const handleExpandNode = async (nodeId) => {
+    if (!selectedDbId || !graphData) return;
+    try {
+      const visibleNodeIds = graphData.nodes.map(n => n.id);
+      const res = await expandTopologyNode(selectedDbId, nodeId, visibleNodeIds);
+
+      if (res.new_nodes && res.new_nodes.length > 0) {
+        setGraphData(prev => {
+          if (!prev) return prev;
+          const existingNodeIds = new Set(prev.nodes.map(n => n.id));
+          const addedNodes = res.new_nodes.filter(n => !existingNodeIds.has(n.id));
+
+          const removeEdgeIds = new Set(res.edges_to_remove || []);
+          const remainingEdges = prev.edges.filter(e => {
+            const eid = e.id || `macro:${e.source}->${e.target}`;
+            return !removeEdgeIds.has(eid) && !removeEdgeIds.has(`macro:${e.source}->${e.target}`);
+          });
+
+          const existingEdgeIds = new Set(remainingEdges.map(e => e.id || `${e.source}->${e.target}`));
+          const addedEdges = (res.new_edges || []).filter(e => !existingEdgeIds.has(e.id || `${e.source}->${e.target}`));
+
+          return {
+            ...prev,
+            nodes: [...prev.nodes, ...addedNodes],
+            edges: [...remainingEdges, ...addedEdges]
+          };
+        });
+
+        setExpandedNodeIds(prev => new Set([...prev, nodeId]));
+      }
+    } catch (err) {
+      setErrorMessage(`Erro ao expandir elemento topológico: ${err.message || 'Verifique o backend'}`);
+    }
+  };
+
+  const handleCollapseNode = async (nodeId) => {
+    if (!selectedDbId || !graphData) return;
+    try {
+      const visibleNodeIds = graphData.nodes.map(n => n.id);
+      const res = await collapseTopologyNode(selectedDbId, nodeId, visibleNodeIds);
+
+      setGraphData(prev => {
+        if (!prev) return prev;
+        const nodesToRemove = new Set(prev.nodes.filter(n => n.parent === nodeId).map(n => n.id));
+        const remainingNodes = prev.nodes.filter(n => !nodesToRemove.has(n.id));
+
+        const remainingEdges = prev.edges.filter(e => !nodesToRemove.has(e.source) && !nodesToRemove.has(e.target));
+
+        const restoredEdges = res.edges_to_restore || [];
+        const edgeMap = new Map();
+        remainingEdges.forEach(e => edgeMap.set(e.id || `${e.source}->${e.target}`, e));
+        restoredEdges.forEach(e => edgeMap.set(e.id || `${e.source}->${e.target}`, e));
+
+        return {
+          ...prev,
+          nodes: remainingNodes,
+          edges: Array.from(edgeMap.values())
+        };
+      });
+
+      setExpandedNodeIds(prev => {
+        const next = new Set(prev);
+        next.delete(nodeId);
+        return next;
+      });
+    } catch (err) {
+      setErrorMessage(`Erro ao recolher elemento topológico: ${err.message || 'Verifique o backend'}`);
+    }
+  };
+
+  const handleInvestigateImpact = async (nodeId) => {
+    if (!selectedDbId) return;
+    setIsProcessing(true);
+    try {
+      if (!isImpactView) {
+        setBackupGraphData(graphData);
+      }
+      const impactData = await fetchTopologyImpact(selectedDbId, nodeId, 'both', 1);
+      if (impactData && impactData.nodes) {
+        setGraphData({
+          database_id: selectedDbId,
+          nodes: impactData.nodes,
+          edges: impactData.edges,
+          stats: {
+            nodes_count: impactData.nodes.length,
+            relationships_count: impactData.edges.length,
+            completed: impactData.nodes.length,
+            in_progress: 0,
+            pending: 0,
+            blocked: 0,
+            completion_percentage: 100
+          }
+        });
+        setIsImpactView(true);
+      }
+    } catch (err) {
+      setErrorMessage(`Erro ao calcular impacto (Blast Radius): ${err.message || 'Verifique o backend'}`);
+    } finally {
+      setIsProcessing(false);
+    }
+  };
+
+  const handleRestoreMacroView = () => {
+    if (backupGraphData) {
+      setGraphData(backupGraphData);
+      setBackupGraphData(null);
+    } else if (selectedDbId) {
+      loadGraph(selectedDbId);
+    }
+    setIsImpactView(false);
+    setExpandedNodeIds(new Set());
+  };
+
   const currentDb = databases.find((d) => d.id === selectedDbId);
 
   return (
@@ -284,6 +415,7 @@ export default function App() {
               graphData={graphData}
               selectedNode={selectedNode}
               onSelectNode={handleSelectNode}
+              onToggleExpandNode={handleToggleExpandNode}
               onResetAllFilters={handleResetAllFilters}
               searchQuery={searchQuery}
               filterStatus={filterStatus}
@@ -298,6 +430,12 @@ export default function App() {
             nodeDetails={nodeDetails}
             graphStats={graphData?.stats}
             gitSummary={gitSummary}
+            isExpanded={selectedNode ? expandedNodeIds.has(selectedNode.id) : false}
+            isImpactView={isImpactView}
+            onExpandNode={(node) => handleExpandNode(node.id)}
+            onCollapseNode={(node) => handleCollapseNode(node.id)}
+            onInvestigateImpact={(node) => handleInvestigateImpact(node.id)}
+            onRestoreMacroView={handleRestoreMacroView}
             onClose={() => handleSelectNode(null)}
             onStatusChange={handleStatusChange}
             onSelectNode={handleSelectNode}
@@ -314,6 +452,7 @@ export default function App() {
         isOpen={!!inspectingNode}
         onClose={() => setInspectingNode(null)}
         node={inspectingNode}
+        databaseId={selectedDbId}
       />
     </div>
   );

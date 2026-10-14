@@ -14,6 +14,16 @@ class Settings(BaseModel):
     OPENROUTER_BASE_URL: str = "https://openrouter.ai/api/v1"
 
     def get_target_project_path(self) -> Path:
+        target_file = self.CACHE_DIR / "target_project.txt"
+        if target_file.exists():
+            try:
+                saved = Path(target_file.read_text(encoding="utf-8").strip())
+                if saved.exists() and saved.is_dir():
+                    self.TARGET_PROJECT_PATH = saved
+                    self.DATABASES_DIR = saved
+                    return saved
+            except Exception:
+                pass
         return self.TARGET_PROJECT_PATH
 
     def set_target_project_path(self, new_path: str) -> Path:
@@ -31,6 +41,12 @@ class Settings(BaseModel):
             raise ValueError(f"Caminho do projeto não encontrado ou inválido: '{new_path}'")
         self.TARGET_PROJECT_PATH = p
         self.DATABASES_DIR = p
+        os.environ["PROJECT_PATH"] = str(p)
+        try:
+            self.CACHE_DIR.mkdir(parents=True, exist_ok=True)
+            (self.CACHE_DIR / "target_project.txt").write_text(str(p), encoding="utf-8")
+        except Exception:
+            pass
         return p
 
     def get_model_name(self) -> str:

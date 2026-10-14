@@ -1,0 +1,222 @@
+# Redefinição da Visualização e Navegação Topológica do DNA Graph
+
+## 1. Objetivo da mudança
+
+Quero reformular a maneira como o DNA Graph representa e renderiza o conhecimento de um projeto.
+
+**Não quero um grafo estático que tenta exibir tudo simultaneamente. Quero um grafo navegável, no qual o usuário descobre a estrutura do projeto progressivamente, clicando nos elementos e expandindo sua topologia.**
+
+O grafo deve funcionar como um mapa vivo do software: começo entendendo a arquitetura em alto nível e vou aprofundando a investigação conforme encontro componentes relevantes.
+
+A implementação deve partir do código real existente. Antes de modificar arquivos, inspecione o fluxo atual de indexação, persistência SQLite, geração do `GraphResponse`, endpoints da API, estado React e renderização no Cytoscape. Não presuma que a documentação descreve perfeitamente o estado atual.
+
+## 2. O conceito central: grafo, expansão e subgrafos
+
+Precisamos distinguir três conceitos.
+
+### 2.1. Grafo principal
+
+O grafo principal representa a topologia arquitetural conhecida do projeto.
+
+A primeira visualização deve mostrar uma organização compreensível do sistema, com elementos que representem partes reais da arquitetura, como domínios, módulos funcionais ou componentes arquiteturais.
+
+Não quero começar com caixas artificiais como:
+
+- `Código & AST`
+- `Evolução Git`
+- `Documentação`
+- `Visão Geral`
+
+Esses elementos representam fontes de informação ou recursos do DNA Graph, não necessariamente componentes da arquitetura do software analisado.
+
+A visão inicial deve ajudar a responder:
+
+- O que é este sistema?
+- Quais são suas principais áreas funcionais?
+- Como essas áreas se relacionam?
+- Quais partes posso explorar em seguida?
+
+Os agrupamentos devem ser derivados de evidências reais: estrutura de diretórios, namespaces, dependências, rotas, documentação e características do framework. Quando um agrupamento for inferido pela IA, essa condição precisa ser identificável.
+
+### 2.2. Expansão topológica
+
+Ao clicar em um nó expansível, quero poder descobrir os elementos que existem dentro dele ou que se relacionam diretamente com ele.
+
+Por exemplo, a navegação conceitual seria:
+
+`Projeto → Domínio → Componente → Classe ou Serviço → Função ou Método`
+
+Esse caminho é ilustrativo, não uma hierarquia obrigatória para todos os projetos. A topologia real deve respeitar a arquitetura encontrada.
+
+A expansão deve ocorrer sob demanda. Não quero que o sistema apresente todos os níveis de uma vez.
+
+Quando um elemento for expandido:
+
+1. Preserve o nó que originou a expansão.
+2. Revele seus componentes internos ou vizinhos relevantes.
+3. Mostre as relações reais entre os novos elementos.
+4. Preserve as relações existentes com outros nós já visíveis.
+5. Evite duplicar entidades que já estejam representadas no canvas.
+6. Permita continuar aprofundando a investigação.
+7. Ofereça uma maneira de recolher o nível expandido e retornar à visão anterior.
+
+Se o elemento não tiver filhos conhecidos, o sistema não deve inventá-los. Ele pode oferecer outras investigações possíveis, como visualizar dependências, código-fonte ou histórico Git.
+
+### 2.3. Subgrafos de investigação
+
+Os subgrafos são recortes do conhecimento estrutural e histórico do projeto, selecionados para responder a perguntas específicas.
+
+Quero manter os subgrafos que já definimos:
+
+**A. Subgrafo de arquitetura e domínios**
+
+Mostra como as partes do sistema se organizam e se relacionam.
+
+**B. Subgrafo de dependências e impacto**
+
+A partir de uma classe, serviço ou função, mostra o que ela utiliza, o que a utiliza e quais componentes podem ser afetados por uma alteração.
+
+**C. Subgrafo de fluxo funcional**
+
+Quando houver evidências suficientes, mostra o caminho de uma funcionalidade, por exemplo, da rota HTTP aos componentes de negócio e à persistência de dados.
+
+**D. Subgrafo de hotspots**
+
+Mostra componentes reais enriquecidos com métricas de atividade e churn do Git. Hotspots não devem ser nós artificiais desconectados dos arquivos ou símbolos correspondentes.
+
+**E. Subgrafo de acoplamento temporal**
+
+Mostra arquivos ou componentes que frequentemente são modificados juntos, mesmo quando não há uma dependência estática direta conhecida.
+
+Essas visões devem compartilhar a mesma base de conhecimento. Não quero cinco grafos independentes e inconsistentes.
+
+Uma investigação pode começar na arquitetura e, a partir de um componente selecionado, mudar para dependências, fluxo funcional ou histórico Git sem perder o contexto do elemento investigado.
+
+## 3. Os relacionamentos entre os grafos principais devem ser preservados
+
+Este requisito é fundamental.
+
+Se dois domínios ou componentes principais possuem uma relação real, essa relação não deve desaparecer quando o usuário expande um deles.
+
+Por exemplo, imagine dois componentes principais, A e B, que possuem uma dependência entre si.
+
+Inicialmente, podemos mostrar:
+
+`Componente A → Componente B`
+
+Ao expandir o componente A, quero descobrir seus elementos internos. Se um desses elementos depender de um elemento de B, a relação precisa continuar representada de forma coerente.
+
+O sistema deve preservar a continuidade entre os níveis da topologia, em vez de transformar cada expansão em um grafo isolado.
+
+Quando um nó agregado for expandido, suas relações externas devem ser mantidas ou representadas por relações entre os elementos internos correspondentes, desde que essas relações estejam comprovadas.
+
+Não crie conexões artificiais apenas para fazer o layout parecer completo.
+
+Se a relação entre dois componentes for conhecida apenas em nível agregado, preserve essa informação sem afirmar que um símbolo específico é responsável por ela até que exista evidência suficiente.
+
+## 4. O Git deve fazer parte da navegação investigativa
+
+Não quero uma caixa geral chamada `Evolução Git` com arquivos quentes pendurados nela como se fossem filhos arquiteturais.
+
+O histórico Git deve enriquecer os elementos reais do projeto e permitir uma investigação temporal.
+
+Ao selecionar um arquivo, classe ou componente, quero poder acessar:
+
+- Quantidade de commits no período selecionado.
+- Linhas adicionadas e removidas.
+- Recência das alterações.
+- Evolução da atividade ao longo do tempo.
+- Autores, quando disponíveis.
+- Commits que modificaram o elemento.
+- Arquivos frequentemente alterados em conjunto.
+- Relações entre a evolução histórica e a topologia técnica.
+
+Os commits podem ser revelados como um subgrafo ou uma expansão histórica quando isso ajudar a investigação. A timeline e o painel de detalhes também continuam sendo formas adequadas de apresentar o histórico.
+
+**Não quero todos os commits renderizados no grafo principal por padrão.**
+
+Quando um commit for aberto como subgrafo histórico, ele deve conectar-se aos arquivos ou elementos modificados conforme as evidências disponíveis. Se o sistema não conseguir associar uma alteração a um símbolo específico, deve manter a associação no nível do arquivo, sem inventar precisão.
+
+O histórico Git é uma dimensão temporal da investigação, não um módulo arquitetural do software.
+
+## 5. Comportamento esperado no Cytoscape
+
+Quero que o canvas represente o nível atual da investigação, com expansão e recolhimento.
+
+O comportamento esperado é:
+
+- Clique simples: selecionar o nó e mostrar suas informações no painel lateral.
+- Ação explícita de expandir: revelar os elementos internos ou vizinhos daquele nó.
+- Ação de investigar dependências: gerar ou abrir o subgrafo de dependências e impacto.
+- Ação de investigar fluxo: abrir o fluxo funcional, quando houver evidências suficientes.
+- Ação de investigar Git: revelar a dimensão histórica daquele elemento.
+- Ação de recolher: retornar ao nível anterior sem perder a continuidade da navegação.
+- Relações externas: preservar as conexões relevantes entre os componentes já visíveis.
+
+O clique simples não deve necessariamente expandir tudo. Quero evitar expansões acidentais e preservar a distinção entre selecionar, expandir e iniciar uma investigação específica.
+
+O efeito de dimming pode continuar como recurso auxiliar, mas não deve ser tratado como implementação de subgrafos. Preciso de expansão, isolamento, recolhimento e navegação topológica de verdade.
+
+## 6. Responsabilidades do backend
+
+A API precisa retornar os elementos e as relações necessários para a expansão solicitada.
+
+Não quero que o frontend precise carregar milhares de nós e apenas escondê-los com CSS.
+
+Inspecione e evolua o contrato atual de grafo para permitir operações como:
+
+- Obter a visão arquitetural inicial.
+- Expandir um domínio ou componente.
+- Consultar vizinhos por tipo e direção de relação.
+- Obter um subgrafo de impacto com profundidade limitada.
+- Consultar um fluxo funcional.
+- Consultar hotspots e acoplamento temporal.
+- Recuperar o histórico Git de um elemento.
+
+Os nomes e contratos definitivos devem seguir a arquitetura existente, após a inspeção do código.
+
+As operações precisam respeitar o escopo do projeto, evitar duplicações e retornar identificadores estáveis.
+
+Cada relação deve preservar, sempre que disponível, seu tipo, direção, origem da evidência e estado de resolução. Uma chamada identificada sintaticamente, por exemplo, não deve ser apresentada automaticamente como dependência resolvida.
+
+## 7. Critérios visuais e de interação
+
+A visualização deve priorizar legibilidade e compreensão arquitetural.
+
+- Não renderizar o projeto inteiro de uma só vez.
+- Não criar nós para estatísticas, documentação ou fontes de informação apenas para preencher o canvas.
+- Não duplicar arquivos ou símbolos ao alternar entre investigações.
+- Utilizar layouts apropriados para cada projeção.
+- Preservar o contexto do nó que originou a investigação.
+- Mostrar claramente quando uma relação é direta, agregada, inferida ou temporal.
+- Permitir retornar aos níveis anteriores.
+- Evitar que a expansão gere uma teia de arestas ilegível.
+
+Informações que não precisam ser nós devem continuar nos painéis, modais, timelines e metadados.
+
+## 8. Plano de implementação
+
+Antes de codificar, apresente um diagnóstico do comportamento atual e identifique quais partes já existem, quais estão incompletas e quais precisam ser criadas.
+
+Depois, implemente incrementalmente:
+
+1. Estabelecer a visão arquitetural inicial e eliminar os nós agregadores artificiais.
+2. Implementar expansão e recolhimento reais, preservando identificadores e relacionamentos.
+3. Implementar subgrafos de dependências e impacto.
+4. Implementar o fluxo funcional baseado em relações comprovadas.
+5. Integrar hotspots, co-commits e commits como investigações históricas.
+6. Validar a navegação em um projeto real, incluindo componentes relacionados que estejam em diferentes ramos da arquitetura.
+
+Adicionar testes automatizados para o backend e validar o comportamento da interface.
+
+## 9. Critério final de sucesso
+
+Quero abrir um projeto e compreender sua organização sem ser bombardeado por milhares de nós.
+
+A partir daí, quero clicar em uma parte da arquitetura, descobrir seus componentes, acompanhar as relações com outras partes do sistema e continuar descendo até o código, as dependências e o histórico Git.
+
+O resultado deve permitir navegar pelo software como uma topologia contínua, com diferentes subgrafos de investigação, sem perder as relações existentes entre seus elementos.
+
+**O grafo principal é o mapa arquitetural; a expansão revela sua estrutura interna; os subgrafos permitem investigar dependências, fluxos, hotspots e evolução histórica. Tudo deve permanecer conectado ao mesmo modelo de conhecimento e às evidências reais do projeto.**
+
+Implemente essa visão sem reescrever indiscriminadamente o sistema. Preserve o que já funciona, faça alterações incrementais e apresente os arquivos modificados, os testes executados e as limitações que ainda existirem.

@@ -69,8 +69,11 @@ export const fetchOverview = async () => {
   return res.data;
 };
 
-export const fetchNodeEvidence = async (nodeId) => {
-  const res = await api.get(`/databases/node-evidence/${nodeId}`);
+export const fetchNodeEvidence = async (nodeId, databaseId) => {
+  const url = databaseId
+    ? `/databases/node-evidence/${nodeId}?database_id=${encodeURIComponent(databaseId)}`
+    : `/databases/node-evidence/${nodeId}`;
+  const res = await api.get(url);
   return res.data;
 };
 
@@ -102,6 +105,27 @@ export const fetchCommits = async (path = null, limit = 30) => {
     ? `/databases/commits?path=${encodeURIComponent(path)}&limit=${limit}`
     : `/databases/commits?limit=${limit}`;
   const res = await api.get(url);
+  return res.data;
+};
+
+export const expandTopologyNode = async (databaseId, nodeId, visibleNodeIds = []) => {
+  const res = await api.post(`/databases/${databaseId}/topology/expand`, {
+    node_id: nodeId,
+    visible_node_ids: visibleNodeIds
+  });
+  return res.data;
+};
+
+export const collapseTopologyNode = async (databaseId, nodeId, visibleNodeIds = []) => {
+  const res = await api.post(`/databases/${databaseId}/topology/collapse`, {
+    node_id: nodeId,
+    visible_node_ids: visibleNodeIds
+  });
+  return res.data;
+};
+
+export const fetchTopologyImpact = async (databaseId, rootId, direction = 'both', depth = 1) => {
+  const res = await api.get(`/databases/${databaseId}/topology/impact?root_id=${encodeURIComponent(rootId)}&direction=${direction}&depth=${depth}`);
   return res.data;
 };
 

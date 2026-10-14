@@ -1,0 +1,142 @@
+import tempfile
+import shutil
+from pathlib import Path
+import pytest
+from app.services.sqlite_index_service import SQLiteIndexService
+from app.services.code_parser_service import CodeParserService
+from app.services.topology_engine_service import TopologyEngineService
+
+@pytest.fixture
+def temp_topology_env():
+    temp_dir = tempfile.mkdtemp()
+    db_path = Path(temp_dir) / "test_topology.db"
+    index_service = SQLiteIndexService(db_path=db_path)
+    parser_service = CodeParserService(index_service=index_service)
+    topology_service = TopologyEngineService(index_service=index_service)
+
+    proj_dir = Path(temp_dir) / "sample_project"
+    proj_dir.mkdir()
+
+    # Cria estrutura com dois subsistemas e relacoes
+    (proj_dir / "app" / "Http" / "Controllers").mkdir(parents=True)
+    (proj_dir / "app" / "Services").mkdir(parents=True)
+    (proj_dir / "app" / "Models").mkdir(parents=True)
+
+    # 1. Model
+    model_file = proj_dir / "app" / "Models" / "Order.php"
+    model_file.write_text("<?php\nnamespace App\\Models;\nclass Order {}\n", encoding="utf-8")
+
+    # 2. Service (usa Model)
+    service_file = proj_dir / "app" / "Services" / "OrderService.php"
+    service_file.write_text("<?php\nnamespace App\\Services;\nuse App\\Models\\Order;\nclass OrderService {}\n", encoding="utf-8")
+
+    # 3. Controller (usa Service)
+    ctrl_file = proj_dir / "app" / "Http" / "Controllers" / "OrderController.php"
+    ctrl_file.write_text("<?php\nnamespace App\\Http\\Controllers;\nuse App\\Services\\OrderService;\nclass OrderController {}\n", encoding="utf-8")
+
+    project_id = "sample_proj"
+    parser_service.scan_and_index_project(proj_dir, project_id=project_id)
+
+    yield {
+        "index_service": index_service,
+        "topology_service": topology_service,
+        "project_id": project_id,
+        "proj_dir": proj_dir
+    }
+
+    shutil.rmtree(temp_dir, ignore_errors=True)
+
+class TestTopologyEngine:
+    def test_01_macro_topology_aggregation(self, temp_topology_env):
+        topo_svc = temp_topology_env["topology_service"]
+        proj_id = temp_topology_env["project_id"]
+
+        macro = topo_svc.get_macro_topology(proj_id)
+        nodes = macro["nodes"]
+        edges = macro["edges"]
+
+        node_ids = {n["id"] for n in nodes}
+        # Invariante 1: Agregação deve conter os três componentes reais criados
+        assert "comp:app/Http/Controllers" in node_ids
+        assert "comp:app/Services" in node_ids
+        assert "comp:app/Models" in node_ids
+
+        # Verifica arestas macro agregadas
+        edge_pairs = {(e["source"], e["target"]) for e in edges}
+        assert ("comp:app/Http/Controllers", "comp:app/Services") in edge_pairs
+        assert ("comp:app/Services", "comp:app/Models") in edge_pairs
+
+    def test_02_edge_lifting_and_bridge_preservation(self, temp_topology_env):
+        topo_svc = temp_topology_env["topology_service"]
+        proj_id = temp_topology_env["project_id"]
+
+        macro = topo_svc.get_macro_topology(proj_id)
+        visible_node_ids = [n["id"] for n in macro["nodes"]]
+
+        # Expande comp:app/Services enquanto Controllers e Models permanecem visíveis
+        exp = topo_svc.expand_node(proj_id, "comp:app/Services", visible_node_ids)
+
+        new_nodes = exp["new_nodes"]
+        new_edges = exp["new_edges"]
+        edges_to_remove = exp["edges_to_remove"]
+
+        # Novo nó deve ser o arquivo OrderService.php
+        new_node_ids = {n["id"] for n in new_nodes}
+        assert "file:app/Services/OrderService.php" in new_node_ids
+
+        # Invariante 2: Edge Lifting - Deve haver aresta ponte chegando de comp:app/Http/Controllers
+        incoming_bridges = [
+            e for e in new_edges
+            if e["source"] == "comp:app/Http/Controllers" and e["target"] == "file:app/Services/OrderService.php"
+        ]
+        assert len(incoming_bridges) == 1
+        assert incoming_bridges[0]["is_bridge"] is True
+
+        # Deve haver aresta ponte saindo para comp:app/Models
+        outgoing_bridges = [
+            e for e in new_edges
+            if e["source"] == "file:app/Services/OrderService.php" and e["target"] == "comp:app/Models"
+        ]
+        assert len(outgoing_bridges) == 1
+        assert outgoing_bridges[0]["is_bridge"] is True
+
+        # As arestas macro correspondentes devem ser sinalizadas para remoção temporária
+        assert "macro:comp:app/Http/Controllers->comp:app/Services" in edges_to_remove
+        assert "macro:comp:app/Services->comp:app/Models" in edges_to_remove
+
+    def test_03_collapse_reversibility(self, temp_topology_env):
+        topo_svc = temp_topology_env["topology_service"]
+        proj_id = temp_topology_env["project_id"]
+
+        macro = topo_svc.get_macro_topology(proj_id)
+        initial_edges = {e["id"] for e in macro["edges"]}
+        visible_node_ids = [n["id"] for n in macro["nodes"]]
+
+        # Expande
+        exp = topo_svc.expand_node(proj_id, "comp:app/Services", visible_node_ids)
+
+        # Recolhe
+        col = topo_svc.collapse_node(proj_id, "comp:app/Services", visible_node_ids)
+        restored_edge_ids = {e["id"] for e in col["edges_to_restore"]}
+
+        # Invariante 3: Todas as arestas macro removidas na expansão devem ser restauradas no recolhimento
+        for r_edge in exp["edges_to_remove"]:
+            assert r_edge in restored_edge_ids
+
+    def test_04_directed_impact_blast_radius(self, temp_topology_env):
+        topo_svc = temp_topology_env["topology_service"]
+        proj_id = temp_topology_env["project_id"]
+
+        # Análise de impacto a partir de OrderService.php
+        impact = topo_svc.get_neighborhood_impact(
+            project_id=proj_id,
+            root_id="file:app/Services/OrderService.php",
+            direction="both",
+            depth=1
+        )
+
+        impact_node_ids = {n["id"] for n in impact["nodes"]}
+        # Invariante 4: Quem consome (Controller) e o que ele consome (Model) devem estar presentes
+        assert "file:app/Services/OrderService.php" in impact_node_ids
+        assert "file:app/Http/Controllers/OrderController.php" in impact_node_ids
+        assert "file:app/Models/Order.php" in impact_node_ids

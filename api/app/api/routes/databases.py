@@ -1,16 +1,26 @@
 from typing import List, Optional, Dict, Any
+from pathlib import Path
 from fastapi import APIRouter, HTTPException, Query
 from app.core.config import settings
 from app.schemas.graph import (
+    Node,
     DatabaseInfo,
     GraphResponse,
     NodeDetailResponse,
     StatusUpdateRequest,
     ProjectLinkRequest,
-    ProjectConfigResponse
+    ProjectConfigResponse,
+    ExpandTopologyRequest,
+    CollapseTopologyRequest,
+    TopologyMacroResponse,
+    TopologyExpandResponse,
+    TopologyCollapseResponse,
+    TopologyImpactResponse
 )
 from app.services.rag_service import RAGService
 from app.services.graph_service import GraphService
+from app.services.topology_engine_service import topology_engine_service
+from app.services.sqlite_index_service import sqlite_index_service
 
 router = APIRouter(prefix="/databases", tags=["databases"])
 
@@ -117,6 +127,17 @@ def get_commits(
     project_id = sqlite_index_service.normalize_project_id(project_path)
 
     if path:
+        if not (project_path / path).exists():
+            with sqlite_index_service.get_connection() as conn:
+                row = conn.execute("SELECT project_id FROM files WHERE relative_path = ? LIMIT 1", (path,)).fetchone()
+                if row:
+                    for d in RAGService.list_databases():
+                        if d.id == row["project_id"] and d.path:
+                            cand_p = Path(d.path)
+                            if (cand_p / path).exists():
+                                project_path = cand_p
+                                project_id = row["project_id"]
+                                break
         return git_analyzer_service.get_file_commits(project_path, path, max_commits=limit)
     return sqlite_index_service.get_project_commits(project_id, limit=limit)
 
@@ -136,15 +157,61 @@ def get_overview_content():
         "index_summary": sqlite_index_service.get_index_summary(project_id)
     }
 
-@router.get("/node-evidence/{node_id}")
-def get_node_evidence(node_id: str):
+@router.get("/node-evidence/{node_id:path}")
+def get_node_evidence(node_id: str, database_id: Optional[str] = Query(None)):
     from app.services.sqlite_index_service import sqlite_index_service
     project_path = settings.get_target_project_path()
-    project_id = sqlite_index_service.normalize_project_id(project_path)
+    project_id = database_id or sqlite_index_service.normalize_project_id(project_path)
 
     node_lower = node_id.lower()
+    extra_meta = {}
     
-    if node_lower.endswith("_docs") or "doc" in node_lower:
+    if node_id.startswith("comp:"):
+        comp_prefix = node_id[5:]
+        all_files = sqlite_index_service.get_all_files(project_id)
+        if comp_prefix == "root":
+            files = [f for f in all_files if "/" not in f["relative_path"]]
+        else:
+            files = [f for f in all_files if f["relative_path"] == comp_prefix or f["relative_path"].startswith(comp_prefix + "/")]
+        
+        if not files:
+            with sqlite_index_service.get_connection() as conn:
+                pattern = "%" if comp_prefix == "root" else f"{comp_prefix}/%"
+                p_row = conn.execute("SELECT project_id FROM files WHERE relative_path LIKE ? LIMIT 1", (pattern,)).fetchone()
+                if p_row:
+                    project_id = p_row["project_id"]
+                    all_files = sqlite_index_service.get_all_files(project_id)
+                    if comp_prefix == "root":
+                        files = [f for f in all_files if "/" not in f["relative_path"]]
+                    else:
+                        files = [f for f in all_files if f["relative_path"] == comp_prefix or f["relative_path"].startswith(comp_prefix + "/")]
+
+        category = "structural_component"
+        title = f"Componente: {comp_prefix}"
+    elif node_id.startswith("file:"):
+        rel_path = node_id[5:]
+        file_rec = sqlite_index_service.get_file_record(project_id, rel_path)
+        if not file_rec:
+            with sqlite_index_service.get_connection() as conn:
+                p_row = conn.execute("SELECT project_id FROM files WHERE relative_path = ? LIMIT 1", (rel_path,)).fetchone()
+                if p_row:
+                    project_id = p_row["project_id"]
+                    file_rec = sqlite_index_service.get_file_record(project_id, rel_path)
+        files = [file_rec] if file_rec else []
+        category = "file"
+        title = f"Arquivo: {Path(rel_path).name}"
+
+        if files:
+            from app.services.git_analyzer_service import git_analyzer_service
+            churn = sqlite_index_service.get_file_churn(project_id, rel_path)
+            commits = git_analyzer_service.get_file_commits(project_path, rel_path, max_commits=15)
+            temporal = sqlite_index_service.get_temporal_coupling(project_id, file_path=rel_path, limit=10)
+            extra_meta = {
+                "git_churn": churn,
+                "recent_commits": commits,
+                "temporal_coupling": temporal
+            }
+    elif node_lower.endswith("_docs") or "doc" in node_lower:
         files = sqlite_index_service.get_files_by_type("doc", project_id)
         category = "doc"
         title = "Documentação do Projeto"
@@ -304,7 +371,8 @@ def get_node_evidence(node_id: str):
         "title": title,
         "files_count": len(enriched_files),
         "files": enriched_files,
-        "overview_markdown": ""
+        "overview_markdown": "",
+        **extra_meta
     }
 
 @router.get("/file-content")
@@ -315,6 +383,18 @@ def get_file_content(path: str = Query(..., description="Caminho relativo do arq
     # Prevenir directory traversal
     if not str(file_path).startswith(str(project_path.resolve())):
         raise HTTPException(status_code=403, detail="Acesso negado: fora do escopo do projeto.")
+
+    if not file_path.exists() or not file_path.is_file():
+        with sqlite_index_service.get_connection() as conn:
+            row = conn.execute("SELECT project_id FROM files WHERE relative_path = ? LIMIT 1", (path,)).fetchone()
+            if row:
+                for d in RAGService.list_databases():
+                    if d.id == row["project_id"] and d.path:
+                        cand_p = Path(d.path)
+                        cand_file = (cand_p / path).resolve()
+                        if cand_file.exists() and cand_file.is_file() and str(cand_file).startswith(str(cand_p.resolve())):
+                            file_path = cand_file
+                            break
 
     if not file_path.exists() or not file_path.is_file():
         raise HTTPException(status_code=404, detail=f"Arquivo '{path}' não encontrado no projeto.")
@@ -364,29 +444,230 @@ async def get_graph(database_id: str):
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Error retrieving graph: {str(e)}")
 
-@router.get("/{database_id}/nodes/{node_id}", response_model=NodeDetailResponse)
-async def get_node_detail(database_id: str, node_id: str):
-    graph = await RAGService.process_database(database_id, force_reprocess=False)
-    details = GraphService.get_node_details(graph, node_id)
-    if not details:
-        raise HTTPException(status_code=404, detail=f"Node '{node_id}' not found in database '{database_id}'.")
-    return details
-
-@router.get("/{database_id}/nodes/{node_id}/dependencies")
+@router.get("/{database_id}/nodes/{node_id:path}/dependencies")
 async def get_node_dependencies(database_id: str, node_id: str):
-    graph = await RAGService.process_database(database_id, force_reprocess=False)
+    target_path = settings.get_target_project_path()
+    project_id = sqlite_index_service.normalize_project_id(target_path) if database_id in ("default", "current", target_path.name) else database_id
+    graph = await RAGService.process_database(project_id, force_reprocess=False)
     details = GraphService.get_node_details(graph, node_id)
-    if not details:
-        raise HTTPException(status_code=404, detail=f"Node '{node_id}' not found.")
+    if details:
+        return {
+            "node_id": node_id,
+            "depends_on": details.depends_on,
+            "blocks": details.blocks
+        }
+    det = await get_node_detail(database_id, node_id)
     return {
         "node_id": node_id,
-        "depends_on": details.depends_on,
-        "blocks": details.blocks
+        "depends_on": det.depends_on,
+        "blocks": det.blocks
     }
 
-@router.put("/{database_id}/nodes/{node_id}/status", response_model=GraphResponse)
+@router.put("/{database_id}/nodes/{node_id:path}/status", response_model=GraphResponse)
 def update_node_status(database_id: str, node_id: str, payload: StatusUpdateRequest):
-    updated = GraphService.update_node_status(database_id, node_id, payload.status)
+    target_path = settings.get_target_project_path()
+    project_id = sqlite_index_service.normalize_project_id(target_path) if database_id in ("default", "current", target_path.name) else database_id
+    updated = GraphService.update_node_status(project_id, node_id, payload.status)
     if not updated:
+        graph = GraphService.load_cached_graph(project_id)
+        if graph:
+            return graph
         raise HTTPException(status_code=404, detail=f"Failed to update node '{node_id}'. Graph or node not found.")
     return updated
+
+@router.get("/{database_id}/nodes/{node_id:path}", response_model=NodeDetailResponse)
+async def get_node_detail(database_id: str, node_id: str):
+    target_path = settings.get_target_project_path()
+    project_id = sqlite_index_service.normalize_project_id(target_path) if database_id in ("default", "current", target_path.name) else database_id
+    graph = await RAGService.process_database(project_id, force_reprocess=False)
+    details = GraphService.get_node_details(graph, node_id)
+    if details:
+        return details
+
+    # Dynamic fallback for files or components not in the cached macro graph:
+    if node_id.startswith("file:"):
+        rel_path = node_id[5:]
+        file_rec = sqlite_index_service.get_file_record(project_id, rel_path)
+        if file_rec:
+            churn = sqlite_index_service.get_file_churn(project_id, rel_path)
+            risk = churn.get("risk_level", "low") if churn else "low"
+            status_map = {"critical": "blocked", "high": "in_progress", "medium": "pending", "low": "completed"}
+
+            depends_on = []
+            blocks = []
+            with sqlite_index_service.get_connection() as conn:
+                dep_rows = conn.execute("""
+                    SELECT DISTINCT f2.relative_path
+                    FROM relations r
+                    JOIN files f2 ON r.target_file_id = f2.id
+                    WHERE r.source_file_id = ?
+                """, (file_rec["id"],)).fetchall()
+                for d in dep_rows:
+                    depends_on.append(Node(
+                        id=f"file:{d['relative_path']}",
+                        name=Path(d['relative_path']).name,
+                        label=Path(d['relative_path']).name,
+                        type="file",
+                        status="completed",
+                        description=f"Arquivo de dependência: {d['relative_path']}",
+                        level=1
+                    ))
+
+                block_rows = conn.execute("""
+                    SELECT DISTINCT f1.relative_path
+                    FROM relations r
+                    JOIN files f1 ON r.source_file_id = f1.id
+                    WHERE r.target_file_id = ?
+                """, (file_rec["id"],)).fetchall()
+                for b in block_rows:
+                    blocks.append(Node(
+                        id=f"file:{b['relative_path']}",
+                        name=Path(b['relative_path']).name,
+                        label=Path(b['relative_path']).name,
+                        type="file",
+                        status="completed",
+                        description=f"Arquivo dependente: {b['relative_path']}",
+                        level=1
+                    ))
+
+            parent_folder = Path(rel_path).parent.as_posix()
+            parent_id = f"comp:{parent_folder}" if parent_folder and parent_folder != "." else "comp:root"
+            parent_node = Node(
+                id=parent_id,
+                name=parent_folder or "root",
+                label=parent_folder or "root",
+                type="structural_component",
+                status="completed",
+                description=f"Componente contêiner: {parent_folder}",
+                level=0
+            )
+
+            file_node = Node(
+                id=node_id,
+                name=Path(rel_path).name,
+                label=Path(rel_path).name,
+                type="file",
+                status=status_map.get(risk, "completed"),
+                description=f"Arquivo de código: {rel_path} ({file_rec['size_bytes']} bytes, {file_rec['language']})",
+                level=1,
+                metadata=churn or {}
+            )
+
+            return NodeDetailResponse(
+                node=file_node,
+                depends_on=depends_on,
+                blocks=blocks,
+                sub_nodes=[],
+                parent_node=parent_node
+            )
+
+    elif node_id.startswith("comp:"):
+        comp_prefix = node_id[5:]
+        all_files = sqlite_index_service.get_all_files(project_id)
+        if comp_prefix == "root":
+            c_files = [f for f in all_files if "/" not in f["relative_path"]]
+        else:
+            c_files = [f for f in all_files if f["relative_path"] == comp_prefix or f["relative_path"].startswith(comp_prefix + "/")]
+
+        if c_files:
+            comp_node = Node(
+                id=node_id,
+                name=comp_prefix,
+                label=comp_prefix,
+                type="structural_component",
+                status="completed",
+                description=f"Componente estrutural {comp_prefix} contendo {len(c_files)} arquivos.",
+                level=0,
+                metadata={"files_count": len(c_files)}
+            )
+            sub_nodes = [
+                Node(
+                    id=f"file:{f['relative_path']}",
+                    name=Path(f['relative_path']).name,
+                    label=Path(f['relative_path']).name,
+                    type="file",
+                    status="completed",
+                    description=f['relative_path'],
+                    level=1
+                ) for f in c_files[:20]
+            ]
+            return NodeDetailResponse(
+                node=comp_node,
+                depends_on=[],
+                blocks=[],
+                sub_nodes=sub_nodes,
+                parent_node=None
+            )
+
+    raise HTTPException(status_code=404, detail=f"Node '{node_id}' not found in database '{database_id}'.")
+
+@router.get("/{database_id}/topology/macro", response_model=TopologyMacroResponse)
+def get_macro_topology(database_id: str):
+    """
+    Retorna a visualização macro com os componentes estruturais reais do software
+    e suas arestas agregadas ponderadas.
+    """
+    target_path = settings.get_target_project_path()
+    project_id = sqlite_index_service.normalize_project_id(target_path) if database_id in ("default", "current", target_path.name) else database_id
+    res = topology_engine_service.get_macro_topology(project_id)
+    return TopologyMacroResponse(
+        project_id=project_id,
+        nodes=res["nodes"],
+        edges=res["edges"],
+        stats=res["stats"]
+    )
+
+@router.post("/{database_id}/topology/expand", response_model=TopologyExpandResponse)
+def expand_topology_node(database_id: str, payload: ExpandTopologyRequest):
+    """
+    Expande um nó sob demanda preservando as conexões externas (Edge Lifting).
+    """
+    target_path = settings.get_target_project_path()
+    project_id = sqlite_index_service.normalize_project_id(target_path) if database_id in ("default", "current", target_path.name) else database_id
+    res = topology_engine_service.expand_node(project_id, payload.node_id, payload.visible_node_ids)
+    return TopologyExpandResponse(
+        expanded_node_id=res["expanded_node_id"],
+        new_nodes=res["new_nodes"],
+        new_edges=res["new_edges"],
+        edges_to_remove=res["edges_to_remove"]
+    )
+
+@router.post("/{database_id}/topology/collapse", response_model=TopologyCollapseResponse)
+def collapse_topology_node(database_id: str, payload: CollapseTopologyRequest):
+    """
+    Recolhe um nó restaurando as arestas agregadas com os nós ainda visíveis.
+    """
+    target_path = settings.get_target_project_path()
+    project_id = sqlite_index_service.normalize_project_id(target_path) if database_id in ("default", "current", target_path.name) else database_id
+    res = topology_engine_service.collapse_node(project_id, payload.node_id, payload.visible_node_ids)
+    return TopologyCollapseResponse(
+        collapsed_node_id=res["collapsed_node_id"],
+        edges_to_restore=res["edges_to_restore"]
+    )
+
+@router.get("/{database_id}/topology/impact", response_model=TopologyImpactResponse)
+def get_topology_impact(
+    database_id: str,
+    root_id: str = Query(..., description="ID do arquivo ou componente raiz"),
+    direction: str = Query("both", pattern="^(upstream|downstream|both)$"),
+    depth: int = Query(1, ge=1, le=3),
+    exclude_external: bool = Query(True)
+):
+    """
+    Calcula a projeção de impacto (Blast Radius) via BFS direcionado.
+    """
+    target_path = settings.get_target_project_path()
+    project_id = sqlite_index_service.normalize_project_id(target_path) if database_id in ("default", "current", target_path.name) else database_id
+    res = topology_engine_service.get_neighborhood_impact(
+        project_id=project_id,
+        root_id=root_id,
+        direction=direction,
+        depth=depth,
+        exclude_external=exclude_external
+    )
+    return TopologyImpactResponse(
+        root_id=res["root_id"],
+        nodes=res["nodes"],
+        edges=res["edges"],
+        stats=res["stats"]
+    )

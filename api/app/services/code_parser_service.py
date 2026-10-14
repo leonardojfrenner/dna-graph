@@ -238,11 +238,17 @@ class CodeParserService:
         # Exclusão segura apenas dos arquivos deste projeto
         self.index_service.delete_removed_files(proj_id, list(current_files.keys()), allow_empty=allow_empty)
 
+        # Resolução e vinculação determinística de relacionamentos (target_file_id / is_external)
+        link_stats = self.index_service.resolve_and_link_relations(proj_id)
+
         summary = self.index_service.get_index_summary(proj_id)
         summary.update({
             "scanned": len(current_files),
             "changed": changed_count,
-            "unchanged": unchanged_count
+            "unchanged": unchanged_count,
+            "relations_resolved": link_stats.get("resolved", 0),
+            "relations_external": link_stats.get("external", 0),
+            "relations_unresolved": link_stats.get("unresolved", 0)
         })
         return summary
 

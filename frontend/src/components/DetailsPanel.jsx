@@ -23,6 +23,12 @@ export const DetailsPanel = ({
   nodeDetails,
   graphStats,
   gitSummary,
+  isExpanded = false,
+  isImpactView = false,
+  onExpandNode,
+  onCollapseNode,
+  onInvestigateImpact,
+  onRestoreMacroView,
   onClose,
   onStatusChange,
   onSelectNode,
@@ -40,6 +46,20 @@ export const DetailsPanel = ({
             Visão Geral do Projeto
           </div>
         </div>
+
+        {isImpactView && (
+          <div className="mt-3 p-3 rounded-xl bg-purple-500/20 border border-purple-500/30 font-mono text-xs">
+            <div className="flex items-center justify-between mb-2">
+              <span className="text-purple-300 font-bold uppercase tracking-wider">🎯 Raio de Impacto Ativo</span>
+            </div>
+            <button
+              onClick={onRestoreMacroView}
+              className="w-full py-1.5 px-2.5 rounded-lg bg-purple-600 hover:bg-purple-500 text-white font-semibold text-[11px] transition-colors"
+            >
+              ← Restaurar Topologia Macro
+            </button>
+          </div>
+        )}
 
         {/* Completion Progress Bar */}
         <div className="mt-4 p-3.5 rounded-xl bg-white/5 border border-white/10">
@@ -280,8 +300,42 @@ export const DetailsPanel = ({
         </div>
       </div>
 
+      {/* Topological Navigation Actions (Expand / Collapse / Blast Radius) */}
+      <div className="mt-3.5 space-y-2">
+        {isImpactView && (
+          <button
+            onClick={onRestoreMacroView}
+            className="w-full py-2 px-3 rounded-xl bg-purple-600/30 hover:bg-purple-600/50 text-purple-200 font-mono text-xs font-semibold flex items-center justify-center gap-2 border border-purple-500/40 transition-all shadow-md active:scale-[0.98]"
+          >
+            <span>← Restaurar Topologia Macro</span>
+          </button>
+        )}
+
+        {(selectedNode.type === 'structural_component' || selectedNode.type === 'Module' || selectedNode.id.startsWith('comp:') || selectedNode.id.startsWith('file:')) && (
+          <button
+            onClick={() => isExpanded ? onCollapseNode && onCollapseNode(selectedNode) : onExpandNode && onExpandNode(selectedNode)}
+            className={`w-full py-2.5 px-3 rounded-xl font-mono text-xs font-semibold flex items-center justify-center gap-2 transition-all shadow-md active:scale-[0.98] ${
+              isExpanded
+                ? 'bg-amber-600/30 hover:bg-amber-600/50 text-amber-200 border border-amber-500/40'
+                : 'bg-cyan-600/30 hover:bg-cyan-600/50 text-cyan-200 border border-cyan-500/40'
+            }`}
+          >
+            <Layers className="w-3.5 h-3.5" />
+            <span>{isExpanded ? '[-] Recolher Elementos' : '[+] Expandir Elementos Internos'}</span>
+          </button>
+        )}
+
+        <button
+          onClick={() => onInvestigateImpact && onInvestigateImpact(selectedNode)}
+          className="w-full py-2 px-3 rounded-xl bg-white/5 hover:bg-white/10 text-slate-200 font-mono text-xs flex items-center justify-center gap-2 border border-white/10 transition-colors shadow-sm"
+        >
+          <ShieldAlert className="w-3.5 h-3.5 text-rose-400" />
+          <span>🎯 Investigar Impacto (Blast Radius)</span>
+        </button>
+      </div>
+
       {/* Evidence & Files Inspection Button */}
-      <div className="mt-3.5">
+      <div className="mt-2">
         <button
           onClick={() => onInspectNode && onInspectNode(selectedNode)}
           className="w-full py-2.5 px-3 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-mono text-xs font-semibold flex items-center justify-center gap-2 shadow-lg shadow-blue-500/20 transition-all border border-blue-400/30 active:scale-[0.98]"

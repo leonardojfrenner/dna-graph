@@ -27,6 +27,7 @@ export const GraphCanvas = ({
   graphData,
   selectedNode,
   onSelectNode,
+  onToggleExpandNode,
   onResetAllFilters,
   searchQuery,
   filterStatus,
@@ -36,10 +37,15 @@ export const GraphCanvas = ({
   const containerRef = useRef(null);
   const cyRef = useRef(null);
   const selectCallbackRef = useRef(onSelectNode);
+  const toggleExpandRef = useRef(onToggleExpandNode);
 
   useEffect(() => {
     selectCallbackRef.current = onSelectNode;
   }, [onSelectNode]);
+
+  useEffect(() => {
+    toggleExpandRef.current = onToggleExpandNode;
+  }, [onToggleExpandNode]);
 
   // Global ESC key listener to clear selection & restore default overview with 100% bright status colors
   useEffect(() => {
@@ -78,6 +84,8 @@ export const GraphCanvas = ({
         const size = NODE_LEVEL_SIZES[node.level] || 64;
         const isSearchMatch = searchQuery && node.name.toLowerCase().includes(searchQuery.toLowerCase());
         const isHotspot = node.id.includes('_hotspot_') || node.metadata?.risk_level === 'critical';
+        const isStructural = node.type === 'structural_component';
+        const isFile = node.type === 'file';
         const isHighRisk = node.metadata?.risk_level === 'high';
 
         let bg = statusStyle.bg;
@@ -85,7 +93,12 @@ export const GraphCanvas = ({
         let glow = isSearchMatch ? '#fbbf24' : statusStyle.glow;
         let borderWidth = isSearchMatch ? 4 : 2.5;
 
-        if (isHotspot) {
+        if (isStructural) {
+          bg = '#0f172a';
+          border = isSearchMatch ? '#fbbf24' : '#38bdf8';
+          glow = 'rgba(56, 189, 248, 0.5)';
+          borderWidth = 3;
+        } else if (isHotspot) {
           bg = '#dc2626';
           border = isSearchMatch ? '#fbbf24' : '#fda4af';
           glow = 'rgba(239, 68, 68, 0.9)';
@@ -99,7 +112,7 @@ export const GraphCanvas = ({
         return {
           data: {
             id: node.id,
-            label: node.name,
+            label: node.name || node.label,
             type: node.type,
             status: node.status,
             level: node.level,
@@ -108,16 +121,20 @@ export const GraphCanvas = ({
             border: border,
             borderWidth: borderWidth,
             textColor: statusStyle.text,
-            size: size,
-            glow: glow
+            size: isStructural ? Math.max(size, 82) : size,
+            glow: glow,
+            isStructural: isStructural ? 1 : 0
           }
         };
       }),
 
       ...filteredEdges.map((edge, idx) => {
         const isTemporal = edge.type === 'comitado_junto';
+        const isBridge = edge.is_bridge || false;
         const edgeColor =
-          edge.type === 'depende_de'
+          isBridge
+            ? '#a855f7'
+            : edge.type === 'depende_de'
             ? '#f59e0b'
             : edge.type === 'bloqueia'
             ? '#f43f5e'
@@ -126,22 +143,25 @@ export const GraphCanvas = ({
             : '#38bdf8';
 
         const edgeLabel =
-          edge.type === 'depende_de'
+          isBridge
+            ? `ponte (${edge.type})`
+            : edge.type === 'depende_de'
             ? 'depende de'
             : edge.type === 'bloqueia'
             ? 'bloqueia'
             : isTemporal
             ? (edge.label || 'comitado junto')
-            : '';
+            : (edge.label || '');
 
         return {
           data: {
-            id: `edge_${edge.source}_${edge.target}_${idx}`,
+            id: edge.id || `edge_${edge.source}_${edge.target}_${idx}`,
             source: edge.source,
             target: edge.target,
             edgeLabel: edgeLabel,
             edgeType: edge.type,
-            edgeColor: edgeColor
+            edgeColor: edgeColor,
+            isBridge: isBridge ? 1 : 0
           }
         };
       })
@@ -166,8 +186,8 @@ export const GraphCanvas = ({
             'shape': 'ellipse',
             'width': 'data(size)',
             'height': 'data(size)',
-            'font-size': node => (node.data('level') === 0 ? '11px' : node.data('level') === 1 ? '10px' : '9.5px'),
-            'font-weight': 500, // Sleek medium weight instead of heavy bold
+            'font-size': node => (node.data('level') === 0 ? '11px' : node.data('level') === 1 ? '10px' : '9px'),
+            'font-weight': 500,
             'text-valign': 'center',
             'text-halign': 'center',
             'text-wrap': 'wrap',
@@ -177,11 +197,20 @@ export const GraphCanvas = ({
             'shadow-color': 'data(glow)',
             'shadow-opacity': 0.7,
             'text-outline-color': '#000000',
-            'text-outline-width': 1.5, // Refined outline width
+            'text-outline-width': 1.5,
             'text-outline-opacity': 0.85,
             'opacity': 1.0,
             'transition-property': 'opacity, shadow-blur, border-width, border-color',
             'transition-duration': '0.2s'
+          }
+        },
+        {
+          selector: 'node[isStructural = 1]',
+          style: {
+            'shape': 'round-rectangle',
+            'border-width': 3.5,
+            'border-style': 'solid',
+            'text-max-width': '95px'
           }
         },
         {
@@ -207,6 +236,15 @@ export const GraphCanvas = ({
             'text-rotation': 'autorotate',
             'transition-property': 'opacity, width, line-color',
             'transition-duration': '0.2s'
+          }
+        },
+        {
+          selector: 'edge[isBridge = 1]',
+          style: {
+            'line-style': 'dashed',
+            'line-dash-pattern': [5, 3],
+            'width': 2.2,
+            'opacity': 0.95
           }
         },
         {
@@ -269,12 +307,24 @@ export const GraphCanvas = ({
       }
     });
 
+    let lastTapTime = 0;
     cy.on('tap', 'node', (evt) => {
+      const now = Date.now();
       const node = evt.target;
       const raw = node.data('rawNode');
-      if (selectCallbackRef.current) {
-        selectCallbackRef.current(raw);
+
+      if (now - lastTapTime < 350) {
+        // Duplo-clique detectado -> disparar expansão/recolhimento topológico
+        if (toggleExpandRef.current) {
+          toggleExpandRef.current(raw);
+        }
+      } else {
+        // Clique simples -> seleção de inspeção
+        if (selectCallbackRef.current) {
+          selectCallbackRef.current(raw);
+        }
       }
+      lastTapTime = now;
     });
 
     cy.on('tap', (evt) => {
@@ -286,6 +336,9 @@ export const GraphCanvas = ({
     });
 
     cyRef.current = cy;
+    if (typeof window !== 'undefined') {
+      window.__CYTOSCAPE_INSTANCE__ = cy;
+    }
 
     return () => {
       if (cyRef.current) {
