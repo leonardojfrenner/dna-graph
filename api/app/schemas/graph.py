@@ -111,4 +111,22 @@ class TopologyScopeResponse(BaseModel):
     edges: List[Dict[str, Any]]
     stats: Dict[str, Any]
 
+class GitSubgraphRequest(BaseModel):
+    visible_file_paths: List[str] = Field(default_factory=list)
+    limit_per_file: int = 3
+    max_total_commits: int = 15
+
+class GitSubgraphResponse(BaseModel):
+    commits: List[Dict[str, Any]]
+    edges: List[Dict[str, Any]]
+    co_commit_edges: List[Dict[str, Any]] = []
+
+class CommitDiffResponse(BaseModel):
+    commit_hash: str
+    relative_path: Optional[str] = None
+    diff: str
+    author: Optional[str] = None
+    date: Optional[str] = None
+    message: Optional[str] = None
+
 

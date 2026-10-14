@@ -214,5 +214,145 @@ class TestGitAnalyzerService(unittest.TestCase):
         self.assertEqual(res_com.status_code, 200)
         self.assertIsInstance(res_com.json(), list)
 
+    def test_07_git_commit_files_and_subgraph_queries(self):
+        """7. Valida persistência de git_commit_files e consulta de subgrafo com reuso de nós."""
+        proj_id = "test_subgraph_proj"
+        commits = [
+            {
+                "commit_hash": "hash_123",
+                "author_name": "Dev Alice",
+                "author_email": "alice@example.com",
+                "committed_at": "2026-10-14 10:00:00",
+                "message": "feat: damage analysis and views",
+                "files_changed_count": 2
+            },
+            {
+                "commit_hash": "hash_456",
+                "author_name": "Dev Bob",
+                "author_email": "bob@example.com",
+                "committed_at": "2026-10-13 09:00:00",
+                "message": "fix: only service update",
+                "files_changed_count": 1
+            }
+        ]
+        churn = [
+            {"relative_path": "app/Services/DamageService.php", "commit_count": 2, "lines_added": 30, "lines_deleted": 5},
+            {"relative_path": "app/Http/Controllers/DamageController.php", "commit_count": 1, "lines_added": 20, "lines_deleted": 0}
+        ]
+        co_commits = [
+            {"file_a": "app/Services/DamageService.php", "file_b": "app/Http/Controllers/DamageController.php", "co_commit_count": 1}
+        ]
+        commit_files = [
+            {"commit_hash": "hash_123", "relative_path": "app/Services/DamageService.php", "lines_added": 15, "lines_deleted": 2},
+            {"commit_hash": "hash_123", "relative_path": "app/Http/Controllers/DamageController.php", "lines_added": 20, "lines_deleted": 0},
+            {"commit_hash": "hash_456", "relative_path": "app/Services/DamageService.php", "lines_added": 15, "lines_deleted": 3}
+        ]
+
+        self.index_service.save_git_analysis(proj_id, commits, churn, co_commits, commit_files)
+
+        # 1. Consulta subgrafo histórico para os 2 arquivos visíveis
+        visible_files = ["app/Services/DamageService.php", "app/Http/Controllers/DamageController.php"]
+        subgraph = self.index_service.get_commits_for_files(proj_id, visible_files)
+
+        commits_res = subgraph["commits"]
+        edges_res = subgraph["edges"]
+
+        # Invariante 2 do plano: commit que alterou 2 arquivos visíveis deve aparecer uma única vez (sem duplicação de nó)
+        commit_ids = [c["id"] for c in commits_res]
+        self.assertEqual(len(commit_ids), len(set(commit_ids)), "Nós de commit não podem ser duplicados")
+        self.assertIn("commit:hash_123", commit_ids)
+        self.assertIn("commit:hash_456", commit_ids)
+
+        # Deve haver 3 arestas (hash_123 -> Service, hash_123 -> Controller, hash_456 -> Service)
+        self.assertEqual(len(edges_res), 3)
+        edge_pairs = [(e["source"], e["target"]) for e in edges_res]
+        self.assertIn(("commit:hash_123", "file:app/Services/DamageService.php"), edge_pairs)
+        self.assertIn(("commit:hash_123", "file:app/Http/Controllers/DamageController.php"), edge_pairs)
+        self.assertIn(("commit:hash_456", "file:app/Services/DamageService.php"), edge_pairs)
+
+        # 2. Arquivos de um commit
+        files_for_123 = self.index_service.get_files_for_commit(proj_id, "hash_123")
+        self.assertEqual(len(files_for_123), 2)
+        paths_123 = [f["relative_path"] for f in files_for_123]
+        self.assertIn("app/Services/DamageService.php", paths_123)
+        self.assertIn("app/Http/Controllers/DamageController.php", paths_123)
+
+        # 3. Histórico de um arquivo
+        hist_service = self.index_service.get_file_commit_history(proj_id, "app/Services/DamageService.php")
+        self.assertEqual(len(hist_service), 2)
+        self.assertEqual(hist_service[0]["commit_hash"], "hash_123")
+
+    def test_08_git_subgraph_and_diff_endpoints(self):
+        """8. Valida endpoints REST /databases/{id}/git/subgraph e /databases/{id}/git/commit-diff."""
+        from app.services.sqlite_index_service import sqlite_index_service
+        client = TestClient(app)
+        proj_id = "test_subgraph_proj"
+
+        commits = [
+            {
+                "commit_hash": "hash_123",
+                "author_name": "Dev Alice",
+                "author_email": "alice@example.com",
+                "committed_at": "2026-10-14 10:00:00",
+                "message": "feat: damage analysis and views",
+                "files_changed_count": 2
+            },
+            {
+                "commit_hash": "hash_456",
+                "author_name": "Dev Bob",
+                "author_email": "bob@example.com",
+                "committed_at": "2026-10-13 09:00:00",
+                "message": "fix: only service update",
+                "files_changed_count": 1
+            }
+        ]
+        churn = [
+            {"relative_path": "app/Services/DamageService.php", "commit_count": 2, "lines_added": 30, "lines_deleted": 5},
+            {"relative_path": "app/Http/Controllers/DamageController.php", "commit_count": 1, "lines_added": 20, "lines_deleted": 0}
+        ]
+        co_commits = [
+            {"file_a": "app/Services/DamageService.php", "file_b": "app/Http/Controllers/DamageController.php", "co_commit_count": 1}
+        ]
+        commit_files = [
+            {"commit_hash": "hash_123", "relative_path": "app/Services/DamageService.php", "lines_added": 15, "lines_deleted": 2},
+            {"commit_hash": "hash_123", "relative_path": "app/Http/Controllers/DamageController.php", "lines_added": 20, "lines_deleted": 0},
+            {"commit_hash": "hash_456", "relative_path": "app/Services/DamageService.php", "lines_added": 15, "lines_deleted": 3}
+        ]
+        sqlite_index_service.save_git_analysis(proj_id, commits, churn, co_commits, commit_files)
+
+        # 1. Teste POST /databases/{id}/git/subgraph
+        payload = {
+            "visible_file_paths": [
+                "file:app/Services/DamageService.php",
+                "file:app/Http/Controllers/DamageController.php"
+            ],
+            "limit_per_file": 3,
+            "max_total_commits": 10
+        }
+        res_sub = client.post(f"/databases/{proj_id}/git/subgraph", json=payload)
+        self.assertEqual(res_sub.status_code, 200)
+        data = res_sub.json()
+        self.assertIn("commits", data)
+        self.assertIn("edges", data)
+        self.assertIn("co_commit_edges", data)
+        self.assertEqual(len(data["commits"]), 2)
+        self.assertEqual(len(data["edges"]), 3)
+        self.assertEqual(len(data["co_commit_edges"]), 1)
+
+        # 2. Teste GET /databases/{id}/git/commit-diff
+        res_diff = client.get(f"/databases/{proj_id}/git/commit-diff?commit_hash=hash_123")
+        self.assertEqual(res_diff.status_code, 200)
+        diff_data = res_diff.json()
+        self.assertEqual(diff_data["commit_hash"], "hash_123")
+        self.assertIn("diff", diff_data)
+
+        # 3. Teste GET /databases/node-evidence/commit:hash_123
+        res_ev = client.get(f"/databases/node-evidence/commit:hash_123?database_id={proj_id}")
+        self.assertEqual(res_ev.status_code, 200)
+        ev_data = res_ev.json()
+        self.assertEqual(ev_data["category"], "commit")
+        self.assertEqual(ev_data["commit_hash"], "hash_123")
+        self.assertEqual(len(ev_data["files_modified"]), 2)
+
 if __name__ == "__main__":
     unittest.main()

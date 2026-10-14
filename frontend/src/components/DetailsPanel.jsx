@@ -222,6 +222,129 @@ export const DetailsPanel = ({
     { value: 'blocked', label: '! Bloqueado' }
   ];
 
+  const isCommit = selectedNode.type === 'commit' || selectedNode.id?.startsWith('commit:');
+
+  if (isCommit) {
+    const meta = selectedNode.metadata || {};
+    const fullHash = meta.commit_hash || selectedNode.id.replace('commit:', '');
+    const shortHash = meta.short_hash || fullHash.slice(0, 8);
+    const filesModified = nodeDetails?.node?.metadata?.files_modified || meta.files_modified || [];
+
+    return (
+      <aside className="w-80 h-full bg-dark-950 border-l border-white/10 p-4 flex flex-col flex-shrink-0 z-20 glass-panel overflow-y-auto box-border">
+        {/* Top Controls */}
+        <div className="flex items-center justify-between pb-3 border-b border-white/10">
+          <button
+            onClick={onClose}
+            className="text-[11px] font-mono text-purple-300 hover:text-white flex items-center gap-1 uppercase tracking-wider font-semibold cursor-pointer"
+          >
+            ← Voltar à visão geral
+          </button>
+          <button
+            onClick={onClose}
+            className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        {/* Commit Header Badge */}
+        <div className="mt-3">
+          <div className="flex items-center gap-2 mb-2">
+            <span className="text-[10px] font-mono uppercase px-2.5 py-1 rounded-full bg-purple-500/20 border border-purple-500/40 text-purple-300 font-bold tracking-wider flex items-center gap-1.5">
+              <GitBranch className="w-3.5 h-3.5 text-purple-400" />
+              Commit Git Histórico
+            </span>
+          </div>
+          <div className="flex items-center justify-between p-2.5 rounded-xl bg-purple-950/40 border border-purple-500/30 font-mono text-xs">
+            <span className="text-purple-200 font-bold tracking-wider">{shortHash}</span>
+            <span className="text-[10px] text-slate-400 truncate max-w-[140px]" title={fullHash}>{fullHash.slice(0, 16)}...</span>
+          </div>
+        </div>
+
+        {/* Commit Message Box */}
+        <div className="mt-3.5">
+          <label className="text-[10px] font-mono font-semibold text-slate-400 uppercase tracking-widest block mb-1.5">Mensagem do Commit</label>
+          <div className="p-3 rounded-xl bg-dark-900 border border-purple-500/20 text-xs text-slate-200 leading-relaxed font-mono break-words shadow-inner">
+            {meta.message || selectedNode.description || 'Sem mensagem informada.'}
+          </div>
+        </div>
+
+        {/* Author & Date Metadata */}
+        <div className="mt-3.5 p-3 rounded-xl bg-white/5 border border-white/10 space-y-2 font-mono text-xs">
+          <div className="flex justify-between items-center text-[11px]">
+            <span className="text-slate-400">Autor:</span>
+            <span className="text-white font-semibold truncate max-w-[160px]" title={meta.author_email || ''}>
+              {meta.author_name || 'Desconhecido'}
+            </span>
+          </div>
+          {meta.committed_at && (
+            <div className="flex justify-between items-center text-[11px]">
+              <span className="text-slate-400">Data:</span>
+              <span className="text-slate-200">{meta.committed_at}</span>
+            </div>
+          )}
+          <div className="flex justify-between items-center text-[11px]">
+            <span className="text-slate-400">Arquivos tocados:</span>
+            <span className="text-purple-300 font-bold">{meta.files_changed_count || filesModified.length || 1}</span>
+          </div>
+        </div>
+
+        {/* Action Buttons */}
+        <div className="mt-4 space-y-2">
+          {currentScope !== selectedNode.id && (
+            <button
+              onClick={() => onEnterScope && onEnterScope(selectedNode.id)}
+              className="w-full py-2 px-3 rounded-xl bg-purple-900/50 hover:bg-purple-800/70 text-purple-200 border border-purple-500/40 font-mono text-xs font-semibold flex items-center justify-center gap-2 transition-all cursor-pointer shadow-md active:scale-[0.98]"
+            >
+              <GitBranch className="w-3.5 h-3.5 text-purple-400" />
+              <span>Focar Subgrafo do Commit (Drill-Down)</span>
+            </button>
+          )}
+          <button
+            onClick={() => onInspectNode && onInspectNode(selectedNode)}
+            className="w-full py-2.5 px-3 rounded-xl bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white font-mono text-xs font-semibold flex items-center justify-center gap-2 shadow-lg shadow-purple-500/25 transition-all border border-purple-400/30 active:scale-[0.98] cursor-pointer"
+          >
+            <GitCommit className="w-3.5 h-3.5" />
+            <span>Visualizar Diff do Commit</span>
+          </button>
+        </div>
+
+        {/* Modified Files in Commit */}
+        <div className="mt-4 flex-1">
+          <h4 className="text-[10px] font-mono font-semibold text-slate-400 uppercase tracking-widest mb-2 flex items-center gap-1.5">
+            <FileText className="w-3.5 h-3.5 text-purple-400" />
+            Arquivos Modificados ({filesModified.length})
+          </h4>
+          {filesModified.length > 0 ? (
+            <div className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
+              {filesModified.map((fm, idx) => (
+                <div
+                  key={fm.relative_path || idx}
+                  onClick={() => onSelectNode && onSelectNode({ id: `file:${fm.relative_path}`, name: fm.relative_path.split('/').pop(), type: 'file' })}
+                  className="p-2 rounded-lg bg-white/5 border border-white/10 hover:border-purple-400/40 hover:bg-purple-950/20 flex items-center justify-between cursor-pointer transition-all group"
+                >
+                  <span className="text-[11px] font-mono text-slate-300 truncate max-w-[170px]" title={fm.relative_path}>
+                    {fm.relative_path}
+                  </span>
+                  {(fm.lines_added > 0 || fm.lines_deleted > 0) && (
+                    <span className="text-[9px] font-mono font-bold text-slate-400 flex-shrink-0">
+                      <span className="text-emerald-400">+{fm.lines_added}</span> / <span className="text-rose-400">-{fm.lines_deleted}</span>
+                    </span>
+                  )}
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="text-[10px] font-mono text-slate-500 italic p-2 bg-white/5 rounded border border-white/5">
+              Clique em "Visualizar Diff do Commit" para ver os arquivos e código alterado.
+            </p>
+          )}
+        </div>
+      </aside>
+    );
+  }
+
   return (
     <aside className="w-80 h-full bg-dark-950 border-l border-white/10 p-4 flex flex-col flex-shrink-0 z-20 glass-panel overflow-y-auto box-border">
       {/* Top Controls */}

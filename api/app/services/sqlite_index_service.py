@@ -2,6 +2,7 @@ import sqlite3
 import hashlib
 import shutil
 import re
+from collections import defaultdict
 from pathlib import Path
 from datetime import datetime
 from typing import Dict, List, Optional, Tuple, Any, Union
@@ -178,6 +179,20 @@ class SQLiteIndexService:
             """)
             conn.execute("CREATE INDEX IF NOT EXISTS idx_git_co_commits_project ON git_co_commits(project_id);")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_git_co_commits_count ON git_co_commits(project_id, co_commit_count DESC);")
+
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS git_commit_files (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    project_id TEXT NOT NULL,
+                    commit_hash TEXT NOT NULL,
+                    relative_path TEXT NOT NULL,
+                    lines_added INTEGER DEFAULT 0,
+                    lines_deleted INTEGER DEFAULT 0,
+                    UNIQUE(project_id, commit_hash, relative_path)
+                );
+            """)
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_git_cf_project_commit ON git_commit_files(project_id, commit_hash);")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_git_cf_project_file ON git_commit_files(project_id, relative_path);")
             conn.commit()
 
     def _ensure_migrated(self, conn: sqlite3.Connection):
@@ -650,7 +665,8 @@ class SQLiteIndexService:
         project_id: str,
         commits: List[Dict[str, Any]],
         file_churns: List[Dict[str, Any]],
-        co_commits: List[Dict[str, Any]]
+        co_commits: List[Dict[str, Any]],
+        commit_files: Optional[List[Dict[str, Any]]] = None
     ):
         with self.get_connection() as conn:
             # 1. Upsert Commits
@@ -719,7 +735,124 @@ class SQLiteIndexService:
                     cc["co_commit_count"]
                 ))
 
+            # 4. Upsert Commit Files Junction Table
+            if commit_files:
+                for cf in commit_files:
+                    conn.execute("""
+                        INSERT INTO git_commit_files (project_id, commit_hash, relative_path, lines_added, lines_deleted)
+                        VALUES (?, ?, ?, ?, ?)
+                        ON CONFLICT(project_id, commit_hash, relative_path) DO UPDATE SET
+                            lines_added = excluded.lines_added,
+                            lines_deleted = excluded.lines_deleted;
+                    """, (
+                        project_id,
+                        cf["commit_hash"],
+                        cf["relative_path"],
+                        cf.get("lines_added", 0),
+                        cf.get("lines_deleted", 0)
+                    ))
+
             conn.commit()
+
+    def get_commits_for_files(
+        self,
+        project_id: str,
+        file_paths: List[str],
+        limit_per_file: int = 3,
+        max_total_commits: int = 15
+    ) -> Dict[str, Any]:
+        """
+        Retorna subgrafo histórico conectando commits aos arquivos fornecidos em file_paths.
+        Um commit que modificou múltiplos arquivos conecta-se a todos eles sem ser duplicado.
+        """
+        if not file_paths:
+            return {"commits": [], "edges": []}
+
+        with self.get_connection() as conn:
+            cursor = conn.cursor()
+            placeholders = ",".join("?" for _ in file_paths)
+            query = f"""
+                SELECT cf.commit_hash, cf.relative_path, cf.lines_added, cf.lines_deleted,
+                       c.author_name, c.author_email, c.committed_at, c.message, c.files_changed_count
+                FROM git_commit_files cf
+                JOIN git_commits c ON cf.project_id = c.project_id AND cf.commit_hash = c.commit_hash
+                WHERE cf.project_id = ? AND cf.relative_path IN ({placeholders})
+                ORDER BY c.committed_at DESC
+            """
+            params = [project_id] + file_paths
+            rows = cursor.execute(query, params).fetchall()
+
+            commit_map: Dict[str, Dict[str, Any]] = {}
+            edges: List[Dict[str, Any]] = []
+            commits_per_file = defaultdict(int)
+
+            for r in rows:
+                c_hash = r["commit_hash"]
+                rel_path = r["relative_path"]
+
+                # Limite configurável de commits por arquivo individual
+                if commits_per_file[rel_path] >= limit_per_file:
+                    continue
+
+                if c_hash not in commit_map and len(commit_map) >= max_total_commits:
+                    continue
+
+                commits_per_file[rel_path] += 1
+
+                if c_hash not in commit_map:
+                    commit_map[c_hash] = {
+                        "id": f"commit:{c_hash}",
+                        "commit_hash": c_hash,
+                        "short_hash": c_hash[:8],
+                        "name": f"commit {c_hash[:8]}",
+                        "label": c_hash[:8],
+                        "type": "commit",
+                        "author_name": r["author_name"],
+                        "author_email": r["author_email"],
+                        "committed_at": r["committed_at"],
+                        "message": r["message"],
+                        "files_changed_count": r["files_changed_count"]
+                    }
+
+                edges.append({
+                    "id": f"rel:commit:{c_hash}->file:{rel_path}",
+                    "source": f"commit:{c_hash}",
+                    "target": f"file:{rel_path}",
+                    "type": "modifica",
+                    "label": f"+{r['lines_added']}/-{r['lines_deleted']}",
+                    "lines_added": r["lines_added"],
+                    "lines_deleted": r["lines_deleted"]
+                })
+
+            return {
+                "commits": list(commit_map.values()),
+                "edges": edges
+            }
+
+    def get_files_for_commit(self, project_id: str, commit_hash: str) -> List[Dict[str, Any]]:
+        """Retorna todos os arquivos modificados por um commit específico."""
+        with self.get_connection() as conn:
+            rows = conn.execute("""
+                SELECT relative_path, lines_added, lines_deleted
+                FROM git_commit_files
+                WHERE project_id = ? AND commit_hash = ?
+                ORDER BY (lines_added + lines_deleted) DESC
+            """, (project_id, commit_hash)).fetchall()
+            return [dict(r) for r in rows]
+
+    def get_file_commit_history(self, project_id: str, relative_path: str, limit: int = 15) -> List[Dict[str, Any]]:
+        """Retorna a timeline de commits que alteraram diretamente este arquivo."""
+        with self.get_connection() as conn:
+            rows = conn.execute("""
+                SELECT c.commit_hash, c.author_name, c.author_email, c.committed_at, c.message,
+                       cf.lines_added, cf.lines_deleted
+                FROM git_commit_files cf
+                JOIN git_commits c ON cf.project_id = c.project_id AND cf.commit_hash = c.commit_hash
+                WHERE cf.project_id = ? AND cf.relative_path = ?
+                ORDER BY c.committed_at DESC
+                LIMIT ?
+            """, (project_id, relative_path, limit)).fetchall()
+            return [dict(r) for r in rows]
 
     def get_git_summary(self, project_id: str) -> Dict[str, Any]:
         with self.get_connection() as conn:

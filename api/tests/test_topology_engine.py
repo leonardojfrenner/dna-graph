@@ -184,3 +184,62 @@ class TestTopologyEngine:
         assert "file:resources/views/varieties/create.blade.php" in var_nodes
         assert "file:resources/views/varieties/edit.blade.php" in var_nodes
 
+    def test_06_commit_subgraph_scope_drilldown(self, temp_topology_env):
+        topo_svc = temp_topology_env["topology_service"]
+        index_svc = temp_topology_env["index_service"]
+        proj_id = temp_topology_env["project_id"]
+
+        commit_hash = "abc123456789abcdef0123456789abcdef012345"
+        with index_svc.get_connection() as conn:
+            conn.execute("""
+                INSERT INTO git_commits (project_id, commit_hash, author_name, author_email, committed_at, message, files_changed_count)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+            """, (proj_id, commit_hash, "Leonardo", "leo@test.com", "2026-10-14 18:00:00", "Refactor Order flow", 2))
+
+            conn.execute("""
+                INSERT INTO git_commit_files (project_id, commit_hash, relative_path, lines_added, lines_deleted)
+                VALUES (?, ?, ?, ?, ?), (?, ?, ?, ?, ?)
+            """, (
+                proj_id, commit_hash, "app/Http/Controllers/OrderController.php", 15, 3,
+                proj_id, commit_hash, "app/Services/OrderService.php", 42, 8
+            ))
+
+        # Testa o drill-down polimórfico via get_component_scope
+        res = topo_svc.get_component_scope(proj_id, f"commit:{commit_hash}", parent_scope="comp:app/Http/Controllers")
+
+        assert res["component_id"] == f"commit:{commit_hash}"
+        nodes = {n["id"]: n for n in res["nodes"]}
+        edges = res["edges"]
+
+        # 1. Nó raiz do commit
+        assert f"commit:{commit_hash}" in nodes
+        c_node = nodes[f"commit:{commit_hash}"]
+        assert c_node["type"] == "commit"
+        assert c_node["isCommit"] == 1
+        assert c_node["label"] == commit_hash[:8]
+
+        # 2. Nós dos arquivos modificados
+        assert "file:app/Http/Controllers/OrderController.php" in nodes
+        assert "file:app/Services/OrderService.php" in nodes
+
+        # 3. Arestas de modifica com labels de churn
+        mod_edges = [e for e in edges if e["type"] == "modifica"]
+        assert len(mod_edges) == 2
+        ctrl_mod = next(e for e in mod_edges if e["target"] == "file:app/Http/Controllers/OrderController.php")
+        assert ctrl_mod["label"] == "+15/-3"
+        svc_mod = next(e for e in mod_edges if e["target"] == "file:app/Services/OrderService.php")
+        assert svc_mod["label"] == "+42/-8"
+
+        # 4. Relação interna AST preservada entre os arquivos alterados no commit
+        ast_edges = [e for e in edges if e["type"] != "modifica"]
+        assert len(ast_edges) >= 1
+        assert any(e["source"] == "file:app/Http/Controllers/OrderController.php" and e["target"] == "file:app/Services/OrderService.php" for e in ast_edges)
+
+        # 5. Breadcrumbs com trilha completa e ícone de commit
+        bc = res["breadcrumbs"]
+        assert bc[0]["id"] == "macro"
+        assert any(b["id"] == "comp:app/Http/Controllers" for b in bc)
+        assert bc[-1]["id"] == f"commit:{commit_hash}"
+        assert f"Commit {commit_hash[:8]}" in bc[-1]["label"]
+
+

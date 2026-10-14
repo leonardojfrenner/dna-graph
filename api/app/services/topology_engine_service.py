@@ -195,12 +195,20 @@ class TopologyEngineService:
                 }
             }
 
-    def get_component_scope(self, project_id: str, component_id: str) -> Dict[str, Any]:
+    def get_component_scope(
+        self,
+        project_id: str,
+        component_id: str,
+        parent_scope: Optional[str] = None
+    ) -> Dict[str, Any]:
         """
-        Retorna a visualização de escopo exclusivo (drill-down) dentro de um componente específico,
+        Retorna a visualização de escopo exclusivo (drill-down) dentro de um componente ou commit específico,
         ocultando nós externos e exibindo apenas arquivos diretos e subdiretórios como nós,
         juntamente com suas relações internas.
         """
+        if component_id.startswith("commit:"):
+            return self.get_commit_scope(project_id, component_id, parent_scope=parent_scope)
+
         with self.index_service.get_connection() as conn:
             cursor = conn.cursor()
             comp_folder = component_id.replace("comp:", "").strip("/")
@@ -362,6 +370,176 @@ class TopologyEngineService:
                     "relations_count": len(edges)
                 }
             }
+
+    def get_commit_scope(
+        self,
+        project_id: str,
+        commit_id: str,
+        parent_scope: Optional[str] = None
+    ) -> Dict[str, Any]:
+        """
+        Retorna o subgrafo exclusivo de um commit (drill-down por duplo-clique).
+        Exibe o nó de commit conectado a todos os arquivos que ele modificou,
+        com arestas de churn e relações internas entre esses arquivos.
+        """
+        with self.index_service.get_connection() as conn:
+            cursor = conn.cursor()
+            c_hash = commit_id.replace("commit:", "").strip()
+
+            commit_row = cursor.execute("""
+                SELECT commit_hash, author_name, author_email, committed_at, message, files_changed_count
+                FROM git_commits
+                WHERE project_id = ? AND (commit_hash = ? OR commit_hash LIKE ?)
+                LIMIT 1
+            """, (project_id, c_hash, f"{c_hash}%")).fetchone()
+
+            full_hash = commit_row["commit_hash"] if commit_row else c_hash
+            short_hash = full_hash[:8]
+            author = commit_row["author_name"] if commit_row else "Desconhecido"
+            committed_at = commit_row["committed_at"] if commit_row else None
+            message = commit_row["message"] if commit_row else f"Commit {short_hash}"
+
+            cf_rows = cursor.execute("""
+                SELECT cf.relative_path, cf.lines_added, cf.lines_deleted,
+                       f.id as file_id, f.language, f.file_type, f.size_bytes
+                FROM git_commit_files cf
+                LEFT JOIN files f ON cf.project_id = f.project_id AND cf.relative_path = f.relative_path
+                WHERE cf.project_id = ? AND (cf.commit_hash = ? OR cf.commit_hash LIKE ?)
+            """, (project_id, full_hash, f"{short_hash}%")).fetchall()
+
+            files_modified_meta = [
+                {
+                    "relative_path": r["relative_path"],
+                    "lines_added": r["lines_added"],
+                    "lines_deleted": r["lines_deleted"]
+                } for r in cf_rows
+            ]
+
+            commit_node = {
+                "id": f"commit:{full_hash}",
+                "name": f"Commit {short_hash}",
+                "label": short_hash,
+                "type": "commit",
+                "isCommit": 1,
+                "level": 0,
+                "status": "completed",
+                "description": message or "",
+                "metadata": {
+                    "commit_hash": full_hash,
+                    "short_hash": short_hash,
+                    "author_name": author,
+                    "author_email": commit_row["author_email"] if commit_row else None,
+                    "committed_at": committed_at,
+                    "message": message,
+                    "files_changed_count": len(cf_rows),
+                    "files_modified": files_modified_meta
+                }
+            }
+
+            file_nodes = []
+            file_id_map = {}
+            for r in cf_rows:
+                rp = r["relative_path"]
+                f_id_str = f"file:{rp}"
+                if r["file_id"]:
+                    file_id_map[r["file_id"]] = f_id_str
+
+                c_info = cursor.execute("""
+                    SELECT risk_score, risk_level, commit_count
+                    FROM git_file_churn
+                    WHERE project_id = ? AND relative_path = ?
+                """, (project_id, rp)).fetchone()
+
+                file_nodes.append({
+                    "id": f_id_str,
+                    "name": Path(rp).name,
+                    "label": Path(rp).name,
+                    "type": "file",
+                    "level": 1,
+                    "status": "completed",
+                    "description": f"{rp} (+{r['lines_added']}/-{r['lines_deleted']})",
+                    "metadata": {
+                        "relative_path": rp,
+                        "lines_added": r["lines_added"],
+                        "lines_deleted": r["lines_deleted"],
+                        "language": r["language"] or Path(rp).suffix.lstrip("."),
+                        "risk_score": c_info["risk_score"] if c_info else 0.0,
+                        "risk_level": c_info["risk_level"] if c_info else "low",
+                        "commit_count": c_info["commit_count"] if c_info else 1
+                    }
+                })
+
+            edges = []
+            # Arestas do commit para cada arquivo modificado
+            for r in cf_rows:
+                edges.append({
+                    "id": f"modifica:commit:{full_hash}->file:{r['relative_path']}",
+                    "source": f"commit:{full_hash}",
+                    "target": f"file:{r['relative_path']}",
+                    "type": "modifica",
+                    "label": f"+{r['lines_added']}/-{r['lines_deleted']}",
+                    "lines_added": r["lines_added"],
+                    "lines_deleted": r["lines_deleted"]
+                })
+
+            # Relações internas entre os arquivos tocados por este commit
+            if len(file_id_map) >= 2:
+                fids = list(file_id_map.keys())
+                placeholders = ",".join("?" for _ in fids)
+                rel_rows = cursor.execute(f"""
+                    SELECT source_file_id, target_file_id, relation_type
+                    FROM relations
+                    WHERE source_file_id IN ({placeholders}) AND target_file_id IN ({placeholders})
+                      AND confidence = 'resolved' AND is_external = 0
+                """, fids + fids).fetchall()
+
+                seen_rels = set()
+                for rel in rel_rows:
+                    src = file_id_map.get(rel["source_file_id"])
+                    tgt = file_id_map.get(rel["target_file_id"])
+                    if src and tgt and src != tgt:
+                        r_key = f"{src}->{tgt}:{rel['relation_type']}"
+                        if r_key not in seen_rels:
+                            seen_rels.add(r_key)
+                            edges.append({
+                                "id": f"rel:{r_key}",
+                                "source": src,
+                                "target": tgt,
+                                "type": rel["relation_type"],
+                                "label": rel["relation_type"],
+                                "is_internal": True
+                            })
+
+            # Breadcrumbs
+            breadcrumbs = [{"id": "macro", "label": "Topologia Macro"}]
+            if parent_scope and parent_scope != "macro":
+                p_clean = parent_scope.replace("comp:", "").strip("/")
+                if p_clean and p_clean != "root":
+                    accum = ""
+                    for part in p_clean.split("/"):
+                        accum = f"{accum}/{part}" if accum else part
+                        breadcrumbs.append({"id": f"comp:{accum}", "label": part})
+
+            breadcrumbs.append({
+                "id": f"commit:{full_hash}",
+                "label": f"🌿 Commit {short_hash}"
+            })
+
+            nodes = [commit_node] + sorted(file_nodes, key=lambda n: n["name"])
+
+            return {
+                "project_id": project_id,
+                "component_id": f"commit:{full_hash}",
+                "breadcrumbs": breadcrumbs,
+                "nodes": nodes,
+                "edges": edges,
+                "stats": {
+                    "total_nodes": len(nodes),
+                    "total_edges": len(edges),
+                    "files_modified_count": len(cf_rows)
+                }
+            }
+
 
     def expand_node(
         self,

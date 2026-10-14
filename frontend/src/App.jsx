@@ -354,12 +354,12 @@ export default function App() {
     }
   };
 
-  const handleEnterScope = async (componentId) => {
+  const handleEnterScope = async (componentId, parentScope = currentScope) => {
     if (!selectedDbId || !componentId) return;
     setIsProcessing(true);
     setErrorMessage(null);
     try {
-      const scopeData = await fetchComponentScope(selectedDbId, componentId);
+      const scopeData = await fetchComponentScope(selectedDbId, componentId, parentScope);
       setGraphData({
         database_id: selectedDbId,
         nodes: scopeData.nodes,
@@ -376,10 +376,17 @@ export default function App() {
       });
       setCurrentScope(componentId);
       setBreadcrumbs(scopeData.breadcrumbs || []);
-      setSelectedNodeId(null);
-      setNodeDetails(null);
+      setSelectedNodeId(componentId);
+
+      try {
+        const details = await fetchNodeDetails(selectedDbId, componentId);
+        setNodeDetails(details);
+      } catch (err) {
+        const found = scopeData.nodes.find(n => n.id === componentId);
+        setNodeDetails(found ? { node: found } : null);
+      }
     } catch (err) {
-      setErrorMessage(`Erro ao entrar no componente: ${err.message || 'Verifique o backend'}`);
+      setErrorMessage(`Erro ao entrar no escopo: ${err.message || 'Verifique o backend'}`);
     } finally {
       setIsProcessing(false);
     }
@@ -390,7 +397,7 @@ export default function App() {
     if (item.id === 'macro') {
       handleRestoreMacroView();
     } else {
-      await handleEnterScope(item.id);
+      await handleEnterScope(item.id, null);
     }
   };
 
@@ -495,6 +502,7 @@ export default function App() {
               filterStatus={filterStatus}
               filterLevel={filterLevel}
               zoomResetTrigger={zoomResetTrigger}
+              databaseId={selectedDbId}
             />
           </main>
 

@@ -409,7 +409,17 @@ class GitAnalyzerService:
         churn_records = self.calculate_churn_and_hotspots(file_mods)
         co_commits = self.calculate_temporal_coupling(commit_sets)
 
-        self.index_service.save_git_analysis(proj_id, commits, churn_records, co_commits)
+        commit_file_records = []
+        for rel_path, mods in file_mods.items():
+            for m in mods:
+                commit_file_records.append({
+                    "commit_hash": m["commit_hash"],
+                    "relative_path": rel_path,
+                    "lines_added": m.get("added", 0),
+                    "lines_deleted": m.get("deleted", 0)
+                })
+
+        self.index_service.save_git_analysis(proj_id, commits, churn_records, co_commits, commit_file_records)
 
         summary = self.index_service.get_git_summary(proj_id)
         summary.update({
@@ -418,5 +428,50 @@ class GitAnalyzerService:
             "co_commits_count": len(co_commits)
         })
         return summary
+
+    def get_commit_diff(
+        self,
+        project_path: Path,
+        commit_hash: str,
+        relative_path: Optional[str] = None
+    ) -> Dict[str, Any]:
+        """
+        Retorna o diff unificado de um commit (para o commit inteiro ou para um arquivo específico).
+        """
+        is_git, repo_root, subfolder_prefix = self.get_git_repo_info(project_path)
+        if not is_git:
+            return {"commit_hash": commit_hash, "diff": "", "error": "Not a git repo"}
+
+        cmd = ["git", "show", "--patch", commit_hash]
+        if relative_path:
+            clean_path = relative_path.replace("\\", "/")
+            if subfolder_prefix:
+                clean_path = f"{subfolder_prefix}/{clean_path}"
+            cmd.extend(["--", clean_path])
+
+        try:
+            cwd = str(repo_root) if repo_root else str(project_path)
+            res = subprocess.run(
+                cmd,
+                cwd=cwd,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="ignore",
+                timeout=15
+            )
+            return {
+                "commit_hash": commit_hash,
+                "relative_path": relative_path,
+                "diff": res.stdout,
+                "error": None if res.returncode == 0 else res.stderr
+            }
+        except Exception as e:
+            return {
+                "commit_hash": commit_hash,
+                "relative_path": relative_path,
+                "diff": "",
+                "error": str(e)
+            }
 
 git_analyzer_service = GitAnalyzerService()

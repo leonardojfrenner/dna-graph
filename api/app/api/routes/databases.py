@@ -16,7 +16,10 @@ from app.schemas.graph import (
     TopologyExpandResponse,
     TopologyCollapseResponse,
     TopologyImpactResponse,
-    TopologyScopeResponse
+    TopologyScopeResponse,
+    GitSubgraphRequest,
+    GitSubgraphResponse,
+    CommitDiffResponse
 )
 from app.services.rag_service import RAGService
 from app.services.graph_service import GraphService
@@ -212,6 +215,36 @@ def get_node_evidence(node_id: str, database_id: Optional[str] = Query(None)):
                 "recent_commits": commits,
                 "temporal_coupling": temporal
             }
+    elif node_id.startswith("commit:"):
+        c_hash = node_id[7:]
+        from app.services.git_analyzer_service import git_analyzer_service
+        with sqlite_index_service.get_connection() as conn:
+            c_row = conn.execute("""
+                SELECT commit_hash, author_name, author_email, committed_at, message, files_changed_count
+                FROM git_commits
+                WHERE project_id = ? AND (commit_hash = ? OR commit_hash LIKE ?)
+                LIMIT 1
+            """, (project_id, c_hash, f"{c_hash}%")).fetchone()
+
+        full_hash = c_row["commit_hash"] if c_row else c_hash
+        diff_res = git_analyzer_service.get_commit_diff(project_path, full_hash)
+        diff_text = diff_res.get("diff", "")
+        files_modified = sqlite_index_service.get_files_for_commit(project_id, full_hash)
+
+        return {
+            "node_id": node_id,
+            "category": "commit",
+            "title": f"Commit {full_hash[:8]}: {c_row['message'] if c_row else ''}",
+            "commit_hash": full_hash,
+            "author": c_row["author_name"] if c_row else None,
+            "author_email": c_row["author_email"] if c_row else None,
+            "committed_at": c_row["committed_at"] if c_row else None,
+            "message": c_row["message"] if c_row else "",
+            "files_count": len(files_modified),
+            "files_modified": files_modified,
+            "diff": diff_text,
+            "files": []
+        }
     elif node_lower.endswith("_docs") or "doc" in node_lower:
         files = sqlite_index_service.get_files_by_type("doc", project_id)
         category = "doc"
@@ -600,6 +633,58 @@ async def get_node_detail(database_id: str, node_id: str):
                 parent_node=None
             )
 
+    elif node_id.startswith("commit:"):
+        c_hash = node_id[7:]
+        with sqlite_index_service.get_connection() as conn:
+            c_row = conn.execute("""
+                SELECT commit_hash, author_name, author_email, committed_at, message, files_changed_count
+                FROM git_commits
+                WHERE project_id = ? AND (commit_hash = ? OR commit_hash LIKE ?)
+                LIMIT 1
+            """, (project_id, c_hash, f"{c_hash}%")).fetchone()
+
+        if c_row:
+            files_modified = sqlite_index_service.get_files_for_commit(project_id, c_row["commit_hash"])
+            full_hash = c_row["commit_hash"]
+            c_node = Node(
+                id=node_id,
+                name=f"Commit {full_hash[:8]}",
+                label=full_hash[:8],
+                type="commit",
+                status="completed",
+                description=c_row["message"] or "",
+                level=2,
+                metadata={
+                    "commit_hash": full_hash,
+                    "short_hash": full_hash[:8],
+                    "author_name": c_row["author_name"],
+                    "author_email": c_row["author_email"],
+                    "committed_at": c_row["committed_at"],
+                    "message": c_row["message"],
+                    "files_changed_count": c_row["files_changed_count"],
+                    "files_modified": files_modified
+                }
+            )
+            sub_nodes = [
+                Node(
+                    id=f"file:{fm['relative_path']}",
+                    name=Path(fm['relative_path']).name,
+                    label=Path(fm['relative_path']).name,
+                    type="file",
+                    status="completed",
+                    description=f"{fm['relative_path']} (+{fm['lines_added']}/-{fm['lines_deleted']})",
+                    level=1,
+                    metadata=fm
+                ) for fm in files_modified
+            ]
+            return NodeDetailResponse(
+                node=c_node,
+                depends_on=[],
+                blocks=[],
+                sub_nodes=sub_nodes,
+                parent_node=None
+            )
+
     raise HTTPException(status_code=404, detail=f"Node '{node_id}' not found in database '{database_id}'.")
 
 @router.get("/{database_id}/topology/macro", response_model=TopologyMacroResponse)
@@ -676,15 +761,16 @@ def get_topology_impact(
 @router.get("/{database_id}/topology/scope", response_model=TopologyScopeResponse)
 def get_component_scope(
     database_id: str,
-    component_id: str = Query(..., description="ID do componente ou subcomponente a focar (ex: comp:resources/views)")
+    component_id: str = Query(..., description="ID do componente ou subcomponente a focar (ex: comp:resources/views)"),
+    parent_scope: Optional[str] = Query(None, description="Escopo pai anterior para manter trilha em breadcrumbs")
 ):
     """
-    Retorna a visão de escopo focado (drill-down) dentro de um componente específico,
+    Retorna a visão de escopo focado (drill-down) dentro de um componente específico ou commit,
     ocultando nós externos e exibindo apenas arquivos diretos e subdiretórios como nós.
     """
     target_path = settings.get_target_project_path()
     project_id = sqlite_index_service.normalize_project_id(target_path) if database_id in ("default", "current", target_path.name) else database_id
-    res = topology_engine_service.get_component_scope(project_id, component_id)
+    res = topology_engine_service.get_component_scope(project_id, component_id, parent_scope=parent_scope)
     return TopologyScopeResponse(
         project_id=project_id,
         component_id=component_id,
@@ -693,4 +779,104 @@ def get_component_scope(
         edges=res["edges"],
         stats=res["stats"]
     )
+
+@router.get("/topology/scope", response_model=TopologyScopeResponse)
+def get_component_scope_default(
+    component_id: str = Query(..., description="ID do componente ou subcomponente a focar (ex: comp:resources/views)"),
+    parent_scope: Optional[str] = Query(None, description="Escopo pai anterior para manter trilha em breadcrumbs")
+):
+    """Alias para get_component_scope no projeto corrente."""
+    target_path = settings.get_target_project_path()
+    project_id = sqlite_index_service.normalize_project_id(target_path)
+    return get_component_scope(project_id, component_id, parent_scope=parent_scope)
+
+@router.post("/{database_id}/git/subgraph", response_model=GitSubgraphResponse)
+def get_git_subgraph(database_id: str, payload: GitSubgraphRequest):
+    """
+    Retorna subgrafo histórico conectando commits orbitais aos arquivos visíveis.
+    Garante deduplicação de nós de commits que tocam múltiplos arquivos visíveis.
+    """
+    target_path = settings.get_target_project_path()
+    project_id = sqlite_index_service.normalize_project_id(target_path) if database_id in ("default", "current", target_path.name) else database_id
+
+    # Normaliza caminhos retirando prefixo 'file:' se houver
+    clean_paths = [p[5:] if p.startswith("file:") else p for p in payload.visible_file_paths]
+
+    subgraph = sqlite_index_service.get_commits_for_files(
+        project_id=project_id,
+        file_paths=clean_paths,
+        limit_per_file=payload.limit_per_file,
+        max_total_commits=payload.max_total_commits
+    )
+
+    clean_set = set(clean_paths)
+    all_co_commits = sqlite_index_service.get_temporal_coupling(project_id, limit=100)
+    co_commit_edges = []
+    for cc in all_co_commits:
+        if cc["file_a"] in clean_set and cc["file_b"] in clean_set:
+            co_commit_edges.append({
+                "id": f"cocommit:{cc['file_a']}--{cc['file_b']}",
+                "source": f"file:{cc['file_a']}",
+                "target": f"file:{cc['file_b']}",
+                "type": "comitado_junto",
+                "label": f"co-commit ({cc['co_commit_count']}x)",
+                "co_commit_count": cc["co_commit_count"]
+            })
+
+    return GitSubgraphResponse(
+        commits=subgraph.get("commits", []),
+        edges=subgraph.get("edges", []),
+        co_commit_edges=co_commit_edges
+    )
+
+@router.post("/git/subgraph", response_model=GitSubgraphResponse)
+def get_git_subgraph_default(payload: GitSubgraphRequest):
+    """Alias para get_git_subgraph no projeto corrente."""
+    target_path = settings.get_target_project_path()
+    project_id = sqlite_index_service.normalize_project_id(target_path)
+    return get_git_subgraph(project_id, payload)
+
+@router.get("/{database_id}/git/commit-diff", response_model=CommitDiffResponse)
+def get_commit_diff_endpoint(
+    database_id: str,
+    commit_hash: str = Query(..., description="Hash do commit (completo ou curto)"),
+    relative_path: Optional[str] = Query(None, description="Caminho relativo do arquivo para diff isolado")
+):
+    from app.services.git_analyzer_service import git_analyzer_service
+    target_path = settings.get_target_project_path()
+    project_id = sqlite_index_service.normalize_project_id(target_path) if database_id in ("default", "current", target_path.name) else database_id
+
+    with sqlite_index_service.get_connection() as conn:
+        c_row = conn.execute("""
+            SELECT commit_hash, author_name, author_email, committed_at, message
+            FROM git_commits
+            WHERE project_id = ? AND (commit_hash = ? OR commit_hash LIKE ?)
+            LIMIT 1
+        """, (project_id, commit_hash, f"{commit_hash}%")).fetchone()
+
+    full_hash = c_row["commit_hash"] if c_row else commit_hash
+    clean_path = relative_path[5:] if relative_path and relative_path.startswith("file:") else relative_path
+
+    diff_res = git_analyzer_service.get_commit_diff(target_path, full_hash, clean_path)
+    diff_text = diff_res.get("diff", "")
+
+    return CommitDiffResponse(
+        commit_hash=full_hash,
+        relative_path=clean_path,
+        diff=diff_text,
+        author=c_row["author_name"] if c_row else None,
+        date=c_row["committed_at"] if c_row else None,
+        message=c_row["message"] if c_row else None
+    )
+
+@router.get("/git/commit-diff", response_model=CommitDiffResponse)
+def get_commit_diff_endpoint_default(
+    commit_hash: str = Query(..., description="Hash do commit (completo ou curto)"),
+    relative_path: Optional[str] = Query(None, description="Caminho relativo do arquivo para diff isolado")
+):
+    """Alias para get_commit_diff_endpoint no projeto corrente."""
+    target_path = settings.get_target_project_path()
+    project_id = sqlite_index_service.normalize_project_id(target_path)
+    return get_commit_diff_endpoint(project_id, commit_hash, relative_path)
+
 

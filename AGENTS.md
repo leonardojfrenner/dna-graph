@@ -136,6 +136,35 @@ Este arquivo serve como guia de contexto, regras de desenvolvimento e registro c
     - **Barra de Níveis (Breadcrumbs)**: Mantido o menu persistente no topo (`🏠 Topologia Macro > 📁 resources > 📁 views > 📁 varieties`) com botão `[ ← Voltar ]` e navegação rápida entre níveis.
   - **Suite de Testes Automatizados**:
     - **22 testes passando com 100% de sucesso** em [`test_topology_engine.py`](file:///c:/Users/leona/ws-antigravity/dna-graph/api/tests/test_topology_engine.py), [`test_git_analyzer_service.py`](file:///c:/Users/leona/ws-antigravity/dna-graph/api/tests/test_git_analyzer_service.py) e [`test_sqlite_index_service.py`](file:///c:/Users/leona/ws-antigravity/dna-graph/api/tests/test_sqlite_index_service.py).
+- [x] **Fase 2.2: Subgrafos Históricos do Git Conectados à Topologia**:
+  - Especificação detalhada em [`fase02-sugestao.txt`](file:///c:/Users/leona/ws-antigravity/dna-graph/fase02-sugestao.txt) e Plano Executivo em [`plan/plano_execucao_fase02_git_topologia.md`](file:///c:/Users/leona/ws-antigravity/dna-graph/plan/plano_execucao_fase02_git_topologia.md).
+  - **Tabela Relacional Atômica no SQLite**: Criada `git_commit_files` em [`sqlite_index_service.py`](file:///c:/Users/leona/ws-antigravity/dna-graph/api/app/services/sqlite_index_service.py) com restrição `UNIQUE(project_id, commit_hash, relative_path)` e índices de busca instantânea. No `InspecFlow AI`: **1.365 vínculos de commit-arquivo indexados**.
+  - **Consultas Otimizadas e Deduplicação de Nós**:
+    - `get_commits_for_files(project_id, file_paths)`: commits que tocam múltiplos arquivos visíveis (ex: `9210747d` que alterou Controller, Service e Views) geram exatamente **1 nó de commit deduplicado** conectado por arestas `modifica` com labels de churn `+X / -Y`.
+    - `get_commit_diff(project_path, commit_hash, relative_path)`: extração determinística de patches unificados via Git.
+  - **Endpoints REST no Backend FastAPI ([`databases.py`](file:///c:/Users/leona/ws-antigravity/dna-graph/api/app/api/routes/databases.py))**:
+    - `POST /databases/{id}/git/subgraph`: retorno ágil de commits e arestas de co-commits.
+    - `GET /databases/{id}/git/commit-diff`: patch unificado com metadados do autor e data.
+    - Suporte a `node-evidence/commit:...` e `nodes/commit:...` evitando erros 404 ao inspecionar nós de commit.
+  - **Frontend React + Cytoscape ([`GraphCanvas.jsx`](file:///c:/Users/leona/ws-antigravity/dna-graph/frontend/src/components/GraphCanvas.jsx))**:
+    - **Barra Flutuante de Camadas**: `[ 🏢 Topologia ]`, `[ 🔥 Calor Churn ]`, `[ 🌿 Commits ]`, `[ ⚡ Co-commits ]`.
+    - **Injeção Não-Destrutiva**: Nós de commit orbitais (`shape: 'ellipse'`, tamanho 44, fundo violeta `#2e1065`, contorno `#a855f7`) posicionados em torno dos arquivos modificados sem disparar re-layout global ou mover os arquivos de lugar.
+    - **Recolhimento Atômico**: Desligar a camada de commits ou co-commits remove os nós históricos preservando a topologia e posições intactas.
+  - **Painel de Detalhes & Modal de Diff ([`DetailsPanel.jsx`](file:///c:/Users/leona/ws-antigravity/dna-graph/frontend/src/components/DetailsPanel.jsx) e [`NodeInspectionModal.jsx`](file:///c:/Users/leona/ws-antigravity/dna-graph/frontend/src/components/NodeInspectionModal.jsx))**:
+    - Card de Commit com autor, data, mensagem, arquivos tocados e botão "Visualizar Diff".
+    - Visualizador de Diff com realce de sintaxe colorido (verde `+`, vermelho `-`, ciano `@@`, roxo cabeçalho git).
+  - **Suite de Testes Automatizados**: **24 testes passando com 100% de sucesso** em `test_git_analyzer_service.py`, `test_sqlite_index_service.py` e `test_topology_engine.py`.
+- [x] **Fase 2.3: Navegação por Duplo-Clique em Subgrafos de Commits (Drill-Down Completo)**:
+  - **Comportamento Idêntico aos Grafos de Diretórios**: O usuário clica para selecionar o commit (abre detalhes) e dá duplo-clique diretamente no nó de commit (ou clica no botão "Focar Subgrafo do Commit" no painel) para entrar no subgrafo isolado daquele commit.
+  - **Subgrafo Exclusivo do Commit**:
+    - Centraliza o nó de commit (`type: "commit"`, `isCommit: 1`, fundo `#2e1065`, contorno `#a855f7`, 100% circular `shape: 'ellipse'`).
+    - Exibe todos os arquivos modificados por aquele commit como nós circulares com métricas de churn.
+    - Conecta o nó de commit aos arquivos via arestas `modifica` com labels do churn real (`+X / -Y`).
+    - Resolve e exibe as relações internas de código AST existentes entre os arquivos modificados (ex: rotas -> controllers -> services).
+  - **Barra de Níveis (Breadcrumbs) Polimórfica**:
+    - Preserva o histórico de navegação anterior (ex: `🏠 Topologia Macro > 📁 resources > 📁 views > 🌿 Commit 9210747d`).
+    - Botão `[ ← Voltar ]` e cliques em níveis anteriores retornam perfeitamente para o escopo precedente.
+  - **Suite de Testes Automatizados Expandida**: **25 testes passando com 100% de sucesso** em `test_topology_engine.py` (incluindo teste específico de drill-down de commit), `test_git_analyzer_service.py` e `test_sqlite_index_service.py`.
 - [ ] **Fase 3: Agentes Cognitivos & Memória Declarativa (.dna-graph/ Obsidian)**
   - Implementar agentes LLM incrementais para sintetizar notas `.md` fragmentadas com `frontmatter`, `[[wikilinks]]` e contexto de alteração/risco na pasta `.dna-graph/` do projeto.
 - [ ] **Fase 4: Leitor de Grafo Cognitivo no Backend (Fusão & Métricas de Calor)**

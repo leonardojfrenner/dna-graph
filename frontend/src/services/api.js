@@ -129,10 +129,35 @@ export const fetchTopologyImpact = async (databaseId, rootId, direction = 'both'
   return res.data;
 };
 
-export const fetchComponentScope = async (databaseId, componentId) => {
-  const res = await api.get(`/databases/${databaseId}/topology/scope?component_id=${encodeURIComponent(componentId)}`);
+export const fetchComponentScope = async (databaseId, componentId, parentScope = null) => {
+  const dbId = databaseId || 'current';
+  let url = `/databases/${dbId}/topology/scope?component_id=${encodeURIComponent(componentId)}`;
+  if (parentScope) {
+    url += `&parent_scope=${encodeURIComponent(parentScope)}`;
+  }
+  const res = await api.get(url);
   return res.data;
 };
+
+export const fetchGitSubgraph = async (databaseId, visibleFilePaths = [], limitPerFile = 3, maxTotalCommits = 15) => {
+  const dbId = databaseId || 'current';
+  const res = await api.post(`/databases/${dbId}/git/subgraph`, {
+    visible_file_paths: visibleFilePaths,
+    limit_per_file: limitPerFile,
+    max_total_commits: maxTotalCommits
+  });
+  return res.data;
+};
+
+export const fetchCommitDiff = async (databaseId, commitHash, relativePath = null) => {
+  const dbId = databaseId || 'current';
+  const url = relativePath
+    ? `/databases/${dbId}/git/commit-diff?commit_hash=${encodeURIComponent(commitHash)}&relative_path=${encodeURIComponent(relativePath)}`
+    : `/databases/${dbId}/git/commit-diff?commit_hash=${encodeURIComponent(commitHash)}`;
+  const res = await api.get(url);
+  return res.data;
+};
+
 
 
 
