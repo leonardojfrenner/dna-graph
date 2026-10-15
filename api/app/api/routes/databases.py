@@ -215,6 +215,30 @@ def get_node_evidence(node_id: str, database_id: Optional[str] = Query(None)):
                 "recent_commits": commits,
                 "temporal_coupling": temporal
             }
+    elif node_id.startswith("symbol:"):
+        raw = node_id[7:]
+        rel_path = raw.split("#", 1)[0] if "#" in raw else raw
+        file_rec = sqlite_index_service.get_file_record(project_id, rel_path)
+        if not file_rec:
+            with sqlite_index_service.get_connection() as conn:
+                p_row = conn.execute("SELECT project_id FROM files WHERE relative_path = ? LIMIT 1", (rel_path,)).fetchone()
+                if p_row:
+                    project_id = p_row["project_id"]
+                    file_rec = sqlite_index_service.get_file_record(project_id, rel_path)
+        files = [file_rec] if file_rec else []
+        category = "file"
+        title = f"Símbolo: {Path(rel_path).name}"
+
+        if files:
+            from app.services.git_analyzer_service import git_analyzer_service
+            churn = sqlite_index_service.get_file_churn(project_id, rel_path)
+            commits = git_analyzer_service.get_file_commits(project_path, rel_path, max_commits=15)
+            temporal = sqlite_index_service.get_temporal_coupling(project_id, file_path=rel_path, limit=10)
+            extra_meta = {
+                "git_churn": churn,
+                "recent_commits": commits,
+                "temporal_coupling": temporal
+            }
     elif node_id.startswith("commit:"):
         c_hash = node_id[7:]
         from app.services.git_analyzer_service import git_analyzer_service
@@ -632,6 +656,94 @@ async def get_node_detail(database_id: str, node_id: str):
                 sub_nodes=sub_nodes,
                 parent_node=None
             )
+
+    elif node_id.startswith("symbol:"):
+        raw = node_id[7:]
+        if "#" in raw:
+            rel_path, sym_name = raw.split("#", 1)
+        else:
+            rel_path, sym_name = raw, ""
+
+        file_rec = sqlite_index_service.get_file_record(project_id, rel_path)
+        sym_row = None
+        if file_rec:
+            with sqlite_index_service.get_connection() as conn:
+                sym_row = conn.execute("""
+                    SELECT id, name, symbol_type, signature, line_start, line_end
+                    FROM symbols
+                    WHERE file_id = ? AND name = ?
+                    LIMIT 1
+                """, (file_rec["id"], sym_name)).fetchone()
+
+        sym_type = sym_row["symbol_type"] if sym_row else "código"
+        line_start = sym_row["line_start"] if sym_row else 1
+        line_end = sym_row["line_end"] if sym_row else line_start
+        sig = sym_row["signature"] if sym_row else f"{sym_type} {sym_name}"
+
+        parent_node = Node(
+            id=f"file:{rel_path}",
+            name=Path(rel_path).name,
+            label=Path(rel_path).name,
+            type="file",
+            status="completed",
+            description=f"Arquivo contêiner: {rel_path}",
+            level=1
+        )
+
+        sym_node = Node(
+            id=node_id,
+            name=sym_name,
+            label=sym_name,
+            type=sym_type,
+            symbol_type=sym_type,
+            scope_level="micro",
+            is_atomic=True,
+            parent_id=f"file:{rel_path}",
+            file_path=rel_path,
+            signature=sig,
+            line_start=line_start,
+            line_end=line_end,
+            status="completed",
+            description=f"Símbolo atômico: {sig} ({rel_path}:{line_start})",
+            level=1
+        )
+
+        depends_on = []
+        blocks = []
+        if file_rec:
+            with sqlite_index_service.get_connection() as conn:
+                call_rows = conn.execute("""
+                    SELECT DISTINCT r.relation_type, f2.relative_path, s2.name as target_symbol_name, s2.symbol_type as target_sym_type
+                    FROM relations r
+                    LEFT JOIN files f2 ON r.target_file_id = f2.id
+                    LEFT JOIN symbols s2 ON r.target_symbol_id = s2.id
+                    WHERE r.source_file_id = ?
+                """, (file_rec["id"],)).fetchall()
+                seen_target_ids = set()
+                for c in call_rows:
+                    if c["relative_path"]:
+                        target_id = f"symbol:{c['relative_path']}#{c['target_symbol_name']}" if c["target_symbol_name"] else f"file:{c['relative_path']}"
+                        if target_id in seen_target_ids:
+                            continue
+                        seen_target_ids.add(target_id)
+                        target_name = c["target_symbol_name"] or Path(c['relative_path']).name
+                        depends_on.append(Node(
+                            id=target_id,
+                            name=target_name,
+                            label=target_name,
+                            type=c["target_sym_type"] or "file",
+                            status="completed",
+                            description=f"Referência: {c['relation_type']} -> {c['relative_path']}",
+                            level=1
+                        ))
+
+        return NodeDetailResponse(
+            node=sym_node,
+            depends_on=depends_on,
+            blocks=blocks,
+            sub_nodes=[],
+            parent_node=parent_node
+        )
 
     elif node_id.startswith("commit:"):
         c_hash = node_id[7:]

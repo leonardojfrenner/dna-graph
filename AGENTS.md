@@ -293,12 +293,16 @@ Este arquivo serve como guia de contexto, regras de desenvolvimento e registro c
     - Nível 4: *Zona de Incerteza* - traço alaranjado/coral com alertas no painel.
     - Tooltip HUD 3D ao passar o mouse nas arestas exibindo badge de nível, tipo da relação e evidência técnica observável.
   - **Interface & Navegação Frontend (React + Three.js + Cytoscape)**:
-    - [Tensor3DCanvas.jsx](file:///c:/Users/leona/ws-antigravity/dna-graph/frontend/src/components/Tensor3DCanvas.jsx): Coordenadas determinísticas sem `Math.random()`, duplo-clique em nós de arquivos acionando drill-down Micro, anéis orbitais para bridges e esferas atômicas coloridas por tipo de símbolo.
+    - [Tensor3DCanvas.jsx](file:///c:/Users/leona/ws-antigravity/dna-graph/frontend/src/components/Tensor3DCanvas.jsx): Coordenadas determinísticas sem `Math.random()`, duplo-clique em nós de arquivos acionando drill-down Micro, anéis orbitais para bridges, esferas atômicas coloridas por tipo de símbolo e **Títulos Tipográficos Suaves na Superfície dos Prismas** (renderização de texto puro 100% transparente, sem caixas/cards, descansando rente à face superior do prisma e com escala dinâmica sutil ajustada ao zoom da câmera).
     - [DetailsPanel.jsx](file:///c:/Users/leona/ws-antigravity/dna-graph/frontend/src/components/DetailsPanel.jsx): Card exclusivo de Símbolo Atômico (assinatura de código, linhas, tipo, arquivo), botão "Mergulhar no Código Atômico (Micro)" para arquivos e badges de confiança `[N1]..[N4]` nas dependências.
     - [NodeInspectionModal.jsx](file:///c:/Users/leona/ws-antigravity/dna-graph/frontend/src/components/NodeInspectionModal.jsx): Abertura direta do código-fonte e histórico ao inspecionar nós atômicos.
   - **Suite de Testes & Validação**:
     - **30 testes unitários passando com 100% de sucesso** no pytest (`test_git_analyzer_service.py`, `test_sqlite_index_service.py`, `test_topology_engine.py`).
     - Build de produção do Vite 100% concluído com sucesso (`2.240 módulos transformados`).
+- [x] **Hotfix de Robustez (Inspeção Atômica, Chaves Únicas & Fallback de Arquivos)**:
+  - Deduplicação de dependências e targets em `GET /{database_id}/nodes/{node_id:path}` no backend [`databases.py`](file:///c:/Users/leona/ws-antigravity/dna-graph/api/app/api/routes/databases.py).
+  - Unificação de chaves compostas (`key={`${dep.id || 'dep'}_${idx}`}`) em [DetailsPanel.jsx](file:///c:/Users/leona/ws-antigravity/dna-graph/frontend/src/components/DetailsPanel.jsx), eliminando avisos de duplicidade de chaves do React.
+  - Normalização segura de arquivos em [NodeInspectionModal.jsx](file:///c:/Users/leona/ws-antigravity/dna-graph/frontend/src/components/NodeInspectionModal.jsx): suporte transparente para arquivos passados como strings (`node.file_path`) ou objetos, guardas de `endsWith` e blindagem contra requisições 404 em `fetchFileContent(undefined)`.
 - [ ] **Fase 3: Agentes Cognitivos & Memória Declarativa (.dna-graph/ Obsidian)**
   - Implementar agentes LLM incrementais para sintetizar notas `.md` fragmentadas com `frontmatter`, `[[wikilinks]]` e contexto de alteração/risco na pasta `.dna-graph/` do projeto.
 - [ ] **Fase 4: Leitor de Grafo Cognitivo no Backend (Fusão & Métricas de Calor)**

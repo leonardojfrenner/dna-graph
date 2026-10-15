@@ -35,12 +35,14 @@ export const processDatabase = async (databaseId, reprocess = true) => {
 };
 
 export const fetchNodeDetails = async (databaseId, nodeId) => {
-  const res = await api.get(`/databases/${databaseId}/nodes/${nodeId}`);
+  const encNodeId = encodeURIComponent(nodeId);
+  const res = await api.get(`/databases/${databaseId}/nodes/${encNodeId}`);
   return res.data;
 };
 
 export const updateNodeStatus = async (databaseId, nodeId, status) => {
-  const res = await api.put(`/databases/${databaseId}/nodes/${nodeId}/status`, { status });
+  const encNodeId = encodeURIComponent(nodeId);
+  const res = await api.put(`/databases/${databaseId}/nodes/${encNodeId}/status`, { status });
   return res.data;
 };
 
@@ -70,9 +72,10 @@ export const fetchOverview = async () => {
 };
 
 export const fetchNodeEvidence = async (nodeId, databaseId) => {
+  const encNodeId = encodeURIComponent(nodeId);
   const url = databaseId
-    ? `/databases/node-evidence/${nodeId}?database_id=${encodeURIComponent(databaseId)}`
-    : `/databases/node-evidence/${nodeId}`;
+    ? `/databases/node-evidence/${encNodeId}?database_id=${encodeURIComponent(databaseId)}`
+    : `/databases/node-evidence/${encNodeId}`;
   const res = await api.get(url);
   return res.data;
 };

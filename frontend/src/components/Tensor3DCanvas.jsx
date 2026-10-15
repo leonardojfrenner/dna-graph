@@ -76,6 +76,7 @@ export const Tensor3DCanvas = ({
   const graphInstanceRef = useRef(null);
   const boxesGroupRef = useRef(null);
   const cornerHandlesRef = useRef([]);
+  const headerSpritesRef = useRef([]);
   const hoveredHandleRef = useRef(null);
   const isDraggingHandleRef = useRef(false);
   const dragHandleStateRef = useRef(null);
@@ -146,40 +147,90 @@ export const Tensor3DCanvas = ({
     setCommitsData({ commits: [], edges: [], co_commit_edges: [] });
   }, [databaseId, currentScope]);
 
-  // Billboard Sprite para o Topo da Caixa Territorial (Header do Prisma)
-  const createHeaderSprite = (title, color = '#38bdf8', subText = null) => {
+  // Dynamic Zoom-dependent Scale for Territory Headers: follows camera zoom smoothly
+  const updateHeaderSpritesScale = useCallback(() => {
+    if (!graphInstanceRef.current) return;
+    const camera = graphInstanceRef.current.camera();
+    if (!camera) return;
+
+    const sprites = headerSpritesRef.current || [];
+    if (sprites.length === 0) return;
+
+    const camPos = camera.position;
+
+    sprites.forEach((sprite) => {
+      if (!sprite || !sprite.userData) return;
+      const { baseWidth, baseHeight, centroid, baseYOffset } = sprite.userData;
+
+      const spritePos = sprite.position;
+      const dist = camPos.distanceTo(spritePos);
+
+      // Suave, elegant dynamic scaling that follows zoom smoothly without being bulky
+      const zoomFactor = Math.max(0.75, Math.min(2.4, Math.pow(dist / 700, 0.65)));
+
+      sprite.scale.set(
+        baseWidth * zoomFactor,
+        baseHeight * zoomFactor,
+        1
+      );
+
+      // Keep text gently resting right on the top surface of the prisma
+      if (centroid && baseYOffset) {
+        sprite.position.y = centroid.y + baseYOffset + (zoomFactor - 1) * 3;
+      }
+    });
+  }, []);
+
+  // Billboard Sprite suave para o Topo da Caixa Territorial (Apenas Texto Puro, Sem Card)
+  const createHeaderSprite = (title, color = '#38bdf8', isGhost = false) => {
     const canvas = document.createElement('canvas');
     const ctx = canvas.getContext('2d');
-    canvas.width = 460;
-    canvas.height = 100;
+    canvas.width = 512;
+    canvas.height = 96;
 
-    // Glowing Pill
-    ctx.fillStyle = 'rgba(3, 7, 18, 0.94)';
-    ctx.strokeStyle = color;
-    ctx.lineWidth = 3.5;
-    ctx.beginPath();
-    ctx.roundRect(10, 10, canvas.width - 20, canvas.height - 20, 20);
-    ctx.fill();
-    ctx.stroke();
+    // 100% Transparent Background - ZERO CARD, ZERO BORDERS
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-    // Title
-    ctx.font = `bold 24px "JetBrains Mono", Inter, sans-serif`;
-    ctx.fillStyle = color;
+    // Subtle, elegant glow in region color
+    ctx.save();
+    ctx.shadowColor = color;
+    ctx.shadowBlur = isGhost ? 4 : 12;
+    ctx.shadowOffsetX = 0;
+    ctx.shadowOffsetY = 0;
+
+    // Clean, modern typography
+    ctx.font = `600 32px Inter, "Segoe UI", system-ui, sans-serif`;
+    ctx.fillStyle = isGhost ? 'rgba(148, 163, 184, 0.65)' : '#ffffff';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(title, canvas.width / 2, subText ? 38 : 50);
 
-    if (subText) {
-      ctx.font = `12px "JetBrains Mono", sans-serif`;
-      ctx.fillStyle = '#94a3b8';
-      ctx.fillText(subText, canvas.width / 2, 68);
+    const cleanTitle = (title || '').trim();
+    ctx.fillText(cleanTitle, canvas.width / 2, canvas.height / 2);
+    ctx.restore();
+
+    // Subtle second soft pass in region color to tint the letters softly
+    if (!isGhost) {
+      ctx.save();
+      ctx.font = `600 32px Inter, "Segoe UI", system-ui, sans-serif`;
+      ctx.fillStyle = color;
+      ctx.globalAlpha = 0.28;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(cleanTitle, canvas.width / 2, canvas.height / 2);
+      ctx.restore();
     }
 
     const texture = new THREE.CanvasTexture(canvas);
     texture.minFilter = THREE.LinearFilter;
-    const spriteMaterial = new THREE.SpriteMaterial({ map: texture, depthWrite: false });
+    const spriteMaterial = new THREE.SpriteMaterial({
+      map: texture,
+      depthWrite: false,
+      depthTest: false,
+      transparent: true,
+      opacity: isGhost ? 0.4 : 0.92
+    });
     const sprite = new THREE.Sprite(spriteMaterial);
-    sprite.scale.set(58, 13, 1);
+    sprite.renderOrder = 999;
     return sprite;
   };
 
@@ -484,6 +535,7 @@ export const Tensor3DCanvas = ({
     const boxesGroup = new THREE.Group();
     boxesGroupRef.current = boxesGroup;
     cornerHandlesRef.current = [];
+    headerSpritesRef.current = [];
 
     const rawBoxes = graphData?.bounding_boxes || [];
     const currentScales = overrideScales || regionScalesRef.current;
@@ -559,20 +611,31 @@ export const Tensor3DCanvas = ({
         });
       }
 
-      // 3. Top Header Billboard Label
-      const subtitle = isGhost
-        ? 'Contexto Fantasma • Orientação Cardeal'
-        : `Escala ${regScale.toFixed(2)}x • ${box.nodes_count || 0} nós • [Canto: Arraste para esticar]`;
+      // 3. Top Header Label (Apenas texto suave, acompanhando a superfície do prisma)
+      const headerTitle = box.label || 'Módulo';
       const headerSprite = createHeaderSprite(
-        isGhost ? `${box.label.toUpperCase()} (EXTERNO)` : box.label.toUpperCase(),
+        headerTitle,
         boxColor,
-        subtitle
+        isGhost
       );
-      if (isGhost && headerSprite.material) {
-        headerSprite.material.opacity = 0.35;
-      }
-      headerSprite.position.set(C.x, C.y + hh + 22, C.z);
+
+      const baseWidth = Math.max(90, Math.min(160, W * 0.35));
+      const baseHeight = baseWidth * (96 / 512);
+      const baseYOffset = hh + (baseHeight / 2) + 2;
+
+      headerSprite.userData = {
+        isHeaderSprite: true,
+        regionId: box.id,
+        baseWidth,
+        baseHeight,
+        baseYOffset,
+        centroid: C
+      };
+
+      headerSprite.scale.set(baseWidth, baseHeight, 1);
+      headerSprite.position.set(C.x, C.y + baseYOffset, C.z);
       territoryGroup.add(headerSprite);
+      headerSpritesRef.current.push(headerSprite);
 
       // 4. Horizontal Level Planes (Apenas para caixas ativas)
       if (!isGhost) {
@@ -615,7 +678,8 @@ export const Tensor3DCanvas = ({
     });
 
     scene.add(boxesGroup);
-  }, [graphData, selectedRegionFilter]);
+    updateHeaderSpritesScale();
+  }, [graphData, selectedRegionFilter, updateHeaderSpritesScale]);
 
   // Smooth continuous scaling handler (no reloads, 60fps in-place update)
   const handleContinuousScale = useCallback((regId, newScale) => {
@@ -1069,13 +1133,19 @@ export const Tensor3DCanvas = ({
       });
     }
 
-    // Auto-rotation controls
+    // Auto-rotation & Dynamic Zoom-dependent Scale controls
     const controls = graph.controls();
+    let onControlsChange = null;
     if (controls) {
       controls.autoRotate = autoRotate;
       controls.autoRotateSpeed = 0.8;
       controls.enableDamping = true;
       controls.dampingFactor = 0.1;
+
+      onControlsChange = () => {
+        updateHeaderSpritesScale();
+      };
+      controls.addEventListener('change', onControlsChange);
     }
 
     graphInstanceRef.current = graph;
@@ -1088,12 +1158,16 @@ export const Tensor3DCanvas = ({
       if (containerRef.current && graphInstanceRef.current) {
         graphInstanceRef.current.width(containerRef.current.clientWidth);
         graphInstanceRef.current.height(containerRef.current.clientHeight);
+        updateHeaderSpritesScale();
       }
     };
     window.addEventListener('resize', handleResize);
 
     return () => {
       window.removeEventListener('resize', handleResize);
+      if (controls && onControlsChange) {
+        controls.removeEventListener('change', onControlsChange);
+      }
       if (graphInstanceRef.current) {
         graphInstanceRef.current._destructor && graphInstanceRef.current._destructor();
       }
@@ -1108,7 +1182,8 @@ export const Tensor3DCanvas = ({
     showCommits,
     showCoCommits,
     commitsData,
-    createNodeObject
+    createNodeObject,
+    updateHeaderSpritesScale
   ]);
 
   // Dynamic Scale Update Effect: updates Three.js meshes & physics smoothly without canvas recreation or violent reheat!

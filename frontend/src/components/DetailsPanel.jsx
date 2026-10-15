@@ -552,9 +552,9 @@ export const DetailsPanel = ({
         </h4>
         {nodeDetails?.depends_on?.length > 0 ? (
           <div className="space-y-1.5">
-            {nodeDetails.depends_on.map((dep) => (
+            {nodeDetails.depends_on.map((dep, idx) => (
               <div
-                key={dep.id}
+                key={`${dep.id || 'dep'}_${idx}`}
                 onClick={() => onSelectNode(dep)}
                 className="p-2 rounded-lg bg-white/5 border border-white/10 hover:border-white/25 flex items-center justify-between cursor-pointer transition-colors group"
               >
@@ -593,9 +593,9 @@ export const DetailsPanel = ({
         </h4>
         {nodeDetails?.blocks?.length > 0 ? (
           <div className="space-y-1.5">
-            {nodeDetails.blocks.map((blk) => (
+            {nodeDetails.blocks.map((blk, idx) => (
               <div
-                key={blk.id}
+                key={`${blk.id || 'blk'}_${idx}`}
                 onClick={() => onSelectNode(blk)}
                 className="p-2 rounded-lg bg-white/5 border border-white/10 hover:border-white/25 flex items-center justify-between cursor-pointer transition-colors group"
               >
@@ -634,9 +634,9 @@ export const DetailsPanel = ({
             Etapas Filhas ({nodeDetails.sub_nodes.length})
           </h4>
           <div className="space-y-1.5">
-            {nodeDetails.sub_nodes.map((sub) => (
+            {nodeDetails.sub_nodes.map((sub, idx) => (
               <div
-                key={sub.id}
+                key={`${sub.id || 'sub'}_${idx}`}
                 onClick={() => onSelectNode(sub)}
                 className="p-2 rounded-lg bg-white/5 border border-white/10 flex items-center justify-between cursor-pointer hover:bg-white/10"
               >

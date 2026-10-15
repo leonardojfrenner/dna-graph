@@ -56,10 +56,19 @@ export const NodeInspectionModal = ({ isOpen, onClose, node, databaseId }) => {
           setCommitDiff(data.diff || '');
           setSelectedCommitFile(null);
           setViewMode('diff');
-        } else if (node.file_path) {
-          handleSelectFile(node.file_path);
-        } else if (data.files && data.files.length > 0) {
-          handleSelectFile(data.files[0]);
+        } else {
+          let targetFile = null;
+          if (node.file_path) {
+            targetFile = data.files?.find((f) => f.relative_path === node.file_path) || {
+              relative_path: node.file_path,
+              language: node.file_path.split('.').pop() || 'text'
+            };
+          } else if (data.files && data.files.length > 0) {
+            targetFile = data.files[0];
+          }
+          if (targetFile) {
+            handleSelectFile(targetFile);
+          }
         }
       } catch (err) {
         console.error('Erro ao carregar evidências do nó:', err);
@@ -134,21 +143,32 @@ export const NodeInspectionModal = ({ isOpen, onClose, node, databaseId }) => {
 
   // Load content when a file is selected
   const handleSelectFile = async (fileItem) => {
-    setSelectedFile(fileItem);
+    if (!fileItem) return;
+    const relPath = typeof fileItem === 'string' ? fileItem : fileItem?.relative_path;
+    if (!relPath) return;
+
+    const fileObj = typeof fileItem === 'object' && fileItem !== null && fileItem.relative_path
+      ? fileItem
+      : {
+          relative_path: relPath,
+          language: relPath.split('.').pop() || 'text'
+        };
+
+    setSelectedFile(fileObj);
     setLoadingFileContent(true);
     setCopied(false);
     setLoadingCommits(true);
 
-    fetchCommits(fileItem.relative_path, 20)
+    fetchCommits(relPath, 20)
       .then(setFileCommits)
       .catch(() => setFileCommits([]))
       .finally(() => setLoadingCommits(false));
 
     try {
-      const data = await fetchFileContent(fileItem.relative_path);
+      const data = await fetchFileContent(relPath);
       setFileContentData(data);
       if (viewMode !== 'git') {
-        if (fileItem.relative_path.endsWith('.md')) {
+        if (relPath.endsWith('.md')) {
           setViewMode('preview');
         } else {
           setViewMode('raw');
@@ -157,7 +177,7 @@ export const NodeInspectionModal = ({ isOpen, onClose, node, databaseId }) => {
     } catch (err) {
       console.error('Erro ao buscar conteúdo do arquivo:', err);
       setFileContentData({
-        relative_path: fileItem.relative_path,
+        relative_path: relPath,
         content: `// Não foi possível carregar o conteúdo do arquivo: ${err.message}`,
         language: 'text'
       });
@@ -420,11 +440,11 @@ export const NodeInspectionModal = ({ isOpen, onClose, node, databaseId }) => {
                 {/* Content Header */}
                 <div className="p-3 border-b border-white/10 flex items-center justify-between bg-dark-900/40">
                   <div className="flex items-center gap-2 min-w-0">
-                    <span className="text-xs font-mono font-semibold text-slate-200 truncate" title={selectedFile.relative_path}>
-                      {selectedFile.relative_path}
+                    <span className="text-xs font-mono font-semibold text-slate-200 truncate" title={selectedFile?.relative_path || ''}>
+                      {selectedFile?.relative_path}
                     </span>
                     <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-white/5 text-slate-400 border border-white/10 uppercase">
-                      {selectedFile.language}
+                      {selectedFile?.language || 'código'}
                     </span>
                   </div>
 
@@ -440,7 +460,7 @@ export const NodeInspectionModal = ({ isOpen, onClose, node, databaseId }) => {
                         Código
                       </button>
 
-                      {selectedFile.relative_path.endsWith('.md') && (
+                      {selectedFile?.relative_path?.endsWith('.md') && (
                         <button
                           onClick={() => setViewMode('preview')}
                           className={`px-2.5 py-1 rounded text-[11px] ${
@@ -593,7 +613,7 @@ export const NodeInspectionModal = ({ isOpen, onClose, node, databaseId }) => {
                     <div className="h-full flex items-center justify-center text-slate-500 animate-pulse">
                       Carregando conteúdo do arquivo...
                     </div>
-                  ) : viewMode === 'preview' && selectedFile.relative_path.endsWith('.md') ? (
+                  ) : viewMode === 'preview' && selectedFile?.relative_path?.endsWith('.md') ? (
                     <div className="prose prose-invert max-w-none text-slate-200 space-y-4 font-sans text-sm leading-relaxed p-2">
                       <div className="whitespace-pre-wrap font-sans text-slate-300">
                         {fileContentData?.content || 'Arquivo vazio.'}
