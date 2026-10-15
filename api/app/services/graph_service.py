@@ -23,22 +23,25 @@ class GraphService:
             return None
         try:
             data = json.loads(cache_path.read_text(encoding="utf-8"))
-            return GraphService.build_graph_response(database_id, data["nodes"], data["edges"])
+            boxes = data.get("bounding_boxes", [])
+            return GraphService.build_graph_response(database_id, data["nodes"], data["edges"], bounding_boxes=boxes)
         except Exception:
             return None
 
     @staticmethod
-    def save_cached_graph(database_id: str, nodes: List[Dict[str, Any]], edges: List[Dict[str, Any]]) -> GraphResponse:
+    def save_cached_graph(database_id: str, nodes: List[Dict[str, Any]], edges: List[Dict[str, Any]], bounding_boxes: Optional[List[Dict[str, Any]]] = None) -> GraphResponse:
         cache_path = GraphService.get_cache_path(database_id)
-        graph_resp = GraphService.build_graph_response(database_id, nodes, edges)
+        graph_resp = GraphService.build_graph_response(database_id, nodes, edges, bounding_boxes=bounding_boxes)
         data = {
             "database_id": database_id,
             "nodes": [n.model_dump() for n in graph_resp.nodes],
             "edges": [e.model_dump() for e in graph_resp.edges],
-            "stats": graph_resp.stats.model_dump()
+            "stats": graph_resp.stats.model_dump(),
+            "bounding_boxes": graph_resp.bounding_boxes
         }
         cache_path.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
         return graph_resp
+
     @staticmethod
     def clear_cache(database_id: str) -> bool:
         cache_path = GraphService.get_cache_path(database_id)
@@ -82,7 +85,7 @@ class GraphService:
         return re.sub(r"[\s_-]+", "_", text)
 
     @staticmethod
-    def build_graph_response(database_id: str, raw_nodes: List[Dict[str, Any]], raw_edges: List[Dict[str, Any]]) -> GraphResponse:
+    def build_graph_response(database_id: str, raw_nodes: List[Dict[str, Any]], raw_edges: List[Dict[str, Any]], bounding_boxes: Optional[List[Dict[str, Any]]] = None) -> GraphResponse:
         nodes: List[Node] = []
         node_map: Dict[str, Node] = {}
 
@@ -100,6 +103,11 @@ class GraphService:
                 status=status,
                 description=rn.get("description", ""),
                 level=rn.get("level", 0),
+                region=rn.get("region", "backend"),
+                region_label=rn.get("region_label"),
+                region_color=rn.get("region_color"),
+                region_centroid=rn.get("region_centroid"),
+                box_id=rn.get("box_id", rn.get("region", "backend")),
                 metadata=rn.get("metadata", {})
             )
             nodes.append(node)
@@ -115,17 +123,37 @@ class GraphService:
                     target=tgt,
                     type=re_item.get("type", "relates_to"),
                     label=re_item.get("label") or re_item.get("type", "relates_to").replace("_", " "),
-                    directed=re_item.get("directed", True)
+                    directed=re_item.get("directed", True),
+                    weight=re_item.get("weight", 1),
+                    is_cross_region=re_item.get("is_cross_region", False),
+                    cross_regions=re_item.get("cross_regions", [])
                 )
                 edges.append(edge)
 
-        # Calculate Statistics
+        # Calculate Statistics & Regional breakdown
         total = len(nodes)
         completed = sum(1 for n in nodes if n.status == "completed")
         in_progress = sum(1 for n in nodes if n.status == "in_progress")
         pending = sum(1 for n in nodes if n.status == "pending")
         blocked = sum(1 for n in nodes if n.status == "blocked")
         pct = round((completed / total * 100.0), 1) if total > 0 else 0.0
+
+        region_counts: Dict[str, int] = {}
+        for n in nodes:
+            reg = n.region or "backend"
+            region_counts[reg] = region_counts.get(reg, 0) + 1
+
+        regions_list = []
+        for reg, cnt in sorted(region_counts.items(), key=lambda x: x[1], reverse=True):
+            sample = next((n for n in nodes if n.region == reg), None)
+            regions_list.append({
+                "id": reg,
+                "label": sample.region_label if (sample and sample.region_label) else reg.capitalize(),
+                "color": sample.region_color if (sample and sample.region_color) else "#10b981",
+                "count": cnt
+            })
+
+        boxes = bounding_boxes or []
 
         stats = GraphStats(
             nodes_count=total,
@@ -134,14 +162,18 @@ class GraphService:
             in_progress=in_progress,
             pending=pending,
             blocked=blocked,
-            completion_percentage=pct
+            completion_percentage=pct,
+            regions=region_counts,
+            regions_list=regions_list,
+            bounding_boxes_count=len(boxes)
         )
 
         return GraphResponse(
             database_id=database_id,
             nodes=nodes,
             edges=edges,
-            stats=stats
+            stats=stats,
+            bounding_boxes=boxes
         )
 
     @staticmethod

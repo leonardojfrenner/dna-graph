@@ -194,15 +194,21 @@ class RAGService:
         }
 
         for n in macro_topo["nodes"]:
-            risk = n["metrics"].get("risk_level", "low")
+            risk = n.get("metrics", {}).get("risk_level", "low")
             raw_nodes.append({
                 "id": n["id"],
                 "name": n["name"],
-                "type": "Module",
+                "label": n.get("label", n["name"]),
+                "type": n.get("type", "structural_component"),
                 "status": status_by_risk.get(risk, "completed"),
-                "description": f"Componente Estrutural: {n['metrics']['files_count']} arquivos, {n['metrics']['symbols_count']} símbolos, {n['metrics']['commits_count']} commits.",
-                "level": 0,
-                "metadata": n["metrics"]
+                "description": f"Componente Estrutural: {n.get('metrics', {}).get('files_count', 0)} arquivos, {n.get('metrics', {}).get('symbols_count', 0)} símbolos, {n.get('metrics', {}).get('commits_count', 0)} commits.",
+                "level": n.get("level", 0),
+                "region": n.get("region", "backend"),
+                "region_label": n.get("region_label"),
+                "region_color": n.get("region_color"),
+                "region_centroid": n.get("region_centroid"),
+                "box_id": n.get("box_id", n.get("region", "backend")),
+                "metadata": n.get("metrics", {})
             })
 
         for e in macro_topo["edges"]:
@@ -211,9 +217,13 @@ class RAGService:
                 "target": e["target"],
                 "type": e["type"],
                 "label": e["label"],
-                "directed": True
+                "directed": True,
+                "weight": e.get("weight", 1),
+                "is_cross_region": e.get("is_cross_region", False),
+                "cross_regions": e.get("cross_regions", [])
             })
 
-        graph_resp = GraphService.save_cached_graph(proj_id, raw_nodes, raw_edges)
+        boxes = macro_topo.get("bounding_boxes", [])
+        graph_resp = GraphService.save_cached_graph(proj_id, raw_nodes, raw_edges, bounding_boxes=boxes)
         return graph_resp
 

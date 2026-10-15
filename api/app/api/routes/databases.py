@@ -800,7 +800,37 @@ def get_git_subgraph(database_id: str, payload: GitSubgraphRequest):
     project_id = sqlite_index_service.normalize_project_id(target_path) if database_id in ("default", "current", target_path.name) else database_id
 
     # Normaliza caminhos retirando prefixo 'file:' se houver
-    clean_paths = [p[5:] if p.startswith("file:") else p for p in payload.visible_file_paths]
+    clean_paths = []
+    comp_prefixes = []
+    for p in payload.visible_file_paths:
+        if p.startswith("file:"):
+            clean_paths.append(p[5:])
+        elif p.startswith("comp:"):
+            folder = p[5:].strip("/")
+            if folder and folder != "root":
+                comp_prefixes.append(folder)
+        else:
+            clean_paths.append(p)
+
+    if comp_prefixes:
+        with sqlite_index_service.get_connection() as conn:
+            for prefix in comp_prefixes:
+                rows = conn.execute(
+                    "SELECT relative_path FROM files WHERE project_id = ? AND (relative_path = ? OR relative_path LIKE ?)",
+                    (project_id, prefix, f"{prefix}/%")
+                ).fetchall()
+                for r in rows:
+                    clean_paths.append(r["relative_path"])
+
+    if not clean_paths:
+        with sqlite_index_service.get_connection() as conn:
+            rows = conn.execute(
+                "SELECT DISTINCT relative_path FROM git_commit_files WHERE project_id = ? LIMIT 50",
+                (project_id,)
+            ).fetchall()
+            clean_paths = [r["relative_path"] for r in rows]
+
+    clean_paths = list(set(clean_paths))
 
     subgraph = sqlite_index_service.get_commits_for_files(
         project_id=project_id,

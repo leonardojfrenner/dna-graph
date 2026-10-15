@@ -58,6 +58,211 @@ class TopologyEngineService:
         else:
             return f"comp:{parts[0]}"
 
+    @staticmethod
+    def classify_region(
+        rel_path: str,
+        file_type: Optional[str] = None,
+        language: Optional[str] = None
+    ) -> Dict[str, Any]:
+        """
+        Classifica o arquivo ou componente em um dos Territórios Espaciais fundamentais ou dinâmicos:
+        - 'frontend': UI, templates, assets, rotas web, componentes visuais.
+        - 'backend': Controllers, services, models, rotas de API, lógica de negócio.
+        - 'database': Migrações, seeds, tabelas ORM, schemas SQL.
+        - 'infra': Configurações, docker, dependências, scripts de build.
+        - 'qa': Testes unitários, de integração e e2e.
+        """
+        p = rel_path.replace("\\", "/").strip("/").lower()
+        parts = p.split("/")
+        first_part = parts[0] if parts else ""
+        ext = Path(p).suffix.lower()
+
+        # Database / Persistência
+        if first_part in ("database", "migrations", "schemas", "sql", "seeders", "db", "prisma", "alembic") or \
+           "migration" in p or "schema" in p or ext == ".sql" or file_type == "table":
+            return {
+                "region": "database",
+                "label": "Persistência & Dados",
+                "color": "#f59e0b",
+                "centroid": {"x": 0, "y": -400, "z": -150}
+            }
+
+        # QA / Testes
+        if first_part in ("test", "tests", "spec", "specs", "__tests__", "e2e", "cypress") or \
+           p.endswith(".test.js") or p.endswith(".test.ts") or p.endswith(".spec.js") or p.endswith(".spec.ts") or \
+           p.endswith("test.php") or p.endswith("_test.go") or Path(p).name.startswith("test_"):
+            return {
+                "region": "qa",
+                "label": "Testes & QA",
+                "color": "#ec4899",
+                "centroid": {"x": 0, "y": 0, "z": 380}
+            }
+
+        # Frontend / UI
+        if first_part in ("resources", "frontend", "views", "templates", "public", "assets", "static", "client", "web", "ui", "pages", "components") or \
+           p.startswith("src/views") or p.startswith("src/components") or p.startswith("src/pages") or p.startswith("src/ui") or \
+           p.startswith("resources/views") or p.startswith("resources/js") or p.startswith("resources/css") or \
+           p == "routes/web.php" or ext in (".blade.php", ".jsx", ".tsx", ".vue", ".svelte", ".html", ".htm", ".css", ".scss", ".sass", ".less") or \
+           file_type in ("template", "component"):
+            return {
+                "region": "frontend",
+                "label": "Frontend & UI",
+                "color": "#38bdf8",
+                "centroid": {"x": -450, "y": 0, "z": 0}
+            }
+
+        # Infra / Config
+        if first_part in ("config", "docker", "deploy", ".github", ".docker", "k8s", "kubernetes", "terraform", "scripts", "build", "ci") or \
+           first_part.startswith(".") or \
+           p in ("package.json", "composer.json", "dockerfile", "docker-compose.yml", "tsconfig.json", "vite.config.js", "tailwind.config.js", "cargo.toml", "go.mod", "requirements.txt") or \
+           ext in (".yaml", ".yml", ".env", ".json", ".md", ".toml", ".ini", ".conf"):
+            return {
+                "region": "infra",
+                "label": "Infra & Config",
+                "color": "#94a3b8",
+                "centroid": {"x": 0, "y": 420, "z": 100}
+            }
+
+        # Backend / Core (Default)
+        return {
+            "region": "backend",
+            "label": "Backend & Regras",
+            "color": "#10b981",
+            "centroid": {"x": 450, "y": 0, "z": 0}
+        }
+
+    @staticmethod
+    def classify_level(
+        rel_path: str,
+        region: str = "backend",
+        file_type: Optional[str] = None
+    ) -> int:
+        """
+        Determina o nível/andar arquitetural vertical (0 = Topo, 1 = Intermediário, 2 = Base):
+        - Nível 0: Portas de entrada, Rotas, Telas/Views principais, Schemas raiz, E2E.
+        - Nível 1: Controllers, Services, Handlers, Middleware, Componentes reusáveis, Feature tests.
+        - Nível 2: Models, Repositories, Schemas de dados, Migrations, Tabelas, Utils, Unit tests.
+        """
+        p = rel_path.replace("\\", "/").strip("/").lower()
+        parts = p.split("/")
+        first_part = parts[0] if parts else ""
+        filename = parts[-1] if parts else ""
+
+        # Nível 0: Entry points / Top level
+        if "route" in p or "routes" in parts or p.endswith("web.php") or p.endswith("api.php") or \
+           p in ("routes/web.php", "routes/api.php", "app.blade.php", "index.html", "app.tsx", "main.ts", "main.py") or \
+           "layout" in p or "pages" in parts or ("views" in parts and ("index" in filename or "home" in filename)):
+            return 0
+
+        # Região: Frontend
+        if region == "frontend":
+            if "views" in parts or "pages" in parts or "templates" in parts:
+                return 0
+            if "components" in parts or "partials" in parts or "widgets" in parts:
+                return 1
+            return 2
+
+        # Região: Database
+        if region == "database":
+            if "migrations" in parts or "schemas" in parts:
+                return 0
+            if "seeders" in parts or "factories" in parts or file_type == "table":
+                return 1
+            return 2
+
+        # Região: QA / Testes
+        if region == "qa":
+            if "e2e" in parts or "cypress" in parts:
+                return 0
+            if "feature" in parts or "integration" in parts:
+                return 1
+            return 2
+
+        # Região: Infra
+        if region == "infra":
+            if p in ("package.json", "composer.json", "dockerfile", "docker-compose.yml", ".env") or first_part.startswith("."):
+                return 0
+            if "config" in parts:
+                return 1
+            return 2
+
+        # Região: Backend (Default)
+        if "controller" in p or "controllers" in parts or "handler" in p or "handlers" in parts or "resolver" in p:
+            return 0
+        if "service" in p or "services" in parts or "middleware" in parts or "job" in p or "jobs" in parts or "listener" in parts:
+            return 1
+        if "model" in p or "models" in parts or "entity" in parts or "entities" in parts or "repository" in parts or "repositories" in parts:
+            return 2
+
+        depth = max(0, len(parts) - 2)
+        return min(2, depth)
+
+    @classmethod
+    def compute_territorial_bounding_boxes(
+        cls,
+        nodes: List[Dict[str, Any]],
+        detected_regions: Optional[List[str]] = None
+    ) -> List[Dict[str, Any]]:
+        """
+        Calcula os volumes espaciais (Bounding Boxes 3D) para cada território detectado.
+        Cada caixa contém:
+        - id, label, color
+        - centroid: {x, y, z}
+        - dimensions: {width, height, depth}
+        - levels: andares horizontais com alturas Y relativas
+        - scale: fator de dilatação elástica padrão 1.0
+        """
+        nodes_by_region: Dict[str, List[Dict[str, Any]]] = {}
+        for n in nodes:
+            reg = n.get("region")
+            if not reg or reg == "cross_region":
+                continue
+            if reg not in nodes_by_region:
+                nodes_by_region[reg] = []
+            nodes_by_region[reg].append(n)
+
+        if detected_regions:
+            for r in detected_regions:
+                if r != "cross_region" and r not in nodes_by_region:
+                    nodes_by_region[r] = []
+
+        boxes = []
+        for reg_id, reg_nodes in nodes_by_region.items():
+            sample_node = reg_nodes[0] if reg_nodes else None
+            default_info = cls.classify_region(f"{reg_id}/sample")
+            color = sample_node.get("region_color") if sample_node else default_info["color"]
+            label = sample_node.get("region_label") if sample_node else default_info["label"]
+            centroid = sample_node.get("region_centroid") if sample_node else default_info["centroid"]
+
+            node_count = len(reg_nodes)
+            width = max(340, min(750, 300 + int((node_count ** 0.5) * 60)))
+            depth = max(280, min(650, 260 + int((node_count ** 0.5) * 50)))
+            height = 360
+
+            levels = [
+                {"level": 0, "label": "Nível 0: Entrada & Rotas", "y": centroid["y"] + 110},
+                {"level": 1, "label": "Nível 1: Controllers & Regras", "y": centroid["y"]},
+                {"level": 2, "label": "Nível 2: Dados & Persistência", "y": centroid["y"] - 110}
+            ]
+
+            boxes.append({
+                "id": reg_id,
+                "label": label,
+                "color": color,
+                "centroid": centroid,
+                "dimensions": {
+                    "width": width,
+                    "height": height,
+                    "depth": depth
+                },
+                "levels": levels,
+                "scale": 1.0,
+                "nodes_count": node_count
+            })
+
+        boxes.sort(key=lambda b: b["nodes_count"], reverse=True)
+        return boxes
+
     def get_macro_topology(self, project_id: str) -> Dict[str, Any]:
         """
         Retorna a visualização macro dos componentes estruturais reais e suas conexões agregadas.
@@ -68,6 +273,8 @@ class TopologyEngineService:
             # 1. Carrega todos os arquivos e métricas de churn do projeto
             files = cursor.execute("""
                 SELECT f.id, f.relative_path, f.language, f.file_type, f.size_bytes,
+                       COALESCE(f.region, 'backend') as region,
+                       COALESCE(f.level, 0) as level,
                        COALESCE(c.commit_count, 0) as commit_count,
                        COALESCE(c.lines_added, 0) as lines_added,
                        COALESCE(c.lines_deleted, 0) as lines_deleted,
@@ -119,14 +326,21 @@ class TopologyEngineService:
                 elif max_risk >= 0.15:
                     risk_lvl = "medium"
 
+                region_info = self.classify_region(label)
+                comp_level = min((f.get("level", 0) for f in f_list), default=0)
                 nodes.append({
                     "id": comp_id,
                     "name": label,
                     "label": label,
                     "type": "structural_component",
-                    "level": 0,
+                    "level": comp_level,
+                    "box_id": region_info["region"],
                     "is_container": True,
                     "status": "completed",
+                    "region": region_info["region"],
+                    "region_label": region_info["label"],
+                    "region_color": region_info["color"],
+                    "region_centroid": region_info["centroid"],
                     "metrics": {
                         "files_count": len(f_list),
                         "symbols_count": tot_symbols,
@@ -170,6 +384,11 @@ class TopologyEngineService:
             for (s_comp, t_comp), data in macro_edge_counts.items():
                 predominant_type = max(data["types"].items(), key=lambda x: x[1])[0] if data["types"] else "depends_on"
                 edge_id = f"macro:{s_comp}->{t_comp}"
+                s_lbl = s_comp[len("comp:"):] if s_comp.startswith("comp:") else s_comp
+                t_lbl = t_comp[len("comp:"):] if t_comp.startswith("comp:") else t_comp
+                s_reg = self.classify_region(s_lbl)["region"]
+                t_reg = self.classify_region(t_lbl)["region"]
+                is_cross = (s_reg != t_reg)
                 edges.append({
                     "id": edge_id,
                     "source": s_comp,
@@ -178,20 +397,49 @@ class TopologyEngineService:
                     "label": f"{predominant_type} ({data['weight']})",
                     "weight": data["weight"],
                     "aggregated": True,
-                    "evidence_count": data["weight"]
+                    "evidence_count": data["weight"],
+                    "is_cross_region": is_cross,
+                    "cross_regions": [s_reg, t_reg] if is_cross else []
                 })
 
             # Ordena nós para estabilidade determinística
             nodes.sort(key=lambda n: n["id"])
             edges.sort(key=lambda e: e["id"])
 
+            region_counts: Dict[str, int] = {}
+            for n in nodes:
+                reg = n.get("region") or "backend"
+                region_counts[reg] = region_counts.get(reg, 0) + 1
+
+            for rk in ("frontend", "backend", "database", "infra"):
+                if rk not in region_counts:
+                    region_counts[rk] = 0
+
+            regions_list = []
+            for reg, cnt in sorted(region_counts.items(), key=lambda x: x[1], reverse=True):
+                if cnt > 0:
+                    sample = next((n for n in nodes if n.get("region") == reg), None)
+                    regions_list.append({
+                        "id": reg,
+                        "label": sample.get("region_label", reg.capitalize()) if sample else reg.capitalize(),
+                        "color": sample.get("region_color", "#10b981") if sample else "#10b981",
+                        "count": cnt
+                    })
+
+            bounding_boxes = self.compute_territorial_bounding_boxes(nodes)
+
             return {
                 "nodes": nodes,
                 "edges": edges,
+                "bounding_boxes": bounding_boxes,
                 "stats": {
                     "components_count": len(nodes),
                     "relations_count": len(edges),
-                    "total_evidence_weight": sum(e["weight"] for e in edges)
+                    "total_evidence_weight": sum(e["weight"] for e in edges),
+                    "regions_count": len([k for k, v in region_counts.items() if v > 0]),
+                    "regions": region_counts,
+                    "regions_list": regions_list,
+                    "bounding_boxes_count": len(bounding_boxes)
                 }
             }
 
@@ -216,6 +464,8 @@ class TopologyEngineService:
             # Busca todos os arquivos e churn do projeto
             files = cursor.execute("""
                 SELECT f.id, f.relative_path, f.language, f.file_type, f.size_bytes,
+                       COALESCE(f.region, 'backend') as region,
+                       COALESCE(f.level, 0) as level,
                        COALESCE(c.commit_count, 0) as commit_count,
                        COALESCE(c.lines_added, 0) as lines_added,
                        COALESCE(c.lines_deleted, 0) as lines_deleted,
@@ -267,13 +517,20 @@ class TopologyEngineService:
             for f in direct_files:
                 f_id_str = f"file:{f['relative_path']}"
                 filename = Path(f["relative_path"]).name
+                r_info = self.classify_region(f["relative_path"])
+                file_lvl = f["level"] if "level" in f and f["level"] is not None else self.classify_level(f["relative_path"], region=r_info["region"])
                 nodes.append({
                     "id": f_id_str,
                     "name": filename,
                     "label": filename,
                     "type": "file",
-                    "level": 1,
+                    "level": file_lvl,
+                    "box_id": r_info["region"],
                     "status": "completed",
+                    "region": r_info["region"],
+                    "region_label": r_info["label"],
+                    "region_color": r_info["color"],
+                    "region_centroid": r_info["centroid"],
                     "metadata": {
                         "file_id": f["id"],
                         "relative_path": f["relative_path"],
@@ -300,6 +557,7 @@ class TopologyEngineService:
                 else:
                     c_risk = "low"
 
+                r_info = self.classify_region(sub_comp_id[5:])
                 nodes.append({
                     "id": sub_comp_id,
                     "name": sub_dir_name,
@@ -307,6 +565,10 @@ class TopologyEngineService:
                     "type": "structural_component",
                     "level": 0,
                     "status": "completed",
+                    "region": r_info["region"],
+                    "region_label": r_info["label"],
+                    "region_color": r_info["color"],
+                    "region_centroid": r_info["centroid"],
                     "description": f"Subdiretório: {sub_comp_id[5:]} ({len(s_files)} arquivos)",
                     "metadata": {
                         "files_count": len(s_files),
@@ -338,13 +600,20 @@ class TopologyEngineService:
                         eid = f"rel:{s_node}->{t_node}:{rel['relation_type']}"
                         if eid not in seen_edges:
                             seen_edges.add(eid)
+                            s_p = s_node[5:] if s_node.startswith("file:") else s_node[len("comp:"):] if s_node.startswith("comp:") else s_node
+                            t_p = t_node[5:] if t_node.startswith("file:") else t_node[len("comp:"):] if t_node.startswith("comp:") else t_node
+                            s_reg = self.classify_region(s_p)["region"]
+                            t_reg = self.classify_region(t_p)["region"]
+                            is_cross = (s_reg != t_reg)
                             edges.append({
                                 "id": eid,
                                 "source": s_node,
                                 "target": t_node,
                                 "type": rel["relation_type"],
                                 "label": rel["relation_type"],
-                                "is_bridge": False
+                                "is_bridge": False,
+                                "is_cross_region": is_cross,
+                                "cross_regions": [s_reg, t_reg] if is_cross else []
                             })
 
             # Breadcrumbs
@@ -357,17 +626,39 @@ class TopologyEngineService:
 
             nodes.sort(key=lambda n: (0 if n["type"] == "structural_component" else 1, n["name"]))
 
+            region_counts: Dict[str, int] = {}
+            for n in nodes:
+                reg = n.get("region") or "backend"
+                region_counts[reg] = region_counts.get(reg, 0) + 1
+
+            regions_list = []
+            for reg, cnt in sorted(region_counts.items(), key=lambda x: x[1], reverse=True):
+                if cnt > 0:
+                    sample = next((n for n in nodes if n.get("region") == reg), None)
+                    regions_list.append({
+                        "id": reg,
+                        "label": sample.get("region_label", reg.capitalize()) if sample else reg.capitalize(),
+                        "color": sample.get("region_color", "#10b981") if sample else "#10b981",
+                        "count": cnt
+                    })
+
+            bounding_boxes = self.compute_territorial_bounding_boxes(nodes)
+
             return {
                 "project_id": project_id,
                 "component_id": component_id,
                 "breadcrumbs": breadcrumbs,
                 "nodes": nodes,
                 "edges": edges,
+                "bounding_boxes": bounding_boxes,
                 "stats": {
                     "total_files": len(descendant_files),
                     "direct_files_count": len(direct_files),
                     "subcomponents_count": len(sub_dirs_files),
-                    "relations_count": len(edges)
+                    "relations_count": len(edges),
+                    "regions": region_counts,
+                    "regions_list": regions_list,
+                    "bounding_boxes_count": len(bounding_boxes)
                 }
             }
 
@@ -401,7 +692,9 @@ class TopologyEngineService:
 
             cf_rows = cursor.execute("""
                 SELECT cf.relative_path, cf.lines_added, cf.lines_deleted,
-                       f.id as file_id, f.language, f.file_type, f.size_bytes
+                       f.id as file_id, f.language, f.file_type, f.size_bytes,
+                       COALESCE(f.region, 'backend') as region,
+                       COALESCE(f.level, 0) as level
                 FROM git_commit_files cf
                 LEFT JOIN files f ON cf.project_id = f.project_id AND cf.relative_path = f.relative_path
                 WHERE cf.project_id = ? AND (cf.commit_hash = ? OR cf.commit_hash LIKE ?)
@@ -424,6 +717,10 @@ class TopologyEngineService:
                 "level": 0,
                 "status": "completed",
                 "description": message or "",
+                "region": "cross_region",
+                "region_label": "Temporal (Commit)",
+                "region_color": "#a855f7",
+                "region_centroid": {"x": 0, "y": 0, "z": 200},
                 "metadata": {
                     "commit_hash": full_hash,
                     "short_hash": short_hash,
@@ -450,13 +747,20 @@ class TopologyEngineService:
                     WHERE project_id = ? AND relative_path = ?
                 """, (project_id, rp)).fetchone()
 
+                r_info = self.classify_region(rp)
+                file_lvl = r["level"] if "level" in r and r["level"] is not None else self.classify_level(rp, region=r_info["region"])
                 file_nodes.append({
                     "id": f_id_str,
                     "name": Path(rp).name,
                     "label": Path(rp).name,
                     "type": "file",
-                    "level": 1,
+                    "level": file_lvl,
+                    "box_id": r_info["region"],
                     "status": "completed",
+                    "region": r_info["region"],
+                    "region_label": r_info["label"],
+                    "region_color": r_info["color"],
+                    "region_centroid": r_info["centroid"],
                     "description": f"{rp} (+{r['lines_added']}/-{r['lines_deleted']})",
                     "metadata": {
                         "relative_path": rp,
@@ -472,6 +776,7 @@ class TopologyEngineService:
             edges = []
             # Arestas do commit para cada arquivo modificado
             for r in cf_rows:
+                r_info = self.classify_region(r['relative_path'])
                 edges.append({
                     "id": f"modifica:commit:{full_hash}->file:{r['relative_path']}",
                     "source": f"commit:{full_hash}",
@@ -479,7 +784,9 @@ class TopologyEngineService:
                     "type": "modifica",
                     "label": f"+{r['lines_added']}/-{r['lines_deleted']}",
                     "lines_added": r["lines_added"],
-                    "lines_deleted": r["lines_deleted"]
+                    "lines_deleted": r["lines_deleted"],
+                    "target_region": r_info["region"],
+                    "is_cross_region": True
                 })
 
             # Relações internas entre os arquivos tocados por este commit
@@ -501,13 +808,20 @@ class TopologyEngineService:
                         r_key = f"{src}->{tgt}:{rel['relation_type']}"
                         if r_key not in seen_rels:
                             seen_rels.add(r_key)
+                            s_clean = src[5:] if src.startswith("file:") else src
+                            t_clean = tgt[5:] if tgt.startswith("file:") else tgt
+                            s_reg = self.classify_region(s_clean)["region"]
+                            t_reg = self.classify_region(t_clean)["region"]
+                            is_cross = (s_reg != t_reg)
                             edges.append({
                                 "id": f"rel:{r_key}",
                                 "source": src,
                                 "target": tgt,
                                 "type": rel["relation_type"],
                                 "label": rel["relation_type"],
-                                "is_internal": True
+                                "is_internal": not is_cross,
+                                "is_cross_region": is_cross,
+                                "cross_regions": [s_reg, t_reg] if is_cross else []
                             })
 
             # Breadcrumbs
@@ -525,7 +839,49 @@ class TopologyEngineService:
                 "label": f"🌿 Commit {short_hash}"
             })
 
+            bounding_boxes = self.compute_territorial_bounding_boxes(file_nodes)
+
+            # Calcula o centróide do Ápice Superior (Mothership) centralizado acima dos prismas afetados
+            if bounding_boxes:
+                avg_x = sum(b["centroid"]["x"] for b in bounding_boxes) / len(bounding_boxes)
+                max_y = max(b["centroid"]["y"] + (b["dimensions"]["height"] / 2) for b in bounding_boxes)
+                avg_z = sum(b["centroid"]["z"] for b in bounding_boxes) / len(bounding_boxes)
+                commit_centroid = {
+                    "x": round(avg_x, 1),
+                    "y": round(max_y + 160, 1),
+                    "z": round(avg_z + 80, 1)
+                }
+            elif file_nodes:
+                avg_x = sum(f.get("region_centroid", {}).get("x", 0) for f in file_nodes) / len(file_nodes)
+                avg_y = sum(f.get("region_centroid", {}).get("y", 0) for f in file_nodes) / len(file_nodes)
+                avg_z = sum(f.get("region_centroid", {}).get("z", 0) for f in file_nodes) / len(file_nodes)
+                commit_centroid = {
+                    "x": round(avg_x, 1),
+                    "y": round(avg_y + 240, 1),
+                    "z": round(avg_z + 80, 1)
+                }
+            else:
+                commit_centroid = {"x": 0, "y": 240, "z": 80}
+
+            commit_node["region_centroid"] = commit_centroid
+
             nodes = [commit_node] + sorted(file_nodes, key=lambda n: n["name"])
+
+            region_counts: Dict[str, int] = {}
+            for n in nodes:
+                reg = n.get("region") or "backend"
+                region_counts[reg] = region_counts.get(reg, 0) + 1
+
+            regions_list = []
+            for reg, cnt in sorted(region_counts.items(), key=lambda x: x[1], reverse=True):
+                if cnt > 0:
+                    sample = next((n for n in nodes if n.get("region") == reg), None)
+                    regions_list.append({
+                        "id": reg,
+                        "label": sample.get("region_label", reg.capitalize()) if sample else reg.capitalize(),
+                        "color": sample.get("region_color", "#10b981") if sample else "#10b981",
+                        "count": cnt
+                    })
 
             return {
                 "project_id": project_id,
@@ -533,10 +889,14 @@ class TopologyEngineService:
                 "breadcrumbs": breadcrumbs,
                 "nodes": nodes,
                 "edges": edges,
+                "bounding_boxes": bounding_boxes,
                 "stats": {
                     "total_nodes": len(nodes),
                     "total_edges": len(edges),
-                    "files_modified_count": len(cf_rows)
+                    "files_modified_count": len(cf_rows),
+                    "regions": region_counts,
+                    "regions_list": regions_list,
+                    "bounding_boxes_count": len(bounding_boxes)
                 }
             }
 

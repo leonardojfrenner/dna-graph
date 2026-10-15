@@ -380,6 +380,37 @@ CREATE TABLE items (id INT, order_id INT REFERENCES orders(id));
         self.assertIn("references", rel_types)
         self.assertIn("renders", rel_types)
 
+    def test_12_sqlite_files_region_level_persistence(self):
+        """12. Persistência e indexação determinística de region e level na tabela files."""
+        f_id = self.service.upsert_file(
+            project_id="proj_reg",
+            project_path="/repo/reg",
+            relative_path="resources/views/dashboard.blade.php",
+            file_hash="h_dash",
+            language="blade",
+            file_type="code",
+            size_bytes=120,
+            region="frontend",
+            level=0
+        )
+        self.assertGreater(f_id, 0)
+
+        record = self.service.get_file_record("proj_reg", "resources/views/dashboard.blade.php")
+        self.assertIsNotNone(record)
+        self.assertEqual(record["region"], "frontend")
+        self.assertEqual(record["level"], 0)
+
+        # Check indexes exist
+        with self.service.get_connection() as conn:
+            indexes = [r[1] for r in conn.execute("PRAGMA index_list(files)").fetchall()]
+            self.assertIn("idx_files_project_region", indexes)
+            self.assertIn("idx_files_project_level", indexes)
+
+            # Query filtering by region directly in SQL
+            res = conn.execute("SELECT relative_path FROM files WHERE project_id = 'proj_reg' AND region = 'frontend'").fetchall()
+            self.assertEqual(len(res), 1)
+            self.assertEqual(res[0][0], "resources/views/dashboard.blade.php")
+
 if __name__ == "__main__":
     unittest.main()
 

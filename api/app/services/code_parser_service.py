@@ -73,7 +73,7 @@ CODE_EXT_MAP = {
     ".dart": "dart"
 }
 
-PARSER_VERSION = "v2.1.0"
+PARSER_VERSION = "v2.2.0"
 
 class CodeParserService:
     def __init__(self, index_service=None):
@@ -214,6 +214,11 @@ class CodeParserService:
             lang, file_type = self.classify_file(full_path)
             size_bytes = full_path.stat().st_size
 
+            from app.services.topology_engine_service import TopologyEngineService
+            r_info = TopologyEngineService.classify_region(rel_path, file_type=file_type, language=lang)
+            reg = r_info["region"]
+            lvl = TopologyEngineService.classify_level(rel_path, region=reg, file_type=file_type)
+
             file_id = self.index_service.upsert_file(
                 project_id=proj_id,
                 project_path=str(project_path),
@@ -223,7 +228,9 @@ class CodeParserService:
                 file_type=file_type,
                 size_bytes=size_bytes,
                 parser_version=self.parser_version,
-                analysis_status="parsed"
+                analysis_status="parsed",
+                region=reg,
+                level=lvl
             )
 
             if file_type == "code":
@@ -237,6 +244,9 @@ class CodeParserService:
 
         # Exclusão segura apenas dos arquivos deste projeto
         self.index_service.delete_removed_files(proj_id, list(current_files.keys()), allow_empty=allow_empty)
+
+        # Garante que todos os arquivos do banco tenham region e level atualizados
+        self.index_service.backfill_regions_and_levels(force=True)
 
         # Resolução e vinculação determinística de relacionamentos (target_file_id / is_external)
         link_stats = self.index_service.resolve_and_link_relations(proj_id)

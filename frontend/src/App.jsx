@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { Sidebar } from './components/Sidebar';
 import { Header } from './components/Header';
 import { GraphCanvas } from './components/GraphCanvas';
+import { Tensor3DCanvas } from './components/Tensor3DCanvas';
 import { DetailsPanel } from './components/DetailsPanel';
 import { ProcessingModal } from './components/ProcessingModal';
 import { NodeInspectionModal } from './components/NodeInspectionModal';
@@ -30,6 +31,7 @@ export default function App() {
   const [graphData, setGraphData] = useState(null);
   const [gitSummary, setGitSummary] = useState(null);
   const [currentProjectPath, setCurrentProjectPath] = useState('');
+  const [viewMode, setViewMode] = useState('2d'); // '2d' | '3d'
   
   // Topological Continuity State (Expanded Nodes & Impact View)
   const [expandedNodeIds, setExpandedNodeIds] = useState(new Set());
@@ -464,6 +466,8 @@ export default function App() {
           isProcessing={isProcessing}
           isSidebarCollapsed={isSidebarCollapsed}
           onToggleSidebar={() => setIsSidebarCollapsed((prev) => !prev)}
+          viewMode={viewMode}
+          onViewModeChange={setViewMode}
         />
 
         {/* Error Toast */}
@@ -484,26 +488,47 @@ export default function App() {
 
         {/* Canvas & Details Panel Container */}
         <div className="flex-1 flex h-full relative overflow-hidden min-w-0">
-          {/* Neo4j Style Interactive Graph Canvas */}
+          {/* Interactive Graph Canvas (2D Tático Cytoscape vs 3D WebGL Spatial Tensor) */}
           <main className="flex-1 h-full relative min-w-0">
-            <GraphCanvas
-              graphData={graphData}
-              selectedNode={selectedNode}
-              onSelectNode={handleSelectNode}
-              onToggleExpandNode={handleToggleExpandNode}
-              onEnterScope={handleEnterScope}
-              onInvestigateImpact={handleInvestigateImpact}
-              currentScope={currentScope}
-              breadcrumbs={breadcrumbs}
-              onNavigateBreadcrumb={handleNavigateBreadcrumb}
-              onGoBackScope={handleGoBackScope}
-              onResetAllFilters={handleResetAllFilters}
-              searchQuery={searchQuery}
-              filterStatus={filterStatus}
-              filterLevel={filterLevel}
-              zoomResetTrigger={zoomResetTrigger}
-              databaseId={selectedDbId}
-            />
+            {viewMode === '2d' ? (
+              <GraphCanvas
+                graphData={graphData}
+                selectedNode={selectedNode}
+                onSelectNode={handleSelectNode}
+                onToggleExpandNode={handleToggleExpandNode}
+                onEnterScope={handleEnterScope}
+                onInvestigateImpact={handleInvestigateImpact}
+                currentScope={currentScope}
+                breadcrumbs={breadcrumbs}
+                onNavigateBreadcrumb={handleNavigateBreadcrumb}
+                onGoBackScope={handleGoBackScope}
+                onResetAllFilters={handleResetAllFilters}
+                searchQuery={searchQuery}
+                filterStatus={filterStatus}
+                filterLevel={filterLevel}
+                zoomResetTrigger={zoomResetTrigger}
+                databaseId={selectedDbId}
+              />
+            ) : (
+              <Tensor3DCanvas
+                graphData={graphData}
+                selectedNode={selectedNode}
+                onSelectNode={handleSelectNode}
+                onToggleExpandNode={handleToggleExpandNode}
+                onEnterScope={handleEnterScope}
+                onInvestigateImpact={handleInvestigateImpact}
+                currentScope={currentScope}
+                breadcrumbs={breadcrumbs}
+                onNavigateBreadcrumb={handleNavigateBreadcrumb}
+                onGoBackScope={handleGoBackScope}
+                onResetAllFilters={handleResetAllFilters}
+                searchQuery={searchQuery}
+                filterStatus={filterStatus}
+                filterLevel={filterLevel}
+                zoomResetTrigger={zoomResetTrigger}
+                databaseId={selectedDbId}
+              />
+            )}
           </main>
 
           {/* Details Drawer (Always fixed w-80, min-w-[320px], flex-shrink-0) */}

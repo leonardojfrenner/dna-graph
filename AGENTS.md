@@ -62,6 +62,8 @@ Este arquivo serve como guia de contexto, regras de desenvolvimento e registro c
   - **Estratégia Mestra Definitiva (Alinhada com `ideia.md`)**: [`plan/estrategia_mestra_dna_graph.md`](file:///c:/Users/leona/ws-antigravity/dna-graph/plan/estrategia_mestra_dna_graph.md).
   - **Documentação de Construção do Grafo (AST + Git + GraphRAG + UI)**: [`plan/como_o_grafo_e_construido.md`](file:///c:/Users/leona/ws-antigravity/dna-graph/plan/como_o_grafo_e_construido.md).
   - **Observabilidade do Grafo na UI (Como a IA enxerga a renderização)**: [`plan/como_o_agente_enxerga_o_grafo.md`](file:///c:/Users/leona/ws-antigravity/dna-graph/plan/como_o_agente_enxerga_o_grafo.md).
+  - **Topologia Espacial 3D & Tensores de Código (Territórios + Pontes Orbitais)**: [`plan/topologia_espacial_3d_tensores.md`](file:///c:/Users/leona/ws-antigravity/dna-graph/plan/topologia_espacial_3d_tensores.md).
+  - **Navegação Topológica Multi-Escala 3D & Exploração Espacial Contínua**: [`plan/navegacao_topologica_multiescala_3d.md`](file:///c:/Users/leona/ws-antigravity/dna-graph/plan/navegacao_topologica_multiescala_3d.md).
 
 - [x] **Fase 1: Mapeador Sintático (AST Engine) + Hashes SQLite + Grafo Mínimo + Overview Agent (Piloto)**
   - Implementado indexador estático determinístico ([`code_parser_service.py`](file:///c:/Users/leona/ws-antigravity/dna-graph/api/app/services/code_parser_service.py)) e persistência em SQLite ([`sqlite_index_service.py`](file:///c:/Users/leona/ws-antigravity/dna-graph/api/app/services/sqlite_index_service.py) -> `.cache/index.db`).
@@ -164,7 +166,82 @@ Este arquivo serve como guia de contexto, regras de desenvolvimento e registro c
   - **Barra de Níveis (Breadcrumbs) Polimórfica**:
     - Preserva o histórico de navegação anterior (ex: `🏠 Topologia Macro > 📁 resources > 📁 views > 🌿 Commit 9210747d`).
     - Botão `[ ← Voltar ]` e cliques em níveis anteriores retornam perfeitamente para o escopo precedente.
-  - **Suite de Testes Automatizados Expandida**: **25 testes passando com 100% de sucesso** em `test_topology_engine.py` (incluindo teste específico de drill-down de commit), `test_git_analyzer_service.py` e `test_sqlite_index_service.py`.
+  - **Suite de Testes Automatizados Expandida**: **26 testes passando com 100% de sucesso** em `test_topology_engine.py` (incluindo teste específico de regiões semânticas e drill-down de commit), `test_git_analyzer_service.py` e `test_sqlite_index_service.py`.
+- [x] **Fase 2.4 - 2.6: Topologia Espacial 3D & Tensores de Código (Territórios + Pontes Orbitais)**:
+  - Documentação da arquitetura e tensores em [`plan/topologia_espacial_3d_tensores.md`](file:///c:/Users/leona/ws-antigravity/dna-graph/plan/topologia_espacial_3d_tensores.md).
+  - **Classificador Semântico de Regiões ([`topology_engine_service.py`](file:///c:/Users/leona/ws-antigravity/dna-graph/api/app/services/topology_engine_service.py))**:
+    - Particionamento semântico adaptativo em `frontend`, `backend`, `database`, `infra`, `qa` e módulos dinâmicos.
+    - Enriquecimento de nós com `region`, `region_label`, `region_color` e `region_centroid`.
+    - Detecção automática de **Pontes Inter-Regiões** (`is_cross_region: true`, `cross_regions: [...]`).
+    - Retorno estruturado de `regions_list` e dicionário de contagens em `stats` para todos os escopos (macro, componente e commit).
+  - **Componente 3D WebGL 100% Genérico ([`Tensor3DCanvas.jsx`](file:///c:/Users/leona/ws-antigravity/dna-graph/frontend/src/components/Tensor3DCanvas.jsx))**:
+    - Motor Three.js + `3d-force-graph` a 60 FPS acelerado por GPU.
+    - **Zero Hardcoding**: Eliminados dicionários estáticos (`REGION_COLORS`) e botões JSX fixos. Cores determinísticas via `stringToColor` / `resolveColor` e rótulos orientados a dados (`node.type_label`, `node.region_label`).
+    - **Legenda e Filtros Dinâmicos**: Barra territorial no canto inferior gerada via `availableRegions.map(...)`, adaptando-se instantaneamente a qualquer tecnologia, escopo ou conjunto de territórios do projeto.
+    - Atração gravitacional para centróides de territórios calculados pelo motor de topologia.
+    - Pontes inter-regiões renderizadas como feixes luminosos curvos com partículas animadas em trânsito.
+    - Esferas 3D com halos fluorescentes para nós estruturais, commits e hotspots.
+    - Suporte nativo a duplo-clique para drill-down no espaço 3D mantendo breadcrumbs e painel de detalhes.
+    - Alternador de perspectiva no topo: `[ 🗺️ 2D ]` vs `[ 🌐 3D Tensor ]`.
+  - **Suite de Testes & Validação**: **26 testes passando com 100% de sucesso** no pytest e build do Vite aprovado (2.240 módulos).
+- [x] **Fase 2.7: Schema SQLite (`files.region`, `files.level`) & Indexador Determinístico**:
+  - Adicionadas colunas `region TEXT DEFAULT 'backend'` e `level INTEGER DEFAULT 0` na tabela `files` do SQLite com índices compostos `idx_files_project_region` e `idx_files_project_level`.
+  - Migração atômica não-destrutiva e backfill automático via `backfill_regions_and_levels` em [`sqlite_index_service.py`](file:///c:/Users/leona/ws-antigravity/dna-graph/api/app/services/sqlite_index_service.py).
+  - Persistência determinística de região e nível arquitetural durante a varredura (`scan-index`) no [`code_parser_service.py`](file:///c:/Users/leona/ws-antigravity/dna-graph/api/app/services/code_parser_service.py).
+  - Teste unitário aprovado em [`test_sqlite_index_service.py`](file:///c:/Users/leona/ws-antigravity/dna-graph/api/tests/test_sqlite_index_service.py) (`test_12_sqlite_files_region_level_persistence`).
+- [x] **Fase 2.8: Motor Topológico com Volumes Territoriais 3D (Bounding Boxes & Níveis Verticais)**:
+  - Implementado `classify_level(rel_path, region, file_type)` particionando em Nível 0 (Entrada/Rotas/Views), Nível 1 (Controllers/Services/Regras) e Nível 2 (Models/Tabelas/Dados).
+  - Implementado `compute_territorial_bounding_boxes(nodes)` em [`topology_engine_service.py`](file:///c:/Users/leona/ws-antigravity/dna-graph/api/app/services/topology_engine_service.py) calculando centróides 3D, dimensões $(W, H, D)$ e planos de andares.
+  - Integração de `bounding_boxes`, `node.level` e `node.box_id` nos endpoints de macro, escopo de componente e escopo de commit.
+  - **27 testes passando com 100% de sucesso** em `test_topology_engine.py`, `test_git_analyzer_service.py` e `test_sqlite_index_service.py`.
+- [x] **Fase 2.9: Renderização dos Prismas & Subgrafos de Commits no Canvas 3D (WebGL + Three.js)**:
+  - Implementado [Tensor3DCanvas.jsx](file:///c:/Users/leona/ws-antigravity/dna-graph/frontend/src/components/Tensor3DCanvas.jsx):
+    - **Prismas Territoriais Aramados**: Caixas 3D com rótulos billboard flutuantes no topo (`frontend`, `backend`, `database`), cantos futuristas e planos de andares horizontais tracejados.
+    - **Efeito Sanfona / Dilatação Elástica ($S_{\text{region}} \in [0.4\times, 3.5\times]$)**:
+      - Botões interativos `[ - ]` e `[ + ]` com badges de escala (`1.0x`, `1.5x`) e botão `↺ Resetar Escalas` na legenda.
+      - Atalho dinâmico `Shift + Scroll` no mouse para esticar/contrair a região sob o cursor.
+      - Física proporcional sem recriação do canvas nem perda de ângulo de câmera: ajusta repulsão de carga e distância de arestas d3-force dinamicamente com re-aquecimento térmico suave.
+    - **Subgrafos de Commits no Espaço 3D**:
+      - Barra flutuante de camadas: `[ 🏢 Topologia ]`, `[ 🔥 Calor Churn ]`, `[ 🌿 Commits ]`, `[ ⚡ Co-commits ]`, `[ ✨ Feixes ]`, `[ 🌐 Órbita ]`.
+      - Injeção de nós orbitais de commits na zona neutra inter-territorial com feixes luminosos violeta (`#a855f7`) e fótons viajando através das paredes dos prismas até os arquivos alterados.
+      - **Drill-down em Subgrafo Exclusivo de Commit**: Duplo-clique no nó de commit isola os territórios modificados, ajustando prismas sob medida e exibindo relações internas AST de código entre as alterações.
+    - **Correção da Serialização Pydantic & Cache JSON**: Adicionados campos de região (`region`, `region_label`, `region_color`, `region_centroid`, `box_id`), pontes (`is_cross_region`, `cross_regions`) e caixas (`bounding_boxes`) aos schemas Pydantic `Node`, `Edge`, `GraphStats` e `GraphResponse` em [`schemas/graph.py`](file:///c:/Users/leona/ws-antigravity/dna-graph/api/app/schemas/graph.py), garantindo que os dados territoriais persistam no cache e cheguem ao frontend intactos.
+    - **Backfill Forçado & Bumping Parser**: `PARSER_VERSION = "v2.2.0"` e backfill determinístico no SQLite, garantindo que projetos previamente indexados recebam a classificação completa de seus territórios.
+    - **Alinhamento & Confinamento Rígido nos Prismas**:
+      - Removida a força global de centro `d3Force('center', null)` que puxava todos os nós para `(0,0,0)` fora de suas caixas.
+      - Criada a força customizada `box_confinement`: atração gravitacional para o centróide do prisma, alinhamento vertical aos andares $Y$ (Nível 0, 1, 2) e travamento rígido de borda (os nós são impossibilitados de escapar da caixa).
+    - **Arraste Não-Elástico & Fixação Estável de Nós**:
+      - Ao arrastar um nó no espaço 3D, ele fixa suas coordenadas (`fx, fy, fz`) e permanece exatamente onde foi solto, eliminando qualquer efeito elástico de chicote/mola.
+      - Reduzida a elasticidade do d3 link force para `0.025` interno e `0.005` entre pontes, impedindo que arrastar um nó puxe os outros vizinhos.
+      - Adicionado botão "Soltar Fixações" no topo para restaurar posições automáticas quando desejado.
+    - **Quadros nos Cantos Interativos (3D Resize Handles)**:
+      - Os 8 cubos de canto dos prismas agora são alças ativas de redimensionamento via Three.js Raycaster.
+      - Arrastar o canto para fora estica a caixa territorial e afasta os nós internamente; arrastar para dentro encolhe a caixa.
+      - Clicar no canto incrementa a escala em `+0.25x` (ou `-0.25x` com Shift). Indicador luminoso incandescente dourado e cursor dinâmico ao passar o mouse.
+- [x] **Fase 2.10: Dilatação Suave & Natural sem Reloads (60 FPS) e Arraste de Nós com Zero Elasticidade**:
+  - **Eliminação Completa de Recarregamentos do Grafo**:
+    - Removido `renderBoundingBoxesInScene` e `regionScales` do array de dependências do `useEffect` principal do `ForceGraph3D`.
+    - O canvas WebGL e a instância do grafo agora são criados exatamente 1 vez por escopo, sem nunca destruir o container (`innerHTML = ''`), resetar a câmera ou recriar nós do zero durante toques, puxadas ou redimensionamentos.
+    - Atualização direta in-place das malhas Three.js (`boxesGroupRef.current`) a 60 FPS com descarte adequado de geometrias anteriores.
+  - **Arraste e Dilatação Contínua e Suave**:
+    - **Projeção de Puxada Vetorial**: O cálculo de arraste nos cantos agora projeta o centróide 3D e o canto na tela 2D (`Vector3.project(camera)`), garantindo que puxar o mouse para longe do centro sempre estique o prisma e empurrar em direção ao centro sempre o encolha suavemente, independente da rotação da câmera.
+    - **Scrubber / Slider Contínuo na Legenda**: Substituídos os botões de clique rígido `[-] [+]` por um slider analógico contínuo (`range` 0.4x a 3.0x com passo de 0.02) e badge clicável para resetar para 1.00x, além do suporte suave ao `Shift + Scroll`.
+    - **Física de Expansão Fluida**: Durante o ajuste de escala, a simulação recebe apenas um impulso suave (`d3AlphaTarget(0.04)`), fazendo os nós se espalharem ou comprimirem de maneira orgânica como partículas em um reservatório, sem oscilações violentas.
+  - **Arraste de Nós 100% Independente (Fim do Efeito Elástico)**:
+    - Ao arrastar um nó individual em 3D, uma flag de estado (`isDraggingNodeRef.current`) zera temporariamente a força de repulsão (`charge`) e a elasticidade das arestas (`link.strength = 0`).
+    - Todos os nós vizinhos permanecem **completamente congelados** em suas posições, sem nenhum efeito chicote, borracha ou mola.
+    - Ao soltar o nó, suas coordenadas `fx, fy, fz` são travadas definitivamente onde o usuário o deixou, mantendo a simulação fria (`alphaTarget(0)`) e sem repique.
+  - **Validação**: 27/27 testes aprovados no pytest e build do Vite concluído com sucesso (`✓ 2240 modules transformed`).
+- [x] **Fase 2.11: Subgrafos de Commits no Ápice Superior (Mothership) & Prismas Focados 3D**:
+  - **Prismas Dinâmicos Focados**: Ao abrir o subgrafo de um commit (`get_commit_scope`), apenas os prismas das regiões que o commit realmente modificou são gerados (ex: apenas Backend e Frontend), enquadrando os arquivos alterados com seus andares verticais (Nível 0, 1, 2) e alças suaves de redimensionamento.
+  - **Nó de Commit no Ápice Superior (Mothership)**:
+    - O centróide do nó de commit é calculado dinamicamente no backend acima do teto médio dos prismas afetados (`y = max_y + 160`, centralizado em `x, z`).
+    - No frontend, o nó de commit recebe status de nave-mãe: raio ampliado (13px), núcleo violeta elétrico emissivo (`#a855f7`), anéis giroscópicos orbitais duplos (`#c084fc` e `#e9d5ff`), halo esférico e billboard com autor, data, mensagem e churn total.
+  - **Feixes de Modificação & Fótons de Churn**:
+    - Arestas `modifica` estilizadas com largura 3.2, curvatura descendente do ápice aos arquivos e cor violeta fluorescente com partículas luminosas em trânsito.
+    - Tooltips dinâmicos em 3D ao passar o mouse nas arestas exibindo `🌿 Modificação Git: +X / -Y`.
+    - Isenção do nó de commit no filtro por regiões, mantendo a nave-mãe sempre visível mesmo ao isolar uma região específica.
+  - **Validação**: 27/27 testes aprovados no pytest e build do Vite concluído com sucesso (`✓ 2240 modules transformed`).
 - [ ] **Fase 3: Agentes Cognitivos & Memória Declarativa (.dna-graph/ Obsidian)**
   - Implementar agentes LLM incrementais para sintetizar notas `.md` fragmentadas com `frontmatter`, `[[wikilinks]]` e contexto de alteração/risco na pasta `.dna-graph/` do projeto.
 - [ ] **Fase 4: Leitor de Grafo Cognitivo no Backend (Fusão & Métricas de Calor)**

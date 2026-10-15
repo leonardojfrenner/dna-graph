@@ -12,6 +12,11 @@ class Node(BaseModel):
     status: NodeStatus = "pending"
     description: str = ""
     level: int = 0
+    region: Optional[str] = "backend"
+    region_label: Optional[str] = None
+    region_color: Optional[str] = None
+    region_centroid: Optional[Dict[str, Any]] = None
+    box_id: Optional[str] = None
     metadata: Dict[str, Any] = Field(default_factory=dict)
 
 class Edge(BaseModel):
@@ -20,6 +25,9 @@ class Edge(BaseModel):
     type: str = "relates_to"
     label: Optional[str] = None
     directed: bool = True
+    weight: Optional[int] = 1
+    is_cross_region: Optional[bool] = False
+    cross_regions: Optional[List[str]] = Field(default_factory=list)
 
 class GraphStats(BaseModel):
     nodes_count: int = 0
@@ -29,12 +37,16 @@ class GraphStats(BaseModel):
     pending: int = 0
     blocked: int = 0
     completion_percentage: float = 0.0
+    regions: Optional[Dict[str, int]] = Field(default_factory=dict)
+    regions_list: Optional[List[Dict[str, Any]]] = Field(default_factory=list)
+    bounding_boxes_count: Optional[int] = 0
 
 class GraphResponse(BaseModel):
     database_id: str
     nodes: List[Node]
     edges: List[Edge]
     stats: GraphStats
+    bounding_boxes: Optional[List[Dict[str, Any]]] = Field(default_factory=list)
 
 class DatabaseInfo(BaseModel):
     id: str

@@ -242,4 +242,58 @@ class TestTopologyEngine:
         assert bc[-1]["id"] == f"commit:{commit_hash}"
         assert f"Commit {commit_hash[:8]}" in bc[-1]["label"]
 
+    def test_07_semantic_regions_and_cross_region_bridges(self, temp_topology_env):
+        topo_svc = temp_topology_env["topology_service"]
+        proj_id = temp_topology_env["project_id"]
+
+        # 1. Teste de classificação determinística de regiões
+        assert topo_svc.classify_region("resources/views/order.blade.php")["region"] == "frontend"
+        assert topo_svc.classify_region("routes/web.php")["region"] == "frontend"
+        assert topo_svc.classify_region("app/Http/Controllers/OrderController.php")["region"] == "backend"
+        assert topo_svc.classify_region("app/Services/OrderService.php")["region"] == "backend"
+        assert topo_svc.classify_region("database/migrations/2026_01_01_create_orders.php")["region"] == "database"
+        assert topo_svc.classify_region("config/database.php")["region"] == "infra"
+        assert topo_svc.classify_region("package.json")["region"] == "infra"
+
+        assert topo_svc.classify_level("routes/web.php", region="frontend") == 0
+        assert topo_svc.classify_level("app/Http/Controllers/OrderController.php", region="backend") == 0
+        assert topo_svc.classify_level("app/Services/OrderService.php", region="backend") == 1
+        assert topo_svc.classify_level("database/migrations/2026_01_01_create_orders.php", region="database") == 0
+
+        # 2. Teste de enriquecimento na topologia macro
+        macro = topo_svc.get_macro_topology(proj_id)
+        nodes = macro["nodes"]
+        stats = macro["stats"]
+
+        for n in nodes:
+            assert "region" in n
+            assert "region_label" in n
+            assert "region_color" in n
+            assert "region_centroid" in n
+            assert "level" in n
+            assert "box_id" in n
+
+        assert stats["regions_count"] >= 1
+        assert "regions" in stats
+        assert "bounding_boxes" in macro
+        assert len(macro["bounding_boxes"]) >= 1
+        box = macro["bounding_boxes"][0]
+        assert "id" in box
+        assert "label" in box
+        assert "color" in box
+        assert "centroid" in box
+        assert "dimensions" in box
+        assert "levels" in box
+        assert "scale" in box
+
+        # 3. Teste no escopo de componente e commit
+        scope = topo_svc.get_component_scope(proj_id, "comp:app/Http/Controllers")
+        assert "bounding_boxes" in scope
+        for sn in scope["nodes"]:
+            assert "region" in sn
+            assert "level" in sn
+            assert "box_id" in sn
+            assert sn["region"] in ("backend", "frontend", "database", "infra")
+
+
 

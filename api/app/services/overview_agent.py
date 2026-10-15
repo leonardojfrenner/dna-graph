@@ -52,9 +52,21 @@ class OverviewAgent:
             if cleaned_lines:
                 readme_purpose = cleaned_lines[0]
 
+        region_counts = {}
+        for f in files:
+            reg = f.get("region") or "backend"
+            region_counts[reg] = region_counts.get(reg, 0) + 1
+
         # Compose factual summary for prompt
         facts_summary = f"""
 TOTAL DE ARQUIVOS: {summary['total_files']} (Código: {summary['code_files']}, Docs: {summary['doc_files']}, Configs: {summary['config_files']})
+DISTRIBUIÇÃO REGIONAL (TERRITÓRIOS TOPOLÓGICOS):
+- Frontend: {region_counts.get('frontend', 0)} arquivos
+- Backend: {region_counts.get('backend', 0)} arquivos
+- Database: {region_counts.get('database', 0)} arquivos
+- Infra: {region_counts.get('infra', 0)} arquivos
+- QA: {region_counts.get('qa', 0)} arquivos
+
 SÍMBOLOS EXTRAÍDOS: {summary['total_symbols']} (Classes: {len(classes)}, Funções: {len(functions)}, Rotas: {len(clean_routes)}, Tabelas: {len(tables)}, Componentes: {len(components)})
 RELAÇÕES DETECTADAS: {summary['total_relations']}
 
@@ -125,6 +137,7 @@ CONTEÚDO DOS ARQUIVOS DE DOCUMENTAÇÃO/CONFIG:
 
 ## 2. Evidências da Estrutura do Repositório
 - [Fato observável] Repositório possui {summary['code_files']} arquivos de código, {summary['doc_files']} de documentação e {summary['config_files']} de configuração.
+- [Fato observável] Territórios Topológicos: Frontend ({region_counts.get('frontend', 0)} arquivos), Backend ({region_counts.get('backend', 0)} arquivos), Database ({region_counts.get('database', 0)} arquivos), Infra ({region_counts.get('infra', 0)} arquivos), QA ({region_counts.get('qa', 0)} arquivos).
 - [Fato observável] Foram extraídas {len(classes)} classes, {len(functions)} funções, {len(clean_routes)} rotas de API, {len(tables)} tabelas de banco e {len(components)} componentes de UI.
 - [Documentado] Arquivos de contexto presentes: {', '.join(entry_docs.keys()) if entry_docs else 'Nenhum README/config padrão encontrado'}.
 

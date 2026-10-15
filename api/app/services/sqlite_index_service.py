@@ -76,12 +76,16 @@ class SQLiteIndexService:
                     parser_version TEXT NOT NULL DEFAULT 'v1',
                     analysis_status TEXT NOT NULL DEFAULT 'parsed', -- 'parsed', 'partial', 'unsupported', 'error'
                     error_message TEXT,
+                    region TEXT DEFAULT 'backend',
+                    level INTEGER DEFAULT 0,
                     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                     UNIQUE(project_id, relative_path)
                 );
             """)
             conn.execute("CREATE INDEX IF NOT EXISTS idx_files_project_id ON files(project_id);")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_files_project_rel_path ON files(project_id, relative_path);")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_files_project_region ON files(project_id, region);")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_files_project_level ON files(project_id, level);")
 
             conn.execute("""
                 CREATE TABLE IF NOT EXISTS symbols (
@@ -220,6 +224,14 @@ class SQLiteIndexService:
         file_cols = [r[1] for r in conn.execute("PRAGMA table_info(files)").fetchall()]
         cm_cols = [r[1] for r in conn.execute("PRAGMA table_info(cognitive_memory)").fetchall()] if "cognitive_memory" in table_names else []
 
+        if "files" in table_names and "project_id" in file_cols:
+            if "region" not in file_cols:
+                conn.execute("ALTER TABLE files ADD COLUMN region TEXT DEFAULT 'backend';")
+            if "level" not in file_cols:
+                conn.execute("ALTER TABLE files ADD COLUMN level INTEGER DEFAULT 0;")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_files_project_region ON files(project_id, region);")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_files_project_level ON files(project_id, level);")
+
         needs_files_migration = "project_id" not in file_cols
         needs_cm_migration = "project_id" not in cm_cols if "cognitive_memory" in table_names else False
 
@@ -270,6 +282,8 @@ class SQLiteIndexService:
                     parser_version TEXT NOT NULL DEFAULT 'v1',
                     analysis_status TEXT NOT NULL DEFAULT 'parsed',
                     error_message TEXT,
+                    region TEXT DEFAULT 'backend',
+                    level INTEGER DEFAULT 0,
                     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                     UNIQUE(project_id, relative_path)
                 );
@@ -281,8 +295,9 @@ class SQLiteIndexService:
                 conn.execute("""
                     INSERT INTO files_new (
                         id, project_id, project_path, relative_path, hash, language,
-                        file_type, size_bytes, parser_version, analysis_status, error_message, updated_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'v1', 'parsed', NULL, ?)
+                        file_type, size_bytes, parser_version, analysis_status, error_message,
+                        region, level, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'v1', 'parsed', NULL, 'backend', 0, ?)
                 """, (
                     f["id"], p_id, f["project_path"], f["relative_path"], f["hash"],
                     f["language"], f["file_type"], f["size_bytes"], f["updated_at"]
@@ -292,6 +307,8 @@ class SQLiteIndexService:
             conn.execute("ALTER TABLE files_new RENAME TO files;")
             conn.execute("CREATE INDEX idx_files_project_id ON files(project_id);")
             conn.execute("CREATE INDEX idx_files_project_rel_path ON files(project_id, relative_path);")
+            conn.execute("CREATE INDEX idx_files_project_region ON files(project_id, region);")
+            conn.execute("CREATE INDEX idx_files_project_level ON files(project_id, level);")
 
         # 3. Migração de cognitive_memory
         if needs_cm_migration:
@@ -368,16 +385,20 @@ class SQLiteIndexService:
         size_bytes: int,
         parser_version: str = "v1",
         analysis_status: str = "parsed",
-        error_message: Optional[str] = None
+        error_message: Optional[str] = None,
+        region: Optional[str] = None,
+        level: int = 0
     ) -> int:
+        reg_val = region or "backend"
         with self.get_connection() as conn:
             cursor = conn.cursor()
             cursor.execute("""
                 INSERT INTO files (
                     project_id, project_path, relative_path, hash, language,
-                    file_type, size_bytes, parser_version, analysis_status, error_message, updated_at
+                    file_type, size_bytes, parser_version, analysis_status, error_message,
+                    region, level, updated_at
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
                 ON CONFLICT(project_id, relative_path) DO UPDATE SET
                     project_path = excluded.project_path,
                     hash = excluded.hash,
@@ -387,10 +408,13 @@ class SQLiteIndexService:
                     parser_version = excluded.parser_version,
                     analysis_status = excluded.analysis_status,
                     error_message = excluded.error_message,
+                    region = COALESCE(excluded.region, files.region, 'backend'),
+                    level = excluded.level,
                     updated_at = CURRENT_TIMESTAMP;
             """, (
                 project_id, str(project_path), relative_path, file_hash, language,
-                file_type, size_bytes, parser_version, analysis_status, error_message
+                file_type, size_bytes, parser_version, analysis_status, error_message,
+                reg_val, level
             ))
             
             # Recupera o ID exato persistido
@@ -400,6 +424,31 @@ class SQLiteIndexService:
             ).fetchone()
             conn.commit()
             return row["id"]
+
+    def backfill_regions_and_levels(self, force: bool = False) -> int:
+        """Preenche deterministicamente region e level para arquivos existentes."""
+        with self.get_connection() as conn:
+            cursor = conn.cursor()
+            query = "SELECT id, relative_path, file_type, language FROM files"
+            if not force:
+                query += " WHERE region IS NULL OR region = '' OR level IS NULL"
+            rows = cursor.execute(query).fetchall()
+            if not rows:
+                return 0
+            
+            from app.services.topology_engine_service import TopologyEngineService
+            count = 0
+            for r in rows:
+                rp = r["relative_path"]
+                ft = r["file_type"]
+                lg = r["language"]
+                r_info = TopologyEngineService.classify_region(rp, file_type=ft, language=lg)
+                reg = r_info["region"]
+                lvl = TopologyEngineService.classify_level(rp, region=reg, file_type=ft)
+                cursor.execute("UPDATE files SET region = ?, level = ? WHERE id = ?", (reg, lvl, r["id"]))
+                count += 1
+            conn.commit()
+            return count
 
     def replace_file_analysis(
         self,

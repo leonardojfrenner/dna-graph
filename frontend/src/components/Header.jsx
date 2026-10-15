@@ -13,7 +13,9 @@ export const Header = ({
   onReprocess,
   isProcessing,
   isSidebarCollapsed,
-  onToggleSidebar
+  onToggleSidebar,
+  viewMode = '2d',
+  onViewModeChange
 }) => {
   return (
     <header className="h-16 bg-dark-950 border-b border-white/10 px-6 flex items-center justify-between gap-4 glass-panel z-10">
@@ -81,6 +83,32 @@ export const Header = ({
             <option value="pending" className="bg-dark-950 text-slate-200">Pendentes</option>
             <option value="blocked" className="bg-dark-950 text-slate-200">Bloqueados</option>
           </select>
+        </div>
+
+        {/* View Mode Toggle: 2D Tático vs 3D Tensor */}
+        <div className="flex items-center p-0.5 rounded-lg bg-dark-900 border border-white/10">
+          <button
+            onClick={() => onViewModeChange && onViewModeChange('2d')}
+            className={`px-2.5 py-1 rounded-md text-xs font-mono font-medium transition-all cursor-pointer ${
+              viewMode === '2d'
+                ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 shadow-sm'
+                : 'text-slate-400 hover:text-white'
+            }`}
+            title="Alternar para visualização 2D plana tática (Cytoscape)"
+          >
+            🗺️ 2D
+          </button>
+          <button
+            onClick={() => onViewModeChange && onViewModeChange('3d')}
+            className={`px-2.5 py-1 rounded-md text-xs font-mono font-medium transition-all cursor-pointer ${
+              viewMode === '3d'
+                ? 'bg-purple-500/20 text-purple-300 border border-purple-500/40 shadow-sm'
+                : 'text-slate-400 hover:text-white'
+            }`}
+            title="Alternar para visualização 3D espacial de tensores e territórios (Three.js WebGL)"
+          >
+            🌐 3D Tensor
+          </button>
         </div>
 
         {/* Actions */}
