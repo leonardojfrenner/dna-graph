@@ -17,17 +17,37 @@ class Node(BaseModel):
     region_color: Optional[str] = None
     region_centroid: Optional[Dict[str, Any]] = None
     box_id: Optional[str] = None
+    scope_level: Optional[str] = "macro"  # 'macro' | 'meso' | 'micro'
+    parent_id: Optional[str] = None
+    file_path: Optional[str] = None
+    signature: Optional[str] = None
+    symbol_type: Optional[str] = None
+    line_start: Optional[int] = None
+    line_end: Optional[int] = None
+    is_atomic: Optional[bool] = False
+    is_ghost: Optional[bool] = False
+    x: Optional[float] = None
+    y: Optional[float] = None
+    z: Optional[float] = None
+    fx: Optional[float] = None
+    fy: Optional[float] = None
+    fz: Optional[float] = None
     metadata: Dict[str, Any] = Field(default_factory=dict)
 
 class Edge(BaseModel):
+    id: Optional[str] = None
     source: str
     target: str
     type: str = "relates_to"
     label: Optional[str] = None
     directed: bool = True
     weight: Optional[int] = 1
+    is_bridge: Optional[bool] = False
     is_cross_region: Optional[bool] = False
     cross_regions: Optional[List[str]] = Field(default_factory=list)
+    confidence_level: Optional[int] = 1  # 1: Confirmada, 2: Inferida, 3: Potencial, 4: Zona de Incerteza
+    confidence_label: Optional[str] = "Confirmada"
+    evidence_text: Optional[str] = None
 
 class GraphStats(BaseModel):
     nodes_count: int = 0
@@ -98,6 +118,7 @@ class TopologyMacroResponse(BaseModel):
     nodes: List[Dict[str, Any]]
     edges: List[Dict[str, Any]]
     stats: Dict[str, Any]
+    bounding_boxes: Optional[List[Dict[str, Any]]] = Field(default_factory=list)
 
 class TopologyExpandResponse(BaseModel):
     expanded_node_id: str
@@ -114,14 +135,16 @@ class TopologyImpactResponse(BaseModel):
     nodes: List[Dict[str, Any]]
     edges: List[Dict[str, Any]]
     stats: Dict[str, Any]
+    bounding_boxes: Optional[List[Dict[str, Any]]] = Field(default_factory=list)
 
 class TopologyScopeResponse(BaseModel):
     project_id: str
     component_id: str
-    breadcrumbs: List[Dict[str, str]]
+    breadcrumbs: List[Dict[str, Any]]
     nodes: List[Dict[str, Any]]
     edges: List[Dict[str, Any]]
     stats: Dict[str, Any]
+    bounding_boxes: Optional[List[Dict[str, Any]]] = Field(default_factory=list)
 
 class GitSubgraphRequest(BaseModel):
     visible_file_paths: List[str] = Field(default_factory=list)

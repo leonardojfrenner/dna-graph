@@ -416,9 +416,9 @@ export const GraphCanvas = ({
           enterScopeRef.current(raw.id);
         }
       } else if (raw.type === 'file' || raw.id?.startsWith('file:')) {
-        // Se for arquivo, avançar investigando impacto (Blast Radius)
-        if (investigateImpactRef.current) {
-          investigateImpactRef.current(raw.id);
+        // Se for arquivo, mergulha no escopo atômico Micro (funções, métodos, rotas, tabelas)
+        if (enterScopeRef.current) {
+          enterScopeRef.current(raw.id);
         }
       }
     };

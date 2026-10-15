@@ -1,4 +1,5 @@
 import logging
+import math
 from collections import deque
 from pathlib import Path
 from typing import Dict, Any, List, Optional, Set, Tuple
@@ -201,16 +202,13 @@ class TopologyEngineService:
     def compute_territorial_bounding_boxes(
         cls,
         nodes: List[Dict[str, Any]],
-        detected_regions: Optional[List[str]] = None
+        detected_regions: Optional[List[str]] = None,
+        include_ghost_regions: bool = False
     ) -> List[Dict[str, Any]]:
         """
         Calcula os volumes espaciais (Bounding Boxes 3D) para cada território detectado.
-        Cada caixa contém:
-        - id, label, color
-        - centroid: {x, y, z}
-        - dimensions: {width, height, depth}
-        - levels: andares horizontais com alturas Y relativas
-        - scale: fator de dilatação elástica padrão 1.0
+        Quando include_ghost_regions=True, preserva prismas cardeais vizinhos com is_ghost=True
+        (Contexto Fantasma / Holographic Ghosting).
         """
         nodes_by_region: Dict[str, List[Dict[str, Any]]] = {}
         for n in nodes:
@@ -226,6 +224,11 @@ class TopologyEngineService:
                 if r != "cross_region" and r not in nodes_by_region:
                     nodes_by_region[r] = []
 
+        if include_ghost_regions:
+            for card_reg in ("frontend", "backend", "database", "infra"):
+                if card_reg not in nodes_by_region:
+                    nodes_by_region[card_reg] = []
+
         boxes = []
         for reg_id, reg_nodes in nodes_by_region.items():
             sample_node = reg_nodes[0] if reg_nodes else None
@@ -235,6 +238,7 @@ class TopologyEngineService:
             centroid = sample_node.get("region_centroid") if sample_node else default_info["centroid"]
 
             node_count = len(reg_nodes)
+            is_ghost = (node_count == 0)
             width = max(340, min(750, 300 + int((node_count ** 0.5) * 60)))
             depth = max(280, min(650, 260 + int((node_count ** 0.5) * 50)))
             height = 360
@@ -257,11 +261,176 @@ class TopologyEngineService:
                 },
                 "levels": levels,
                 "scale": 1.0,
-                "nodes_count": node_count
+                "nodes_count": node_count,
+                "is_ghost": is_ghost,
+                "opacity": 0.06 if is_ghost else 1.0
             })
 
-        boxes.sort(key=lambda b: b["nodes_count"], reverse=True)
+        boxes.sort(key=lambda b: (1 if b["is_ghost"] else 0, -b["nodes_count"]))
         return boxes
+
+    def compute_deterministic_base_positions(
+        self,
+        nodes: List[Dict[str, Any]],
+        edges: List[Dict[str, Any]],
+        bounding_boxes: List[Dict[str, Any]],
+        project_id: Optional[str] = None,
+        scope_id: str = "macro"
+    ) -> List[Dict[str, Any]]:
+        """
+        Layout Determinístico em Duas Etapas & Memória Espacial:
+        1. Posição-Base Reproduzível:
+           Calculada a partir de território regional, nível arquitetural vertical (Y)
+           e ordenação canônica em espiral áurea.
+        2. Relaxamento com Restrições (Constraint Relaxation):
+           Força repulsiva anti-colisão, afinidade semântica e confinamento rígido
+           aos limites da Bounding Box do território.
+        3. Caching no SQLite para preservar a memória espacial e muscular do usuário.
+        """
+        if not nodes:
+            return nodes
+
+        cached = {}
+        if project_id:
+            try:
+                cached = self.index_service.get_spatial_positions(project_id, scope_id)
+            except Exception as e:
+                logger.warning(f"Erro ao recuperar posições cacheadas para {scope_id}: {e}")
+                cached = {}
+
+        boxes_map = {b["id"]: b for b in bounding_boxes if not b.get("is_ghost")}
+        node_by_id = {n["id"]: n for n in nodes}
+
+        # Agrupa nós por (region, level)
+        groups: Dict[Tuple[str, int], List[Dict[str, Any]]] = {}
+        for n in nodes:
+            reg = n.get("region") or "backend"
+            lvl = n.get("level", 1)
+            key = (reg, lvl)
+            if key not in groups:
+                groups[key] = []
+            groups[key].append(n)
+
+        # Etapa 1: Posição-base determinística
+        for (reg, lvl), grp_nodes in groups.items():
+            grp_nodes.sort(key=lambda item: item["id"])
+            box = boxes_map.get(reg)
+            if box:
+                centroid = box["centroid"]
+                bw = float(box["dimensions"]["width"])
+                bd = float(box["dimensions"]["depth"])
+            else:
+                def_info = self.classify_region(f"{reg}/sample")
+                centroid = def_info["centroid"]
+                bw, bd = 380.0, 300.0
+
+            y_offset = 110.0 if lvl == 0 else (0.0 if lvl == 1 else -110.0)
+            K = len(grp_nodes)
+            r_max = min(bw, bd) * 0.38
+
+            for idx, n in enumerate(grp_nodes):
+                nid = n["id"]
+                if nid in cached:
+                    c = cached[nid]
+                    n["x"] = round(c["x"], 1)
+                    n["y"] = round(c["y"], 1)
+                    n["z"] = round(c["z"], 1)
+                else:
+                    if K == 1:
+                        rx, rz = 0.0, 0.0
+                    else:
+                        r = r_max * math.sqrt((idx + 0.5) / K)
+                        theta = idx * 2.399963  # Ângulo áureo em radianos (~137.5°)
+                        rx = r * math.cos(theta)
+                        rz = r * math.sin(theta)
+
+                    n["x"] = round(centroid["x"] + rx, 1)
+                    n["y"] = round(centroid["y"] + y_offset, 1)
+                    n["z"] = round(centroid["z"] + rz, 1)
+
+                n["fx"] = n["x"]
+                n["fy"] = n["y"]
+                n["fz"] = n["z"]
+
+        # Etapa 2: Relaxamento com Restrições (anti-colisão, afinidade e confinamento)
+        new_nodes_exist = any(n["id"] not in cached for n in nodes)
+        if new_nodes_exist:
+            for _ in range(25):
+                # Força repulsiva anti-colisão dentro do mesmo andar e região
+                for (reg, lvl), grp in groups.items():
+                    for i in range(len(grp)):
+                        for j in range(i + 1, len(grp)):
+                            ni, nj = grp[i], grp[j]
+                            if ni["id"] in cached and nj["id"] in cached:
+                                continue
+                            dx = nj["x"] - ni["x"]
+                            dz = nj["z"] - ni["z"]
+                            dist = math.hypot(dx, dz)
+                            min_d = 48.0
+                            if 0.001 < dist < min_d:
+                                push = (min_d - dist) / dist * 0.4
+                                px = dx * push
+                                pz = dz * push
+                                if nj["id"] not in cached:
+                                    nj["x"] += px
+                                    nj["z"] += pz
+                                if ni["id"] not in cached:
+                                    ni["x"] -= px
+                                    ni["z"] -= pz
+
+                # Afinidade semântica suave ao longo de arestas
+                for edge in edges:
+                    s_id = edge.get("source")
+                    t_id = edge.get("target")
+                    ns = node_by_id.get(s_id)
+                    nt = node_by_id.get(t_id)
+                    if ns and nt and ns.get("region") == nt.get("region"):
+                        dx = nt["x"] - ns["x"]
+                        dz = nt["z"] - ns["z"]
+                        dist = math.hypot(dx, dz)
+                        if dist > 60.0:
+                            pull = 0.02
+                            if nt["id"] not in cached:
+                                nt["x"] -= dx * pull
+                                nt["z"] -= dz * pull
+                            if ns["id"] not in cached:
+                                ns["x"] += dx * pull
+                                ns["z"] += dz * pull
+
+                # Confinamento rígido (Clamping) aos limites da Bounding Box
+                for n in nodes:
+                    if n["id"] in cached:
+                        continue
+                    reg = n.get("region")
+                    box = boxes_map.get(reg)
+                    if box:
+                        cx = box["centroid"]["x"]
+                        cy = box["centroid"]["y"]
+                        cz = box["centroid"]["z"]
+                        hw = (box["dimensions"]["width"] / 2.0) * 0.85
+                        hd = (box["dimensions"]["depth"] / 2.0) * 0.85
+                        hh = (box["dimensions"]["height"] / 2.0) * 0.90
+                        n["x"] = max(cx - hw, min(cx + hw, n["x"]))
+                        n["y"] = max(cy - hh, min(cy + hh, n["y"]))
+                        n["z"] = max(cz - hd, min(cz + hd, n["z"]))
+
+            for n in nodes:
+                n["x"] = round(n["x"], 1)
+                n["y"] = round(n["y"], 1)
+                n["z"] = round(n["z"], 1)
+                n["fx"] = n["x"]
+                n["fy"] = n["y"]
+                n["fz"] = n["z"]
+
+        # Etapa 3: Persistência no cache SQLite
+        if project_id and nodes:
+            try:
+                to_save = {n["id"]: {"x": n["x"], "y": n["y"], "z": n["z"]} for n in nodes}
+                self.index_service.save_spatial_positions(project_id, scope_id, to_save)
+            except Exception as e:
+                logger.warning(f"Erro ao persistir posições espaciais para {scope_id}: {e}")
+
+        return nodes
 
     def get_macro_topology(self, project_id: str) -> Dict[str, Any]:
         """
@@ -426,7 +595,8 @@ class TopologyEngineService:
                         "count": cnt
                     })
 
-            bounding_boxes = self.compute_territorial_bounding_boxes(nodes)
+            bounding_boxes = self.compute_territorial_bounding_boxes(nodes, include_ghost_regions=False)
+            self.compute_deterministic_base_positions(nodes, edges, bounding_boxes, project_id=project_id, scope_id="macro")
 
             return {
                 "nodes": nodes,
@@ -450,12 +620,13 @@ class TopologyEngineService:
         parent_scope: Optional[str] = None
     ) -> Dict[str, Any]:
         """
-        Retorna a visualização de escopo exclusivo (drill-down) dentro de um componente ou commit específico,
-        ocultando nós externos e exibindo apenas arquivos diretos e subdiretórios como nós,
-        juntamente com suas relações internas.
+        Retorna a visualização de escopo exclusivo (drill-down) dentro de um componente, arquivo ou commit,
+        ocultando nós externos e exibindo apenas elementos e relações daquele escopo.
         """
         if component_id.startswith("commit:"):
             return self.get_commit_scope(project_id, component_id, parent_scope=parent_scope)
+        if component_id.startswith("file:"):
+            return self.get_file_scope(project_id, component_id, parent_scope=parent_scope)
 
         with self.index_service.get_connection() as conn:
             cursor = conn.cursor()
@@ -642,7 +813,8 @@ class TopologyEngineService:
                         "count": cnt
                     })
 
-            bounding_boxes = self.compute_territorial_bounding_boxes(nodes)
+            bounding_boxes = self.compute_territorial_bounding_boxes(nodes, include_ghost_regions=True)
+            self.compute_deterministic_base_positions(nodes, edges, bounding_boxes, project_id=project_id, scope_id=component_id)
 
             return {
                 "project_id": project_id,
@@ -655,6 +827,319 @@ class TopologyEngineService:
                     "total_files": len(descendant_files),
                     "direct_files_count": len(direct_files),
                     "subcomponents_count": len(sub_dirs_files),
+                    "relations_count": len(edges),
+                    "regions": region_counts,
+                    "regions_list": regions_list,
+                    "bounding_boxes_count": len(bounding_boxes)
+                }
+            }
+
+    def get_file_scope(
+        self,
+        project_id: str,
+        file_id_or_path: str,
+        parent_scope: Optional[str] = None
+    ) -> Dict[str, Any]:
+        """
+        Retorna o escopo Micro (Código Atômico) de um arquivo específico.
+        Exibe funções, métodos, rotas, tabelas e componentes internos do arquivo,
+        conectando chamadas internas e pontes de arquivos externos (callers/callees).
+        """
+        clean_path = file_id_or_path.replace("file:", "").strip("/")
+        with self.index_service.get_connection() as conn:
+            cursor = conn.cursor()
+            file_rec = cursor.execute("""
+                SELECT f.id, f.relative_path, f.language, f.file_type, f.size_bytes,
+                       COALESCE(f.region, 'backend') as region,
+                       COALESCE(f.level, 0) as level,
+                       COALESCE(c.commit_count, 0) as commit_count,
+                       COALESCE(c.lines_added, 0) as lines_added,
+                       COALESCE(c.lines_deleted, 0) as lines_deleted,
+                       COALESCE(c.risk_score, 0.0) as risk_score,
+                       COALESCE(c.risk_level, 'low') as risk_level
+                FROM files f
+                LEFT JOIN git_file_churn c ON f.project_id = c.project_id AND f.relative_path = c.relative_path
+                WHERE f.project_id = ? AND f.relative_path = ?
+            """, (project_id, clean_path)).fetchone()
+
+            if not file_rec:
+                return {
+                    "project_id": project_id,
+                    "component_id": f"file:{clean_path}",
+                    "breadcrumbs": [
+                        {"id": "macro", "label": "Topologia Macro"},
+                        {"id": f"file:{clean_path}", "label": Path(clean_path).name, "is_file": True}
+                    ],
+                    "nodes": [],
+                    "edges": [],
+                    "bounding_boxes": [],
+                    "stats": {"symbols_count": 0, "relations_count": 0}
+                }
+
+            file_id = file_rec["id"]
+            file_region_info = self.classify_region(clean_path, file_type=file_rec["file_type"], language=file_rec["language"])
+            file_reg = file_region_info["region"]
+
+            symbols = cursor.execute("""
+                SELECT id, file_id, name, symbol_type, signature, line_start, line_end
+                FROM symbols
+                WHERE file_id = ?
+                ORDER BY line_start ASC
+            """, (file_id,)).fetchall()
+
+            nodes: List[Dict[str, Any]] = []
+            symbol_id_to_node_id: Dict[int, str] = {}
+            symbol_name_to_node_id: Dict[str, str] = {}
+
+            if symbols:
+                for s in symbols:
+                    stype = s["symbol_type"]
+                    name = s["name"]
+                    s_id_str = f"symbol:{clean_path}#{name}"
+                    symbol_id_to_node_id[s["id"]] = s_id_str
+                    symbol_name_to_node_id[name] = s_id_str
+
+                    if stype in ("route", "export", "template", "component", "endpoint"):
+                        sym_level = 0
+                    elif stype in ("table", "model", "schema", "entity"):
+                        sym_level = 2
+                    else:
+                        sym_level = 1
+
+                    lines_count = (s["line_end"] - s["line_start"] + 1) if (s["line_start"] and s["line_end"]) else 0
+                    nodes.append({
+                        "id": s_id_str,
+                        "name": name,
+                        "label": name,
+                        "type": stype,
+                        "symbol_type": stype,
+                        "scope_level": "micro",
+                        "is_atomic": True,
+                        "parent_id": f"file:{clean_path}",
+                        "file_path": clean_path,
+                        "signature": s["signature"],
+                        "line_start": s["line_start"],
+                        "line_end": s["line_end"],
+                        "level": sym_level,
+                        "status": "completed",
+                        "region": file_reg,
+                        "region_label": file_region_info["label"],
+                        "region_color": file_region_info["color"],
+                        "region_centroid": file_region_info["centroid"],
+                        "box_id": file_reg,
+                        "metrics": {
+                            "line_start": s["line_start"],
+                            "line_end": s["line_end"],
+                            "lines_count": lines_count
+                        }
+                    })
+            else:
+                nodes.append({
+                    "id": f"file:{clean_path}",
+                    "name": Path(clean_path).name,
+                    "label": Path(clean_path).name,
+                    "type": "file",
+                    "scope_level": "micro",
+                    "is_atomic": False,
+                    "parent_id": None,
+                    "file_path": clean_path,
+                    "level": file_rec.get("level", 1),
+                    "status": "completed",
+                    "region": file_reg,
+                    "region_label": file_region_info["label"],
+                    "region_color": file_region_info["color"],
+                    "region_centroid": file_region_info["centroid"],
+                    "box_id": file_reg,
+                    "metrics": dict(file_rec)
+                })
+
+            edges: List[Dict[str, Any]] = []
+            seen_edge_ids = set()
+
+            classes = [n for n in nodes if n.get("type") in ("class", "trait", "interface")]
+            methods = [n for n in nodes if n.get("type") in ("method", "function")]
+            routes = [n for n in nodes if n.get("type") in ("route", "endpoint")]
+
+            if classes and methods:
+                main_class = classes[0]
+                for m in methods:
+                    eid = f"internal:{main_class['id']}->{m['id']}:declares"
+                    if eid not in seen_edge_ids:
+                        seen_edge_ids.add(eid)
+                        edges.append({
+                            "id": eid,
+                            "source": main_class["id"],
+                            "target": m["id"],
+                            "type": "declares",
+                            "label": "declares",
+                            "is_bridge": False,
+                            "is_cross_region": False,
+                            "confidence_level": 1,
+                            "confidence_label": "Confirmada",
+                            "evidence_text": "Declaração na AST"
+                        })
+
+            if routes and methods:
+                for r in routes:
+                    for m in methods:
+                        if m["name"].lower() in r["name"].lower() or "action" in r["name"].lower():
+                            eid = f"internal:{r['id']}->{m['id']}:handles"
+                            if eid not in seen_edge_ids:
+                                seen_edge_ids.add(eid)
+                                edges.append({
+                                    "id": eid,
+                                    "source": r["id"],
+                                    "target": m["id"],
+                                    "type": "handles",
+                                    "label": "handles",
+                                    "is_bridge": False,
+                                    "is_cross_region": False,
+                                    "confidence_level": 2,
+                                    "confidence_label": "Inferida",
+                                    "evidence_text": "Convenção de Rota -> Ação"
+                                })
+
+            down_rels = cursor.execute("""
+                SELECT r.id as r_id, r.target_name, r.relation_type, r.confidence,
+                       f.relative_path as tgt_path, COALESCE(f.region, 'backend') as tgt_region, COALESCE(f.level, 0) as tgt_level
+                FROM relations r
+                JOIN files f ON r.target_file_id = f.id
+                WHERE r.source_file_id = ? AND r.target_file_id != ? AND r.confidence = 'resolved' AND r.is_external = 0
+            """, (file_id, file_id)).fetchall()
+
+            ext_bridge_nodes = {}
+            for dr in down_rels:
+                tgt_p = dr["tgt_path"]
+                bridge_id = f"file:{tgt_p}"
+                if bridge_id not in ext_bridge_nodes:
+                    reg_info = self.classify_region(tgt_p)
+                    ext_bridge_nodes[bridge_id] = {
+                        "id": bridge_id,
+                        "name": Path(tgt_p).name,
+                        "label": Path(tgt_p).name,
+                        "type": "file",
+                        "scope_level": "meso",
+                        "is_atomic": False,
+                        "is_bridge": True,
+                        "file_path": tgt_p,
+                        "level": dr["tgt_level"],
+                        "status": "completed",
+                        "region": reg_info["region"],
+                        "region_label": reg_info["label"],
+                        "region_color": reg_info["color"],
+                        "region_centroid": reg_info["centroid"],
+                        "box_id": reg_info["region"],
+                        "metrics": {"is_bridge": True}
+                    }
+
+                src_id = symbol_name_to_node_id.get(dr["target_name"]) or (classes[0]["id"] if classes else nodes[0]["id"])
+                eid = f"bridge:{src_id}->{bridge_id}:{dr['relation_type']}"
+                if eid not in seen_edge_ids:
+                    seen_edge_ids.add(eid)
+                    is_cross = (file_reg != ext_bridge_nodes[bridge_id]["region"])
+                    edges.append({
+                        "id": eid,
+                        "source": src_id,
+                        "target": bridge_id,
+                        "type": dr["relation_type"],
+                        "label": dr["relation_type"],
+                        "is_bridge": True,
+                        "is_cross_region": is_cross,
+                        "cross_regions": [file_reg, ext_bridge_nodes[bridge_id]["region"]] if is_cross else [],
+                        "confidence_level": 1,
+                        "confidence_label": "Confirmada",
+                        "evidence_text": f"Chamada externa AST: {dr['relation_type']}"
+                    })
+
+            up_rels = cursor.execute("""
+                SELECT r.id as r_id, r.target_name, r.relation_type, r.confidence,
+                       f.relative_path as src_path, COALESCE(f.region, 'backend') as src_region, COALESCE(f.level, 0) as src_level
+                FROM relations r
+                JOIN files f ON r.source_file_id = f.id
+                WHERE r.target_file_id = ? AND r.source_file_id != ? AND r.confidence = 'resolved' AND r.is_external = 0
+            """, (file_id, file_id)).fetchall()
+
+            for ur in up_rels:
+                src_p = ur["src_path"]
+                bridge_id = f"file:{src_p}"
+                if bridge_id not in ext_bridge_nodes:
+                    reg_info = self.classify_region(src_p)
+                    ext_bridge_nodes[bridge_id] = {
+                        "id": bridge_id,
+                        "name": Path(src_p).name,
+                        "label": Path(src_p).name,
+                        "type": "file",
+                        "scope_level": "meso",
+                        "is_atomic": False,
+                        "is_bridge": True,
+                        "file_path": src_p,
+                        "level": ur["src_level"],
+                        "status": "completed",
+                        "region": reg_info["region"],
+                        "region_label": reg_info["label"],
+                        "region_color": reg_info["color"],
+                        "region_centroid": reg_info["centroid"],
+                        "box_id": reg_info["region"],
+                        "metrics": {"is_bridge": True}
+                    }
+
+                tgt_id = symbol_name_to_node_id.get(ur["target_name"]) or (classes[0]["id"] if classes else nodes[0]["id"])
+                eid = f"bridge:{bridge_id}->{tgt_id}:{ur['relation_type']}"
+                if eid not in seen_edge_ids:
+                    seen_edge_ids.add(eid)
+                    is_cross = (file_reg != ext_bridge_nodes[bridge_id]["region"])
+                    edges.append({
+                        "id": eid,
+                        "source": bridge_id,
+                        "target": tgt_id,
+                        "type": ur["relation_type"],
+                        "label": ur["relation_type"],
+                        "is_bridge": True,
+                        "is_cross_region": is_cross,
+                        "cross_regions": [ext_bridge_nodes[bridge_id]["region"], file_reg] if is_cross else [],
+                        "confidence_level": 1,
+                        "confidence_label": "Confirmada",
+                        "evidence_text": f"Consumo externo AST: {ur['relation_type']}"
+                    })
+
+            all_nodes = nodes + list(ext_bridge_nodes.values())
+            bounding_boxes = self.compute_territorial_bounding_boxes(all_nodes, include_ghost_regions=True)
+            self.compute_deterministic_base_positions(all_nodes, edges, bounding_boxes, project_id=project_id, scope_id=f"file:{clean_path}")
+
+            breadcrumbs = [{"id": "macro", "label": "Topologia Macro"}]
+            path_parts = clean_path.split("/")
+            accum = ""
+            for part in path_parts[:-1]:
+                accum = f"{accum}/{part}" if accum else part
+                breadcrumbs.append({"id": f"comp:{accum}", "label": part})
+            breadcrumbs.append({"id": f"file:{clean_path}", "label": path_parts[-1], "is_file": True})
+
+            region_counts = {}
+            for n in all_nodes:
+                reg = n.get("region") or "backend"
+                region_counts[reg] = region_counts.get(reg, 0) + 1
+
+            regions_list = []
+            for reg, cnt in sorted(region_counts.items(), key=lambda x: x[1], reverse=True):
+                sample = next((n for n in all_nodes if n.get("region") == reg), None)
+                regions_list.append({
+                    "id": reg,
+                    "label": sample.get("region_label", reg.capitalize()) if sample else reg.capitalize(),
+                    "color": sample.get("region_color", "#10b981") if sample else "#10b981",
+                    "count": cnt
+                })
+
+            return {
+                "project_id": project_id,
+                "component_id": f"file:{clean_path}",
+                "breadcrumbs": breadcrumbs,
+                "nodes": all_nodes,
+                "edges": edges,
+                "bounding_boxes": bounding_boxes,
+                "stats": {
+                    "total_symbols": len(symbols),
+                    "atomic_nodes_count": len(nodes),
+                    "bridge_nodes_count": len(ext_bridge_nodes),
                     "relations_count": len(edges),
                     "regions": region_counts,
                     "regions_list": regions_list,
@@ -839,13 +1324,15 @@ class TopologyEngineService:
                 "label": f"🌿 Commit {short_hash}"
             })
 
-            bounding_boxes = self.compute_territorial_bounding_boxes(file_nodes)
+            bounding_boxes = self.compute_territorial_bounding_boxes(file_nodes, include_ghost_regions=True)
 
             # Calcula o centróide do Ápice Superior (Mothership) centralizado acima dos prismas afetados
-            if bounding_boxes:
-                avg_x = sum(b["centroid"]["x"] for b in bounding_boxes) / len(bounding_boxes)
-                max_y = max(b["centroid"]["y"] + (b["dimensions"]["height"] / 2) for b in bounding_boxes)
-                avg_z = sum(b["centroid"]["z"] for b in bounding_boxes) / len(bounding_boxes)
+            active_boxes = [b for b in bounding_boxes if not b.get("is_ghost")]
+            boxes_to_use = active_boxes if active_boxes else bounding_boxes
+            if boxes_to_use:
+                avg_x = sum(b["centroid"]["x"] for b in boxes_to_use) / len(boxes_to_use)
+                max_y = max(b["centroid"]["y"] + (b["dimensions"]["height"] / 2) for b in boxes_to_use)
+                avg_z = sum(b["centroid"]["z"] for b in boxes_to_use) / len(boxes_to_use)
                 commit_centroid = {
                     "x": round(avg_x, 1),
                     "y": round(max_y + 160, 1),
@@ -864,6 +1351,14 @@ class TopologyEngineService:
                 commit_centroid = {"x": 0, "y": 240, "z": 80}
 
             commit_node["region_centroid"] = commit_centroid
+            commit_node["x"] = commit_centroid["x"]
+            commit_node["y"] = commit_centroid["y"]
+            commit_node["z"] = commit_centroid["z"]
+            commit_node["fx"] = commit_centroid["x"]
+            commit_node["fy"] = commit_centroid["y"]
+            commit_node["fz"] = commit_centroid["z"]
+
+            self.compute_deterministic_base_positions(file_nodes, edges, bounding_boxes, project_id=project_id, scope_id=f"commit:{full_hash}")
 
             nodes = [commit_node] + sorted(file_nodes, key=lambda n: n["name"])
 
@@ -1318,14 +1813,21 @@ class TopologyEngineService:
                 rp = nr["relative_path"]
                 file_path_by_id[fid] = rp
                 is_root = (fid in start_fids)
+                reg_info = self.classify_region(rp, file_type=nr["file_type"], language=nr["language"])
                 nodes.append({
                     "id": f"file:{rp}",
                     "name": Path(rp).name,
                     "label": Path(rp).name,
                     "type": "file",
+                    "scope_level": "meso",
                     "is_root": is_root,
                     "level": 0 if is_root else 1,
                     "status": "completed",
+                    "region": reg_info["region"],
+                    "region_label": reg_info["label"],
+                    "region_color": reg_info["color"],
+                    "region_centroid": reg_info["centroid"],
+                    "box_id": reg_info["region"],
                     "metadata": dict(nr)
                 })
 
@@ -1338,22 +1840,70 @@ class TopologyEngineService:
                     eid = f"impact:file:{s_p}->file:{t_p}:{er['relation_type']}"
                     if eid not in seen_edges:
                         seen_edges.add(eid)
+                        r_type = er["relation_type"]
+                        conf_lvl = 2 if r_type in ("handles", "relates_to") else 1
+                        conf_lbl = "Inferida" if conf_lvl == 2 else "Confirmada"
+                        ev_txt = "Convenção determinística de framework" if conf_lvl == 2 else f"AST resolvida: {r_type}"
+                        s_reg = self.classify_region(s_p)["region"]
+                        t_reg = self.classify_region(t_p)["region"]
+                        is_cross = (s_reg != t_reg)
                         final_edges.append({
                             "id": eid,
                             "source": f"file:{s_p}",
                             "target": f"file:{t_p}",
-                            "type": er["relation_type"],
-                            "label": er["relation_type"]
+                            "type": r_type,
+                            "label": r_type,
+                            "is_cross_region": is_cross,
+                            "cross_regions": [s_reg, t_reg] if is_cross else [],
+                            "confidence_level": conf_lvl,
+                            "confidence_label": conf_lbl,
+                            "evidence_text": ev_txt
                         })
+
+            # Detecta e adiciona arestas de acoplamento temporal (Nível 3: Potencial)
+            if len(file_path_by_id) >= 2:
+                fps = list(file_path_by_id.values())
+                ph = ",".join("?" for _ in fps)
+                co_rows = cursor.execute(f"""
+                    SELECT file_a, file_b, co_commit_count
+                    FROM git_co_commits
+                    WHERE project_id = ? AND file_a IN ({ph}) AND file_b IN ({ph}) AND co_commit_count >= 2
+                """, [project_id] + fps + fps).fetchall()
+
+                for cr in co_rows:
+                    fa, fb, cnt = cr["file_a"], cr["file_b"], cr["co_commit_count"]
+                    cid = f"impact:cocommit:{fa}<->{fb}"
+                    if cid not in seen_edges and f"impact:cocommit:{fb}<->{fa}" not in seen_edges:
+                        seen_edges.add(cid)
+                        s_reg = self.classify_region(fa)["region"]
+                        t_reg = self.classify_region(fb)["region"]
+                        is_cross = (s_reg != t_reg)
+                        final_edges.append({
+                            "id": cid,
+                            "source": f"file:{fa}",
+                            "target": f"file:{fb}",
+                            "type": "comitado_junto",
+                            "label": f"co-commit ({cnt}x)",
+                            "is_cross_region": is_cross,
+                            "cross_regions": [s_reg, t_reg] if is_cross else [],
+                            "confidence_level": 3,
+                            "confidence_label": "Potencial",
+                            "evidence_text": f"Acoplamento temporal: {cnt} commits em conjunto no Git"
+                        })
+
+            bounding_boxes = self.compute_territorial_bounding_boxes(nodes, include_ghost_regions=True)
+            self.compute_deterministic_base_positions(nodes, final_edges, bounding_boxes, project_id=project_id, scope_id=f"impact:{root_id}")
 
             return {
                 "root_id": f"file:{root_path}",
                 "nodes": nodes,
                 "edges": final_edges,
+                "bounding_boxes": bounding_boxes,
                 "stats": {
                     "total_nodes": len(nodes),
                     "total_edges": len(final_edges),
-                    "depth_reached": depth
+                    "depth_reached": depth,
+                    "bounding_boxes_count": len(bounding_boxes)
                 }
             }
 

@@ -295,5 +295,77 @@ class TestTopologyEngine:
             assert "box_id" in sn
             assert sn["region"] in ("backend", "frontend", "database", "infra")
 
+    def test_08_file_micro_scope_and_atomic_code(self, temp_topology_env):
+        topo_svc = temp_topology_env["topology_service"]
+        proj_id = temp_topology_env["project_id"]
+
+        # Drill-down no arquivo OrderController.php (Micro Escopo)
+        file_scope = topo_svc.get_component_scope(proj_id, "file:app/Http/Controllers/OrderController.php")
+
+        assert file_scope["component_id"] == "file:app/Http/Controllers/OrderController.php"
+        bc = file_scope["breadcrumbs"]
+        assert bc[0]["id"] == "macro"
+        assert bc[-1]["id"] == "file:app/Http/Controllers/OrderController.php"
+        assert bc[-1].get("is_file") is True
+
+        nodes = file_scope["nodes"]
+        assert len(nodes) >= 1
+
+        # Deve conter símbolo atômico
+        atomic_nodes = [n for n in nodes if n.get("is_atomic")]
+        assert len(atomic_nodes) >= 1
+        class_node = atomic_nodes[0]
+        assert class_node["name"] == "OrderController"
+        assert class_node["scope_level"] == "micro"
+        assert "x" in class_node and "y" in class_node and "z" in class_node
+
+        # Deve conter nós pontes externos (OrderService.php chamado)
+        bridge_nodes = [n for n in nodes if n.get("is_bridge")]
+        assert any(bn["id"] == "file:app/Services/OrderService.php" for bn in bridge_nodes)
+
+        # Deve conter arestas com nível de confiança
+        edges = file_scope["edges"]
+        assert len(edges) >= 1
+        for e in edges:
+            assert "confidence_level" in e
+            assert e["confidence_level"] in (1, 2, 3, 4)
+            assert "confidence_label" in e
+
+        # Deve conter Bounding Boxes com Contexto Fantasma (Ghosting)
+        boxes = file_scope["bounding_boxes"]
+        assert len(boxes) >= 1
+        ghost_boxes = [b for b in boxes if b.get("is_ghost")]
+        active_boxes = [b for b in boxes if not b.get("is_ghost")]
+        assert len(active_boxes) >= 1
+        assert len(ghost_boxes) >= 1  # Contexto fantasma para outras regiões cardeais
+
+    def test_09_deterministic_layout_and_impact_confidence(self, temp_topology_env):
+        topo_svc = temp_topology_env["topology_service"]
+        proj_id = temp_topology_env["project_id"]
+
+        # 1. Macro nodes têm coordenadas determinísticas
+        macro = topo_svc.get_macro_topology(proj_id)
+        for n in macro["nodes"]:
+            assert "x" in n and "y" in n and "z" in n
+            assert "fx" in n and "fy" in n and "fz" in n
+
+        # 2. Impacto com Níveis de Confiança
+        impact = topo_svc.get_neighborhood_impact(
+            project_id=proj_id,
+            root_id="file:app/Http/Controllers/OrderController.php",
+            direction="both",
+            depth=2
+        )
+        assert len(impact["nodes"]) >= 2
+        assert len(impact["edges"]) >= 1
+        assert "bounding_boxes" in impact
+        assert len(impact["bounding_boxes"]) >= 1
+
+        for e in impact["edges"]:
+            assert "confidence_level" in e
+            assert e["confidence_level"] in (1, 2, 3, 4)
+            assert "confidence_label" in e
+            assert "evidence_text" in e
+
 
 

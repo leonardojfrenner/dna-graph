@@ -258,6 +258,8 @@ export const Tensor3DCanvas = ({
     const isCommit = node.type === 'commit' || node.id?.startsWith('commit:') || node.isCommit;
     const isFocalCommit = isCommit && (node.id === currentScope || currentScope?.startsWith('commit:'));
     const isStructural = node.type === 'structural_component';
+    const isAtomic = Boolean(node.is_atomic || node.scope_level === 'micro');
+    const isBridge = Boolean(node.is_bridge);
     const isHotspot = showHeatmap && (node.id.includes('_hotspot_') || node.metadata?.risk_level === 'critical');
     const isHighRisk = showHeatmap && (node.metadata?.risk_level === 'high');
 
@@ -269,27 +271,35 @@ export const Tensor3DCanvas = ({
       baseColor = '#ef4444';
     } else if (isHighRisk) {
       baseColor = '#f97316';
+    } else if (isAtomic) {
+      const st = (node.symbol_type || node.type || '').toLowerCase();
+      if (['class', 'interface', 'trait'].includes(st)) baseColor = '#10b981';
+      else if (['function', 'method'].includes(st)) baseColor = '#38bdf8';
+      else if (['route', 'endpoint'].includes(st)) baseColor = '#c084fc';
+      else if (['table', 'model', 'schema'].includes(st)) baseColor = '#f59e0b';
+      else if (['component', 'template'].includes(st)) baseColor = '#ec4899';
+    } else if (isBridge) {
+      baseColor = '#94a3b8';
     } else if (node.color) {
       baseColor = node.color;
     }
 
-    const radius = isFocalCommit ? 13 : isStructural ? 10 : isCommit ? 9 : 6;
+    const radius = isFocalCommit ? 13 : isStructural ? 10 : isCommit ? 9 : isAtomic ? 5.5 : isBridge ? 5.8 : 6.5;
 
     // Core Sphere
     const sphereGeo = new THREE.SphereGeometry(radius, 24, 24);
     const sphereMat = new THREE.MeshStandardMaterial({
       color: baseColor,
       emissive: baseColor,
-      emissiveIntensity: isFocalCommit ? 1.25 : isHotspot ? 0.95 : isCommit ? 0.85 : 0.45,
+      emissiveIntensity: isFocalCommit ? 1.25 : isHotspot ? 0.95 : isCommit ? 0.85 : isAtomic ? 0.6 : 0.45,
       roughness: 0.22,
-      metalness: isCommit ? 0.6 : 0.3
+      metalness: isCommit ? 0.6 : isAtomic ? 0.4 : 0.3
     });
     const sphere = new THREE.Mesh(sphereGeo, sphereMat);
     group.add(sphere);
 
-    // Orbit Rings: Dual Gyroscopic Rings for Commit Mothership, single for structural/hotspots
+    // Orbit Rings: Dual Gyroscopic Rings for Commit Mothership, single for structural/hotspots/bridge
     if (isCommit) {
-      // Ring 1: Equatorial Horizontal
       const ring1Geo = new THREE.RingGeometry(radius + 3, radius + 5.5, 36);
       const ring1Mat = new THREE.MeshBasicMaterial({
         color: '#c084fc',
@@ -301,7 +311,6 @@ export const Tensor3DCanvas = ({
       ring1.rotation.x = Math.PI / 2;
       group.add(ring1);
 
-      // Ring 2: Polar / Tilted Gyroscopic Ring
       const ring2Geo = new THREE.RingGeometry(radius + 7, radius + 9.5, 36);
       const ring2Mat = new THREE.MeshBasicMaterial({
         color: '#e9d5ff',
@@ -324,6 +333,17 @@ export const Tensor3DCanvas = ({
       const ring = new THREE.Mesh(ringGeo, ringMat);
       ring.rotation.x = Math.PI / 2;
       group.add(ring);
+    } else if (isBridge) {
+      const ringGeo = new THREE.RingGeometry(radius + 1.8, radius + 3.0, 32);
+      const ringMat = new THREE.MeshBasicMaterial({
+        color: '#38bdf8',
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.65
+      });
+      const ring = new THREE.Mesh(ringGeo, ringMat);
+      ring.rotation.x = Math.PI / 2;
+      group.add(ring);
     }
 
     // Outer Glow Aura
@@ -331,7 +351,7 @@ export const Tensor3DCanvas = ({
     const auraMat = new THREE.MeshBasicMaterial({
       color: isCommit ? '#c084fc' : baseColor,
       transparent: true,
-      opacity: isFocalCommit ? 0.45 : isHotspot ? 0.4 : isCommit ? 0.3 : 0.15,
+      opacity: isFocalCommit ? 0.45 : isHotspot ? 0.4 : isCommit ? 0.3 : isAtomic ? 0.2 : 0.15,
       wireframe: true
     });
     const aura = new THREE.Mesh(auraGeo, auraMat);
@@ -364,17 +384,23 @@ export const Tensor3DCanvas = ({
           ? (node.region_label || 'Módulo')
           : isCommit
           ? `Commit ${node.metadata?.short_hash || ''}`
+          : isAtomic
+          ? `[${node.symbol_type || node.type || 'símbolo'}]`
+          : isBridge
+          ? 'Ponte Externa'
           : node.type === 'file'
           ? (node.region_label || 'Arquivo')
           : (node.region_label || node.type || '')
       );
       const subLabel = isStructural && node.metrics?.files_count
         ? `${typeLabel} • ${node.metrics.files_count} arquivos`
+        : isAtomic && node.signature
+        ? (node.signature.length > 24 ? node.signature.slice(0, 22) + '...' : node.signature)
         : isCommit && node.metadata?.message
         ? (node.metadata.message.length > 20 ? node.metadata.message.slice(0, 18) + '...' : node.metadata.message)
         : typeLabel;
 
-      const sprite = createTextSprite(labelText, baseColor, isStructural ? 15 : isCommit ? 14 : 13, subLabel);
+      const sprite = createTextSprite(labelText, baseColor, isStructural ? 15 : isCommit ? 14 : isAtomic ? 12 : 13, subLabel);
       sprite.position.set(0, -radius - 7, 0);
       group.add(sprite);
     }
@@ -465,12 +491,16 @@ export const Tensor3DCanvas = ({
     rawBoxes.forEach((box) => {
       if (selectedRegionFilter !== 'all' && box.id !== selectedRegionFilter) return;
 
-      const regScale = currentScales[box.id] ?? 1.0;
+      const isGhost = Boolean(box.is_ghost);
+      const regScale = isGhost ? 1.0 : (currentScales[box.id] ?? 1.0);
       const C = box.centroid || { x: 0, y: 0, z: 0 };
       const W = (box.dimensions?.width || 380) * regScale;
       const H = (box.dimensions?.height || 360) * regScale;
       const D = (box.dimensions?.depth || 320) * regScale;
       const boxColor = box.color || resolveColor(box.id);
+      const hw = W / 2;
+      const hh = H / 2;
+      const hd = D / 2;
 
       const territoryGroup = new THREE.Group();
 
@@ -480,104 +510,106 @@ export const Tensor3DCanvas = ({
       const boxLineMat = new THREE.LineBasicMaterial({
         color: boxColor,
         transparent: true,
-        opacity: 0.35
+        opacity: isGhost ? 0.05 : 0.35
       });
       const boxWireframe = new THREE.LineSegments(edgesGeo, boxLineMat);
       boxWireframe.position.set(C.x, C.y, C.z);
       territoryGroup.add(boxWireframe);
 
-      // 2. Interactive Corner Handles (Quadros nos cantos para esticar e diminuir!)
-      const cornerSize = Math.max(16, Math.min(26, W * 0.055));
-      const hw = W / 2;
-      const hh = H / 2;
-      const hd = D / 2;
+      // 2. Interactive Corner Handles (Apenas para caixas ativas, não ghost)
+      if (!isGhost) {
+        const cornerSize = Math.max(16, Math.min(26, W * 0.055));
+        [
+          [-hw, -hh, -hd], [hw, -hh, -hd], [-hw, hh, -hd], [hw, hh, -hd],
+          [-hw, -hh, hd], [hw, -hh, hd], [-hw, hh, hd], [hw, hh, hd]
+        ].forEach(([cx, cy, cz], cIdx) => {
+          const cornerGeo = new THREE.BoxGeometry(cornerSize, cornerSize, cornerSize);
+          const cornerMat = new THREE.MeshStandardMaterial({
+            color: boxColor,
+            emissive: boxColor,
+            emissiveIntensity: 0.65,
+            roughness: 0.2,
+            metalness: 0.7,
+            transparent: true,
+            opacity: 0.95
+          });
+          const cornerMesh = new THREE.Mesh(cornerGeo, cornerMat);
+          cornerMesh.position.set(C.x + cx, C.y + cy, C.z + cz);
 
-      [
-        [-hw, -hh, -hd], [hw, -hh, -hd], [-hw, hh, -hd], [hw, hh, -hd],
-        [-hw, -hh, hd], [hw, -hh, hd], [-hw, hh, hd], [hw, hh, hd]
-      ].forEach(([cx, cy, cz], cIdx) => {
-        // Outer interactive cube
-        const cornerGeo = new THREE.BoxGeometry(cornerSize, cornerSize, cornerSize);
-        const cornerMat = new THREE.MeshStandardMaterial({
-          color: boxColor,
-          emissive: boxColor,
-          emissiveIntensity: 0.65,
-          roughness: 0.2,
-          metalness: 0.7,
-          transparent: true,
-          opacity: 0.95
+          cornerMesh.name = `corner_handle_${box.id}_${cIdx}`;
+          cornerMesh.userData = {
+            isCornerHandle: true,
+            regionId: box.id,
+            regionLabel: box.label,
+            cornerIndex: cIdx,
+            centroid: C,
+            currentScale: regScale,
+            defaultMatColor: boxColor,
+            cornerOffset: { x: cx, y: cy, z: cz }
+          };
+
+          const cornerEdge = new THREE.LineSegments(
+            new THREE.EdgesGeometry(cornerGeo),
+            new THREE.LineBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.85 })
+          );
+          cornerMesh.add(cornerEdge);
+
+          territoryGroup.add(cornerMesh);
+          cornerHandlesRef.current.push(cornerMesh);
         });
-        const cornerMesh = new THREE.Mesh(cornerGeo, cornerMat);
-        cornerMesh.position.set(C.x + cx, C.y + cy, C.z + cz);
+      }
 
-        // Metadata for interactive raycasting and resizing
-        cornerMesh.name = `corner_handle_${box.id}_${cIdx}`;
-        cornerMesh.userData = {
-          isCornerHandle: true,
-          regionId: box.id,
-          regionLabel: box.label,
-          cornerIndex: cIdx,
-          centroid: C,
-          currentScale: regScale,
-          defaultMatColor: boxColor,
-          cornerOffset: { x: cx, y: cy, z: cz }
-        };
-
-        // Inner glowing border wireframe
-        const cornerEdge = new THREE.LineSegments(
-          new THREE.EdgesGeometry(cornerGeo),
-          new THREE.LineBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.85 })
-        );
-        cornerMesh.add(cornerEdge);
-
-        territoryGroup.add(cornerMesh);
-        cornerHandlesRef.current.push(cornerMesh);
-      });
-
-      // 3. Top Header Billboard Label (Nome da Região no topo do prisma)
+      // 3. Top Header Billboard Label
+      const subtitle = isGhost
+        ? 'Contexto Fantasma • Orientação Cardeal'
+        : `Escala ${regScale.toFixed(2)}x • ${box.nodes_count || 0} nós • [Canto: Arraste para esticar]`;
       const headerSprite = createHeaderSprite(
-        box.label.toUpperCase(),
+        isGhost ? `${box.label.toUpperCase()} (EXTERNO)` : box.label.toUpperCase(),
         boxColor,
-        `Escala ${regScale.toFixed(2)}x • ${box.nodes_count || 0} nós • [Canto: Arraste para esticar]`
+        subtitle
       );
+      if (isGhost && headerSprite.material) {
+        headerSprite.material.opacity = 0.35;
+      }
       headerSprite.position.set(C.x, C.y + hh + 22, C.z);
       territoryGroup.add(headerSprite);
 
-      // 4. Horizontal Level Planes (Andares Nível 0, Nível 1, Nível 2)
-      const levels = box.levels || [
-        { level: 0, label: "Nível 0: Entrada & Rotas", y: C.y + 110 },
-        { level: 1, label: "Nível 1: Controllers & Regras", y: C.y },
-        { level: 2, label: "Nível 2: Dados & Persistência", y: C.y - 110 }
-      ];
-
-      levels.forEach((lvl) => {
-        const yOffset = lvl.level === 0 ? 110 : lvl.level === 1 ? 0 : -110;
-        const levelY = C.y + (yOffset * regScale);
-
-        const pts = [
-          new THREE.Vector3(C.x - hw, levelY, C.z - hd),
-          new THREE.Vector3(C.x + hw, levelY, C.z - hd),
-          new THREE.Vector3(C.x + hw, levelY, C.z + hd),
-          new THREE.Vector3(C.x - hw, levelY, C.z + hd),
-          new THREE.Vector3(C.x - hw, levelY, C.z - hd)
+      // 4. Horizontal Level Planes (Apenas para caixas ativas)
+      if (!isGhost) {
+        const levels = box.levels || [
+          { level: 0, label: "Nível 0: Entrada & Rotas", y: C.y + 110 },
+          { level: 1, label: "Nível 1: Controllers & Regras", y: C.y },
+          { level: 2, label: "Nível 2: Dados & Persistência", y: C.y - 110 }
         ];
-        const planeGeo = new THREE.BufferGeometry().setFromPoints(pts);
-        const planeMat = new THREE.LineDashedMaterial({
-          color: boxColor,
-          dashSize: 8,
-          gapSize: 6,
-          transparent: true,
-          opacity: 0.25
-        });
-        const planeLine = new THREE.Line(planeGeo, planeMat);
-        planeLine.computeLineDistances();
-        territoryGroup.add(planeLine);
 
-        // Nível Tag Sprite na borda
-        const lvlSprite = createLevelSprite(lvl.label, boxColor);
-        lvlSprite.position.set(C.x - hw - 22, levelY, C.z - hd);
-        territoryGroup.add(lvlSprite);
-      });
+        levels.forEach((lvl) => {
+          const yOffset = lvl.level === 0 ? 110 : lvl.level === 1 ? 0 : -110;
+          const levelY = C.y + (yOffset * regScale);
+
+          const pts = [
+            new THREE.Vector3(C.x - hw, levelY, C.z - hd),
+            new THREE.Vector3(C.x + hw, levelY, C.z - hd),
+            new THREE.Vector3(C.x + hw, levelY, C.z + hd),
+            new THREE.Vector3(C.x - hw, levelY, C.z + hd),
+            new THREE.Vector3(C.x - hw, levelY, C.z - hd)
+          ];
+          const planeGeo = new THREE.BufferGeometry().setFromPoints(pts);
+          const planeMat = new THREE.LineDashedMaterial({
+            color: boxColor,
+            dashSize: 8,
+            gapSize: 6,
+            transparent: true,
+            opacity: 0.25
+          });
+          const planeLine = new THREE.Line(planeGeo, planeMat);
+          planeLine.computeLineDistances();
+          territoryGroup.add(planeLine);
+
+          const lvlSprite = createLevelSprite(lvl.label, boxColor);
+          lvlSprite.position.set(C.x - hw - 22, levelY, C.z - hd);
+          territoryGroup.add(lvlSprite);
+        });
+      }
 
       boxesGroup.add(territoryGroup);
     });
@@ -651,23 +683,39 @@ export const Tensor3DCanvas = ({
         };
       }
 
+      // If backend already computed deterministic 3D positions (x, y, z):
+      if (n.x !== undefined && n.y !== undefined && n.z !== undefined) {
+        const scaledX = centroid.x + (n.x - centroid.x) * regScale;
+        const scaledY = centroid.y + (n.y - centroid.y) * regScale;
+        const scaledZ = centroid.z + (n.z - centroid.z) * regScale;
+        return {
+          ...n,
+          regScale,
+          targetY: scaledY,
+          x: scaledX,
+          y: scaledY,
+          z: scaledZ
+        };
+      }
+
+      // Fallback: deterministic spiral offset if x, y, z were missing (no Math.random())
       const levelYOffset = level === 0 ? 110 : level === 1 ? 0 : -110;
       const targetY = centroid.y + (levelYOffset * regScale);
 
-      const maxHalfW = Math.max(60, ((bInfo?.dimensions?.width || 380) * regScale * 0.35));
-      const maxHalfD = Math.max(50, ((bInfo?.dimensions?.depth || 320) * regScale * 0.35));
-
-      const jitterX = (Math.random() - 0.5) * 2 * maxHalfW;
-      const jitterZ = (Math.random() - 0.5) * 2 * maxHalfD;
-      const jitterY = (Math.random() - 0.5) * 12;
+      let hash = 0;
+      for (let i = 0; i < (n.id || '').length; i++) {
+        hash = (hash * 31 + n.id.charCodeAt(i)) & 0xffffffff;
+      }
+      const angle = (Math.abs(hash) % 360) * (Math.PI / 180);
+      const radius = 60 + (Math.abs(hash >> 8) % 80);
 
       return {
         ...n,
         regScale,
         targetY,
-        x: centroid.x + jitterX,
-        y: targetY + jitterY,
-        z: centroid.z + jitterZ
+        x: centroid.x + Math.cos(angle) * radius * regScale,
+        y: targetY,
+        z: centroid.z + Math.sin(angle) * radius * regScale
       };
     });
 
@@ -797,26 +845,44 @@ export const Tensor3DCanvas = ({
       .graphData({ nodes: nodes3D, links: links3D })
       .nodeId('id')
       .nodeThreeObject(createNodeObject)
-      // Link properties
+      // Link properties with 4-level Evidence Confidence
       .linkColor((link) => {
         if (link.type === 'modifica') return '#c084fc';
         if (link.type === 'comitado_junto') return '#818cf8';
+        if (link.confidence_level === 1) return link.is_cross_region ? '#f43f5e' : '#38bdf8'; // Confirmada (AST)
+        if (link.confidence_level === 2) return '#6366f1'; // Inferida (Framework)
+        if (link.confidence_level === 3) return '#f59e0b'; // Potencial (Git / Co-commits)
+        if (link.confidence_level === 4) return '#f97316'; // Zona de Incerteza
         if (link.is_cross_region) return '#f43f5e';
         return '#38bdf8';
       })
-      .linkWidth((link) => (link.type === 'modifica' ? 3.2 : link.is_cross_region ? 2.8 : link.type === 'comitado_junto' ? 2.0 : 1.4))
+      .linkWidth((link) => {
+        if (link.type === 'modifica') return 3.2;
+        if (link.is_cross_region) return 2.8;
+        if (link.type === 'comitado_junto') return 2.0;
+        if (link.confidence_level === 1) return 2.2;
+        if (link.confidence_level === 2) return 1.8;
+        if (link.confidence_level === 3) return 1.5;
+        if (link.confidence_level === 4) return 1.2;
+        return 1.4;
+      })
       .linkOpacity(0.9)
       .linkCurvature((link) => (link.type === 'modifica' ? 0.22 : link.is_cross_region ? 0.28 : 0.05))
-      // Directional Luminous Particles for Bridges and Commits
+      // Directional Luminous Particles for Bridges, Commits and Potential links
       .linkDirectionalParticles((link) => {
         if (!showParticles) return 0;
         if (link.type === 'modifica') return 4;
         if (link.is_cross_region) return 3;
+        if (link.confidence_level === 3) return 2;
         return 0;
       })
-      .linkDirectionalParticleWidth((link) => (link.type === 'modifica' ? 4.0 : 3.5))
+      .linkDirectionalParticleWidth((link) => (link.type === 'modifica' ? 4.0 : link.confidence_level === 3 ? 2.5 : 3.5))
       .linkDirectionalParticleSpeed((link) => (link.type === 'modifica' ? 0.009 : 0.008))
-      .linkDirectionalParticleColor((link) => (link.type === 'modifica' ? '#f3e8ff' : '#fda4af'))
+      .linkDirectionalParticleColor((link) => {
+        if (link.type === 'modifica') return '#f3e8ff';
+        if (link.confidence_level === 3) return '#fef3c7';
+        return '#fda4af';
+      })
       .linkLabel((link) => {
         if (link.type === 'modifica') {
           return `<div style="background: rgba(15, 23, 42, 0.95); border: 1px solid #a855f7; padding: 4px 8px; border-radius: 8px; font-family: monospace; font-size: 11px; color: #e9d5ff;">
@@ -828,7 +894,26 @@ export const Tensor3DCanvas = ({
             ⚡ Co-commit frequente
           </div>`;
         }
-        return link.label || link.type || '';
+
+        let badge = '';
+        if (link.confidence_level === 1) {
+          badge = `<span style="background: rgba(16, 185, 129, 0.2); border: 1px solid #10b981; color: #34d399; padding: 1px 6px; border-radius: 4px; font-size: 10px; font-weight: bold;">🟢 Nível 1: Confirmada (AST)</span>`;
+        } else if (link.confidence_level === 2) {
+          badge = `<span style="background: rgba(99, 102, 241, 0.2); border: 1px solid #6366f1; color: #a5b4fc; padding: 1px 6px; border-radius: 4px; font-size: 10px; font-weight: bold;">🔵 Nível 2: Inferida</span>`;
+        } else if (link.confidence_level === 3) {
+          badge = `<span style="background: rgba(245, 158, 11, 0.2); border: 1px solid #f59e0b; color: #fde68a; padding: 1px 6px; border-radius: 4px; font-size: 10px; font-weight: bold;">🟡 Nível 3: Potencial</span>`;
+        } else if (link.confidence_level === 4) {
+          badge = `<span style="background: rgba(249, 115, 22, 0.2); border: 1px solid #f97316; color: #fdba74; padding: 1px 6px; border-radius: 4px; font-size: 10px; font-weight: bold;">🟠 Nível 4: Zona de Incerteza</span>`;
+        }
+
+        const relation = link.label || link.type || 'relação';
+        const evidence = link.evidence_text ? `<div style="margin-top: 4px; color: #94a3b8; font-size: 10px;">${link.evidence_text}</div>` : '';
+
+        return `<div style="background: rgba(15, 23, 42, 0.95); border: 1px solid rgba(255, 255, 255, 0.15); padding: 5px 8px; border-radius: 8px; font-family: monospace; font-size: 11px; color: #f8fafc; max-width: 260px;">
+          ${badge ? `<div style="margin-bottom: 3px;">${badge}</div>` : ''}
+          <div><strong style="color: #38bdf8;">${relation}</strong></div>
+          ${evidence}
+        </div>`;
       })
       // Node Drag Handler: PINS THE NODE PERMANENTLY, PREVENTING ANY ELASTIC SNAP-BACK
       .onNodeDrag((node) => {
@@ -864,7 +949,8 @@ export const Tensor3DCanvas = ({
           } else if (node.type === 'commit' || node.id?.startsWith('commit:')) {
             if (enterScopeRef.current) enterScopeRef.current(node.id);
           } else if (node.type === 'file' || node.id?.startsWith('file:')) {
-            if (investigateImpactRef.current) investigateImpactRef.current(node.id);
+            // Drill down into File Micro Scope (atomic functions, classes, tables, routes)
+            if (enterScopeRef.current) enterScopeRef.current(node.id);
           }
           return;
         }

@@ -337,6 +337,7 @@ export default function App() {
           database_id: selectedDbId,
           nodes: impactData.nodes,
           edges: impactData.edges,
+          bounding_boxes: impactData.bounding_boxes || [],
           stats: {
             nodes_count: impactData.nodes.length,
             relationships_count: impactData.edges.length,
@@ -344,7 +345,9 @@ export default function App() {
             in_progress: 0,
             pending: 0,
             blocked: 0,
-            completion_percentage: 100
+            completion_percentage: 100,
+            regions: impactData.stats?.regions || {},
+            regions_list: impactData.stats?.regions_list || []
           }
         });
         setIsImpactView(true);
@@ -366,6 +369,7 @@ export default function App() {
         database_id: selectedDbId,
         nodes: scopeData.nodes,
         edges: scopeData.edges,
+        bounding_boxes: scopeData.bounding_boxes || [],
         stats: {
           nodes_count: scopeData.nodes.length,
           relationships_count: scopeData.edges.length,
@@ -373,7 +377,9 @@ export default function App() {
           in_progress: 0,
           pending: 0,
           blocked: 0,
-          completion_percentage: 100
+          completion_percentage: 100,
+          regions: scopeData.stats?.regions || {},
+          regions_list: scopeData.stats?.regions_list || []
         }
       });
       setCurrentScope(componentId);

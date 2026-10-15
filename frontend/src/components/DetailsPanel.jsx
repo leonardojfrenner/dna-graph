@@ -15,7 +15,9 @@ import {
   Folder,
   FileText,
   Flame,
-  GitBranch
+  GitBranch,
+  Code,
+  FileCode
 } from 'lucide-react';
 
 export const DetailsPanel = ({
@@ -367,12 +369,46 @@ export const DetailsPanel = ({
       <div className="mt-3">
         <div className="flex items-center gap-2 mb-1.5">
           <span className="text-[9px] font-mono uppercase px-2 py-0.5 rounded-full bg-white/10 border border-white/20 text-slate-200 font-semibold tracking-wider">
-            {selectedNode.type}
+            {selectedNode.symbol_type ? `Símbolo: ${selectedNode.symbol_type}` : selectedNode.type}
           </span>
-          <span className="text-[9px] font-mono text-slate-400 uppercase">Nível {selectedNode.level}</span>
+          <span className="text-[9px] font-mono text-slate-400 uppercase">
+            {selectedNode.scope_level ? `Escopo ${selectedNode.scope_level}` : `Nível ${selectedNode.level}`}
+          </span>
         </div>
         <h3 className="text-sm font-bold text-white font-mono leading-tight uppercase tracking-wide break-words">{selectedNode.name}</h3>
       </div>
+
+      {/* Atomic Code Details Card */}
+      {(selectedNode.is_atomic || selectedNode.symbol_type) && (
+        <div className="mt-3.5 p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 font-mono text-xs shadow-inner">
+          <div className="flex items-center justify-between mb-2">
+            <span className="text-emerald-300 font-bold uppercase tracking-wider flex items-center gap-1.5">
+              <Code className="w-3.5 h-3.5 text-emerald-400" />
+              Símbolo Atômico ({selectedNode.symbol_type || 'código'})
+            </span>
+            {selectedNode.line_start && (
+              <span className="text-[10px] text-slate-400 font-semibold bg-black/40 px-2 py-0.5 rounded border border-white/5">
+                L{selectedNode.line_start}{selectedNode.line_end ? ` - L${selectedNode.line_end}` : ''}
+              </span>
+            )}
+          </div>
+          {selectedNode.signature && (
+            <div className="p-2 rounded bg-dark-900 border border-emerald-500/20 text-[11px] text-emerald-200 font-mono break-all mb-2 shadow-inner">
+              <code>{selectedNode.signature}</code>
+            </div>
+          )}
+          {selectedNode.file_path && (
+            <div className="text-[10px] text-slate-400 truncate" title={selectedNode.file_path}>
+              Arquivo: <span className="text-slate-200">{selectedNode.file_path}</span>
+            </div>
+          )}
+          {selectedNode.parent_id && (
+            <div className="text-[10px] text-slate-400 truncate mt-1" title={selectedNode.parent_id}>
+              Escopo Pai: <span className="text-cyan-300">{selectedNode.parent_id}</span>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Git Churn & Heatmap Card */}
       {selectedNode.metadata && (selectedNode.metadata.commit_count || selectedNode.metadata.risk_level) && (
@@ -452,10 +488,23 @@ export const DetailsPanel = ({
         )}
 
         {(selectedNode.type === 'structural_component' || selectedNode.id.startsWith('comp:')) && (
-          <div className="p-2.5 rounded-xl bg-cyan-500/10 border border-cyan-500/20 text-cyan-300 text-[11px] font-mono flex items-center gap-2">
-            <Folder className="w-3.5 h-3.5 text-cyan-400 flex-shrink-0" />
-            <span>Duplo-clique no nó no grafo para descer na topologia</span>
-          </div>
+          <button
+            onClick={() => onEnterScope && onEnterScope(selectedNode.id)}
+            className="w-full py-2 px-3 rounded-xl bg-cyan-900/50 hover:bg-cyan-800/70 text-cyan-200 border border-cyan-500/40 font-mono text-xs font-semibold flex items-center justify-center gap-2 transition-all cursor-pointer shadow-md active:scale-[0.98]"
+          >
+            <Folder className="w-3.5 h-3.5 text-cyan-400" />
+            <span>Descer na Topologia (Meso)</span>
+          </button>
+        )}
+
+        {(selectedNode.type === 'file' || selectedNode.id.startsWith('file:')) && (
+          <button
+            onClick={() => onEnterScope && onEnterScope(selectedNode.id)}
+            className="w-full py-2 px-3 rounded-xl bg-emerald-900/50 hover:bg-emerald-800/70 text-emerald-200 border border-emerald-500/40 font-mono text-xs font-semibold flex items-center justify-center gap-2 transition-all cursor-pointer shadow-md active:scale-[0.98]"
+          >
+            <FileCode className="w-3.5 h-3.5 text-emerald-400" />
+            <span>Mergulhar no Código Atômico (Micro)</span>
+          </button>
         )}
 
         {currentScope && (
@@ -477,7 +526,7 @@ export const DetailsPanel = ({
 
         <button
           onClick={() => onInvestigateImpact && onInvestigateImpact(selectedNode)}
-          className="w-full py-2 px-3 rounded-xl bg-white/5 hover:bg-white/10 text-slate-200 font-mono text-xs flex items-center justify-center gap-2 border border-white/10 transition-colors shadow-sm"
+          className="w-full py-2 px-3 rounded-xl bg-white/5 hover:bg-white/10 text-slate-200 font-mono text-xs flex items-center justify-center gap-2 border border-white/10 transition-colors shadow-sm cursor-pointer"
         >
           <ShieldAlert className="w-3.5 h-3.5 text-rose-400" />
           <span>🎯 Investigar Impacto (Blast Radius)</span>
@@ -513,7 +562,19 @@ export const DetailsPanel = ({
                   <ChevronRight className="w-3 h-3 text-slate-400 group-hover:translate-x-0.5 transition-transform flex-shrink-0" />
                   <span className="text-[11px] font-mono text-slate-200 truncate">{dep.name}</span>
                 </div>
-                <StatusBadge status={dep.status} showSymbolOnly={true} />
+                <div className="flex items-center gap-1.5 flex-shrink-0">
+                  {dep.confidence_level && (
+                    <span className={`text-[9px] px-1.5 py-0.5 rounded font-mono font-bold ${
+                      dep.confidence_level === 1 ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40' :
+                      dep.confidence_level === 2 ? 'bg-indigo-500/20 text-indigo-300 border border-indigo-500/40' :
+                      dep.confidence_level === 3 ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40' :
+                      'bg-orange-500/20 text-orange-300 border border-orange-500/40'
+                    }`}>
+                      N{dep.confidence_level}
+                    </span>
+                  )}
+                  <StatusBadge status={dep.status} showSymbolOnly={true} />
+                </div>
               </div>
             ))}
           </div>
@@ -542,7 +603,19 @@ export const DetailsPanel = ({
                   <ChevronRight className="w-3 h-3 text-rose-400 group-hover:translate-x-0.5 transition-transform flex-shrink-0" />
                   <span className="text-[11px] font-mono text-slate-200 truncate">{blk.name}</span>
                 </div>
-                <StatusBadge status={blk.status} showSymbolOnly={true} />
+                <div className="flex items-center gap-1.5 flex-shrink-0">
+                  {blk.confidence_level && (
+                    <span className={`text-[9px] px-1.5 py-0.5 rounded font-mono font-bold ${
+                      blk.confidence_level === 1 ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40' :
+                      blk.confidence_level === 2 ? 'bg-indigo-500/20 text-indigo-300 border border-indigo-500/40' :
+                      blk.confidence_level === 3 ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40' :
+                      'bg-orange-500/20 text-orange-300 border border-orange-500/40'
+                    }`}>
+                      N{blk.confidence_level}
+                    </span>
+                  )}
+                  <StatusBadge status={blk.status} showSymbolOnly={true} />
+                </div>
               </div>
             ))}
           </div>

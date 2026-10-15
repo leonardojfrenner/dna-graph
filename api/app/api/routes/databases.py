@@ -700,7 +700,8 @@ def get_macro_topology(database_id: str):
         project_id=project_id,
         nodes=res["nodes"],
         edges=res["edges"],
-        stats=res["stats"]
+        stats=res["stats"],
+        bounding_boxes=res.get("bounding_boxes", [])
     )
 
 @router.post("/{database_id}/topology/expand", response_model=TopologyExpandResponse)
@@ -755,7 +756,8 @@ def get_topology_impact(
         root_id=res["root_id"],
         nodes=res["nodes"],
         edges=res["edges"],
-        stats=res["stats"]
+        stats=res["stats"],
+        bounding_boxes=res.get("bounding_boxes", [])
     )
 
 @router.get("/{database_id}/topology/scope", response_model=TopologyScopeResponse)
@@ -777,7 +779,8 @@ def get_component_scope(
         breadcrumbs=res["breadcrumbs"],
         nodes=res["nodes"],
         edges=res["edges"],
-        stats=res["stats"]
+        stats=res["stats"],
+        bounding_boxes=res.get("bounding_boxes", [])
     )
 
 @router.get("/topology/scope", response_model=TopologyScopeResponse)

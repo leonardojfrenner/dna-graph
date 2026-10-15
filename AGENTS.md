@@ -242,9 +242,67 @@ Este arquivo serve como guia de contexto, regras de desenvolvimento e registro c
     - Tooltips dinâmicos em 3D ao passar o mouse nas arestas exibindo `🌿 Modificação Git: +X / -Y`.
     - Isenção do nó de commit no filtro por regiões, mantendo a nave-mãe sempre visível mesmo ao isolar uma região específica.
   - **Validação**: 27/27 testes aprovados no pytest e build do Vite concluído com sucesso (`✓ 2240 modules transformed`).
+- [x] **Fase 2.12: Revisão Arquitetural Mestra (Consenso Cognitivo v2.0)**:
+  - Documentação detalhada em [`plan/navegacao_topologica_multiescala_3d.md`](file:///c:/Users/leona/ws-antigravity/dna-graph/plan/navegacao_topologica_multiescala_3d.md).
+  - **A Tríade Fundamental de Desacoplamento**:
+    1. **Hierarquia**: Estrutura de contenção de arquivos (`Projeto -> Região -> Diretório -> Arquivo -> Função`).
+    2. **Topologia**: Grafo de relações reais de software (`import`, `chamada`, `herança`, `rota`, `banco`).
+    3. **Espacialização**: Projeção tridimensional (`X, Y, Z`, prismas, distâncias, câmera, LOD). A metáfora da cidade 3D serve ao grafo relacional, nunca forçando o modelo de dados.
+  - **Semântica dos Prismas**: Prismas 3D representam **exclusivamente regiões arquiteturais de alto nível** (`frontend`, `backend`, `database`, `infra`, `qa`), com diretórios e arquivos revelados progressivamente dentro deles para evitar o anti-padrão de caixas infinitas aninhadas na visão Macro.
+  - **Layout Determinístico em Duas Etapas**:
+    1. *Posição-Base Determinística*: coordenadas iniciais reproduzíveis baseadas em região, nível arquitetural vertical $Y$ e ordenação canônica lexicográfica.
+    2. *Organização por Restrições*: relaxamento com forças repulsivas anti-colisão, atração elástica por acoplamento semântico e confinamento rígido (*clamping*) dentro dos limites do prisma regional. Caching de posições no SQLite para estabilidade temporal e memória muscular.
+  - **Investigação de Impacto Evidencial (4 Níveis de Confiança)**:
+    - Nível 1: *Confirmada* (resolução direta por AST).
+    - Nível 2: *Inferida* (convenções de framework/rotas/views).
+    - Nível 3: *Potencial* (acoplamento temporal Git, injeção de dependência, pub/sub).
+    - Nível 4: *Zona de Incerteza* (código dinâmico, reflexão, eval, bibliotecas sem tipagem).
+  - **Ortogonalidade de Lentes Espectrais**: As 4 lentes (`Estrutural`, `Risco/Churn`, `Temporal/Git`, `Impacto/Blast Radius`) são perspectivas aplicáveis sobre o escopo ativo (`Macro`, `Meso` ou `Micro`), e não níveis de profundidade adicionais.
+  - **Orçamento de Performance Realista**: LOD por escopo, culling seletivo de rótulos por distância e frustum, e lazy loading de subgrafos.
+  - **Nova Sequência de Execução**:
+    1. *Semântica e Identidade dos Nós* (IDs estáveis, schemas unificados).
+    2. *Navegação entre Escopos* (contrato de estado, navegação fluida e histórico persistente).
+    3. *Layout Determinístico em Duas Etapas* (posições-base + relaxamento restrito + caching).
+    4. *Contexto Fantasma* (*Holographic Ghosting* atenuado com preservação de pontes cardeais).
+    5. *Investigação de Impacto com Níveis de Confiança*.
+    6. *Lentes Espectrais sobre o Escopo Ativo*.
+    7. *Refinamento Visual, LOD & Orçamento de Performance*.
+- [x] **Fase 2.13: Implementação da Navegação Topológica Multi-Escala 3D, Código Atômico Micro & Lentes Espectrais**:
+  - **Tríade de Desacoplamento no Backend & Schemas**:
+    - Atributos universais em `Node`: `scope_level` (`macro` | `meso` | `micro`), `parent_id`, `file_path`, `signature`, `symbol_type`, `line_start`, `line_end`, `is_atomic`, `is_ghost`, `x`, `y`, `z`, `fx`, `fy`, `fz`.
+    - Atributos universais em `Edge`: `confidence_level` (1..4), `confidence_label` (`Confirmada`, `Inferida`, `Potencial`, `Zona de Incerteza`), `evidence_text`, `is_bridge`.
+    - Respostas `TopologyMacroResponse`, `TopologyImpactResponse` e `TopologyScopeResponse` enriquecidas com `bounding_boxes` e `breadcrumbs`.
+  - **Persistência de Memória Espacial no SQLite**:
+    - Criada a tabela `spatial_positions` com chave composta `PRIMARY KEY(project_id, scope_id, node_id)`.
+    - Métodos atômicos `save_spatial_positions` e `get_spatial_positions` preservando posições calculadas entre renders e sessões.
+  - **Layout Determinístico em Duas Etapas**:
+    - Posição-base calculada via espiral áurea canônica por nível vertical $Y$ e região.
+    - Relaxamento determinístico de forças com 25 passos (anti-colisão, atração elástica por dependências semânticas e confinamento estrito no prisma regional).
+    - Caching automático no SQLite eliminando qualquer reorganização ou salto aleatório de nós.
+  - **Escopo Micro de Código Atômico ([`get_file_scope`](file:///c:/Users/leona/ws-antigravity/dna-graph/api/app/services/topology_engine_service.py))**:
+    - Extração e plotagem de funções, métodos, classes, rotas e tabelas a partir de `symbols` do SQLite ao selecionar ou dar duplo-clique em nós de arquivo.
+    - Conexões internas `declares` e `handles` entre símbolos do arquivo.
+    - Conexões pontes com arquivos upstream e downstream representados como nós satélites contextuais.
+  - **Contexto Fantasma (*Holographic Ghosting*)**:
+    - Bounding boxes e nós de regiões vizinhas inativas renderizados como wireframes translúcidos com opacidade 0.05 e rótulo HUD `Contexto Fantasma • Orientação Cardeal`.
+    - Alças de cantos desativadas nas caixas fantasma para focar edição exclusivamente na região ativa.
+  - **Investigação de Impacto Evidencial nos 4 Níveis de Confiança**:
+    - Nível 1: *Confirmada (AST)* - arestas ciano luminescentes sólidas com alta emissividade.
+    - Nível 2: *Inferida (Framework)* - traço índigo/azul denso com pulsação suave.
+    - Nível 3: *Potencial (Git Churn / Co-commits)* - arestas âmbar com partículas amarelas em trânsito.
+    - Nível 4: *Zona de Incerteza* - traço alaranjado/coral com alertas no painel.
+    - Tooltip HUD 3D ao passar o mouse nas arestas exibindo badge de nível, tipo da relação e evidência técnica observável.
+  - **Interface & Navegação Frontend (React + Three.js + Cytoscape)**:
+    - [Tensor3DCanvas.jsx](file:///c:/Users/leona/ws-antigravity/dna-graph/frontend/src/components/Tensor3DCanvas.jsx): Coordenadas determinísticas sem `Math.random()`, duplo-clique em nós de arquivos acionando drill-down Micro, anéis orbitais para bridges e esferas atômicas coloridas por tipo de símbolo.
+    - [DetailsPanel.jsx](file:///c:/Users/leona/ws-antigravity/dna-graph/frontend/src/components/DetailsPanel.jsx): Card exclusivo de Símbolo Atômico (assinatura de código, linhas, tipo, arquivo), botão "Mergulhar no Código Atômico (Micro)" para arquivos e badges de confiança `[N1]..[N4]` nas dependências.
+    - [NodeInspectionModal.jsx](file:///c:/Users/leona/ws-antigravity/dna-graph/frontend/src/components/NodeInspectionModal.jsx): Abertura direta do código-fonte e histórico ao inspecionar nós atômicos.
+  - **Suite de Testes & Validação**:
+    - **30 testes unitários passando com 100% de sucesso** no pytest (`test_git_analyzer_service.py`, `test_sqlite_index_service.py`, `test_topology_engine.py`).
+    - Build de produção do Vite 100% concluído com sucesso (`2.240 módulos transformados`).
 - [ ] **Fase 3: Agentes Cognitivos & Memória Declarativa (.dna-graph/ Obsidian)**
   - Implementar agentes LLM incrementais para sintetizar notas `.md` fragmentadas com `frontmatter`, `[[wikilinks]]` e contexto de alteração/risco na pasta `.dna-graph/` do projeto.
 - [ ] **Fase 4: Leitor de Grafo Cognitivo no Backend (Fusão & Métricas de Calor)**
   - Fazer o merge incremental dos deltas salvos em `.dna-graph/` e das métricas Git para o modelo `GraphResponse` (Nodes, Edges e Heatmaps).
 - [ ] **Fase 5: Interface Interativa, Mapa de Calor & Inspeção de Commits (Frontend React + Cytoscape)**
   - Ajustar Cytoscape.js para visualização por gradiente de calor (Hotspots), inspeção de commits do Git por nó e simulação de impacto.
+

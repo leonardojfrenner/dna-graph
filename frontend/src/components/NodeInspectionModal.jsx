@@ -56,6 +56,8 @@ export const NodeInspectionModal = ({ isOpen, onClose, node, databaseId }) => {
           setCommitDiff(data.diff || '');
           setSelectedCommitFile(null);
           setViewMode('diff');
+        } else if (node.file_path) {
+          handleSelectFile(node.file_path);
         } else if (data.files && data.files.length > 0) {
           handleSelectFile(data.files[0]);
         }

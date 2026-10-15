@@ -197,6 +197,20 @@ class SQLiteIndexService:
             """)
             conn.execute("CREATE INDEX IF NOT EXISTS idx_git_cf_project_commit ON git_commit_files(project_id, commit_hash);")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_git_cf_project_file ON git_commit_files(project_id, relative_path);")
+
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS spatial_positions (
+                    project_id TEXT NOT NULL,
+                    scope_id TEXT NOT NULL,
+                    node_id TEXT NOT NULL,
+                    x REAL NOT NULL,
+                    y REAL NOT NULL,
+                    z REAL NOT NULL,
+                    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    PRIMARY KEY(project_id, scope_id, node_id)
+                );
+            """)
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_spatial_positions_scope ON spatial_positions(project_id, scope_id);")
             conn.commit()
 
     def _ensure_migrated(self, conn: sqlite3.Connection):
@@ -1138,5 +1152,58 @@ class SQLiteIndexService:
             conn.commit()
 
             return stats
+
+    def save_spatial_positions(
+        self,
+        project_id: str,
+        scope_id: str,
+        positions: Dict[str, Dict[str, float]]
+    ) -> int:
+        """
+        Salva ou atualiza coordenadas espaciais 3D (x, y, z) cacheadas para os nós de um determinado escopo,
+        garantindo estabilidade de layout e memória espacial duradoura.
+        """
+        if not positions:
+            return 0
+
+        rows = []
+        for node_id, coords in positions.items():
+            x = float(coords.get("x", 0.0))
+            y = float(coords.get("y", 0.0))
+            z = float(coords.get("z", 0.0))
+            rows.append((project_id, scope_id, node_id, x, y, z))
+
+        with self.get_connection() as conn:
+            conn.executemany("""
+                INSERT INTO spatial_positions (project_id, scope_id, node_id, x, y, z, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+                ON CONFLICT(project_id, scope_id, node_id) DO UPDATE SET
+                    x = excluded.x,
+                    y = excluded.y,
+                    z = excluded.z,
+                    updated_at = CURRENT_TIMESTAMP;
+            """, rows)
+            conn.commit()
+            return len(rows)
+
+    def get_spatial_positions(
+        self,
+        project_id: str,
+        scope_id: str
+    ) -> Dict[str, Dict[str, float]]:
+        """
+        Recupera as posições espaciais 3D previamente cacheadas para os nós de um escopo.
+        """
+        with self.get_connection() as conn:
+            rows = conn.execute("""
+                SELECT node_id, x, y, z
+                FROM spatial_positions
+                WHERE project_id = ? AND scope_id = ?
+            """, (project_id, scope_id)).fetchall()
+
+            return {
+                r["node_id"]: {"x": r["x"], "y": r["y"], "z": r["z"]}
+                for r in rows
+            }
 
 sqlite_index_service = SQLiteIndexService()

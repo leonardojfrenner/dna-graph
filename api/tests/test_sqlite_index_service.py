@@ -411,6 +411,34 @@ CREATE TABLE items (id INT, order_id INT REFERENCES orders(id));
             self.assertEqual(len(res), 1)
             self.assertEqual(res[0][0], "resources/views/dashboard.blade.php")
 
+    def test_13_spatial_positions_caching(self):
+        """13. Persistência e recuperação estável de posições espaciais 3D (x, y, z)."""
+        positions = {
+            "node_1": {"x": 100.5, "y": 20.0, "z": -50.2},
+            "node_2": {"x": -200.0, "y": 0.0, "z": 150.8}
+        }
+        saved = self.service.save_spatial_positions("proj_spatial", "macro", positions)
+        self.assertEqual(saved, 2)
+
+        cached = self.service.get_spatial_positions("proj_spatial", "macro")
+        self.assertEqual(len(cached), 2)
+        self.assertAlmostEqual(cached["node_1"]["x"], 100.5)
+        self.assertAlmostEqual(cached["node_1"]["y"], 20.0)
+        self.assertAlmostEqual(cached["node_1"]["z"], -50.2)
+        self.assertAlmostEqual(cached["node_2"]["x"], -200.0)
+
+        # Update node_1 coordinates
+        updated = self.service.save_spatial_positions(
+            "proj_spatial",
+            "macro",
+            {"node_1": {"x": 120.0, "y": 25.0, "z": -40.0}}
+        )
+        self.assertEqual(updated, 1)
+
+        cached_updated = self.service.get_spatial_positions("proj_spatial", "macro")
+        self.assertAlmostEqual(cached_updated["node_1"]["x"], 120.0)
+        self.assertAlmostEqual(cached_updated["node_2"]["x"], -200.0)
+
 if __name__ == "__main__":
     unittest.main()
 
