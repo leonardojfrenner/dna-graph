@@ -1,8 +1,10 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import cytoscape from 'cytoscape';
 import dagre from 'cytoscape-dagre';
-import { X, Flame, GitBranch, Zap, Info } from 'lucide-react';
+import { X, Flame, GitBranch, Zap, Info, ChevronDown, ChevronUp } from 'lucide-react';
 import { fetchGitSubgraph } from '../services/api';
+import { resolveColor } from './Tensor3DCanvas';
+import { TopologyLegend } from './TopologyLegend';
 
 if (!cytoscape.prototype._dagreRegistered) {
   cytoscape.use(dagre);
@@ -53,8 +55,240 @@ export const GraphCanvas = ({
   const [showHeatmap, setShowHeatmap] = useState(true);
   const [showCommits, setShowCommits] = useState(false);
   const [showCoCommits, setShowCoCommits] = useState(false);
+  const [showPrisms, setShowPrisms] = useState(true);
   const [loadingCommits, setLoadingCommits] = useState(false);
   const [layerNotification, setLayerNotification] = useState(null);
+
+  // 2D Territorial Prism Filter & Scaling Controls
+  const [selectedRegionFilter, setSelectedRegionFilter] = useState('all');
+  const [isTerritoriesCollapsed, setIsTerritoriesCollapsed] = useState(false);
+  const [regionScales, setRegionScales] = useState({});
+  const [hoveredRegion, setHoveredRegion] = useState(null);
+  const [cornerBoxes, setCornerBoxes] = useState([]);
+  const [dragFeedback, setDragFeedback] = useState(null);
+  const activeDragRef = useRef(null);
+  const cornerUpdateRafRef = useRef(null);
+  const regionScalesRef = useRef({});
+  const regionCentroidsRef = useRef({});
+
+  // Dynamic available regions extracted directly from graphData
+  const availableRegions = useMemo(() => {
+    if (!graphData?.nodes) return [];
+    const counts = {};
+    const labels = {};
+    const colors = {};
+
+    (graphData.bounding_boxes || []).forEach((b) => {
+      labels[b.id] = b.label;
+      colors[b.id] = b.color;
+    });
+
+    graphData.nodes.forEach((n) => {
+      const isCommit = n.type === 'commit' || n.id?.startsWith('commit:') || n.isCommit;
+      if (isCommit) return;
+      const reg = n.region || (n.id?.startsWith('comp:') ? 'backend' : 'general');
+      counts[reg] = (counts[reg] || 0) + 1;
+      if (!labels[reg] && n.region_label) labels[reg] = n.region_label;
+      if (!colors[reg] && n.region_color) colors[reg] = n.region_color;
+    });
+
+    return Object.entries(counts).map(([id, count]) => ({
+      id,
+      label: labels[id] || (id.charAt(0).toUpperCase() + id.slice(1)),
+      color: colors[id] || resolveColor(id),
+      count
+    }));
+  }, [graphData]);
+
+  const hasCustomScales = useMemo(() => {
+    return Object.values(regionScales).some((scale) => Math.abs(scale - 1.0) > 0.01);
+  }, [regionScales]);
+
+  // Extract rendered bounding box corners for each territorial prism with full safety guards
+  const updatePrismCorners = useCallback(() => {
+    const cy = cyRef.current;
+    if (!cy || !showPrisms) {
+      setCornerBoxes([]);
+      return;
+    }
+
+    try {
+      if (typeof cy.destroyed === 'function' && cy.destroyed()) {
+        setCornerBoxes([]);
+        return;
+      }
+
+      const prismNodes = cy.nodes('[isRegionGroup = 1]');
+      if (!prismNodes || prismNodes.length === 0) {
+        setCornerBoxes([]);
+        return;
+      }
+
+      const boxes = [];
+      prismNodes.forEach((pNode) => {
+        try {
+          if (!pNode || typeof pNode.removed === 'function' && pNode.removed()) return;
+          if (typeof pNode.inside === 'function' && !pNode.inside()) return;
+          if (typeof pNode.visible === 'function' && !pNode.visible()) return;
+
+          const rbb = pNode.renderedBoundingBox();
+          if (!rbb || rbb.w <= 0 || rbb.h <= 0) return;
+
+          const regId = pNode.id().replace('region_box_', '');
+          const color = pNode.data('regionColor') || resolveColor(regId);
+          const label = pNode.data('label') || regId.toUpperCase();
+          const currentScale = regionScalesRef.current[regId] ?? 1.0;
+
+          const cx = (rbb.x1 + rbb.x2) / 2;
+          const cyScreen = (rbb.y1 + rbb.y2) / 2;
+
+          // Inward offset de 8px para acompanhar organicamente o corner-radius de 20px do prisma
+          const pad = 8;
+          boxes.push({
+            id: pNode.id(),
+            regionId: regId,
+            color,
+            label,
+            currentScale,
+            center: { x: cx, y: cyScreen },
+            corners: [
+              { index: 0, x: rbb.x1 + pad, y: rbb.y1 + pad, cursor: 'nwse-resize', name: 'top-left' },
+              { index: 1, x: rbb.x2 - pad, y: rbb.y1 + pad, cursor: 'nesw-resize', name: 'top-right' },
+              { index: 2, x: rbb.x2 - pad, y: rbb.y2 - pad, cursor: 'nwse-resize', name: 'bottom-right' },
+              { index: 3, x: rbb.x1 + pad, y: rbb.y2 - pad, cursor: 'nesw-resize', name: 'bottom-left' }
+            ]
+          });
+        } catch (e) {
+          // Nó em transição de render ou desmontagem, ignora com segurança
+        }
+      });
+
+      setCornerBoxes(boxes);
+    } catch (err) {
+      // Instância Cytoscape em transição ou desmontagem
+    }
+  }, [showPrisms]);
+
+  // Smooth continuous scaling handler for 2D Prisms (60fps in-place batch update)
+  const handleContinuousScale = useCallback((regId, newScale) => {
+    const clamped = Math.max(0.3, Math.min(3.0, parseFloat(newScale.toFixed(2))));
+    regionScalesRef.current[regId] = clamped;
+    setRegionScales((prev) => ({ ...prev, [regId]: clamped }));
+
+    const cy = cyRef.current;
+    if (!cy) return;
+
+    const centroid = regionCentroidsRef.current[regId];
+    if (!centroid) return;
+
+    cy.batch(() => {
+      cy.nodes().forEach((n) => {
+        if (n.data('isRegionGroup') === 1 || n.isParent()) return;
+        const nodeReg = n.data('regionId') || n.data('region') || (n.id().startsWith('comp:') ? 'backend' : null);
+        if (nodeReg !== regId) return;
+
+        const bx = n.data('baseX');
+        const by = n.data('baseY');
+        if (bx === undefined || by === undefined) return;
+
+        n.position({
+          x: centroid.x + (bx - centroid.x) * clamped,
+          y: centroid.y + (by - centroid.y) * clamped
+        });
+      });
+    });
+
+    updatePrismCorners();
+  }, [updatePrismCorners]);
+
+  const handleResetScale = useCallback((regId) => {
+    handleContinuousScale(regId, 1.0);
+  }, [handleContinuousScale]);
+
+  const handleResetAllScales = useCallback(() => {
+    const cy = cyRef.current;
+    regionScalesRef.current = {};
+    setRegionScales({});
+
+    if (cy) {
+      cy.batch(() => {
+        cy.nodes().forEach((n) => {
+          if (n.data('isRegionGroup') === 1 || n.isParent()) return;
+          const bx = n.data('baseX');
+          const by = n.data('baseY');
+          if (bx !== undefined && by !== undefined) {
+            n.position({ x: bx, y: by });
+          }
+        });
+      });
+      updatePrismCorners();
+    }
+  }, [updatePrismCorners]);
+
+  // Interactive Click & Drag from Prism Corner to Stretch / Shrink
+  const handleCornerPointerDown = useCallback((e, box, corner) => {
+    e.stopPropagation();
+    e.preventDefault();
+
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const startScale = regionScalesRef.current[box.regionId] ?? 1.0;
+
+    const container = containerRef.current;
+    if (!container) return;
+    const rect = container.getBoundingClientRect();
+    const mouseLocalX = startX - rect.left;
+    const mouseLocalY = startY - rect.top;
+
+    const initialDist = Math.hypot(mouseLocalX - box.center.x, mouseLocalY - box.center.y);
+    if (initialDist < 10) return;
+
+    activeDragRef.current = {
+      regionId: box.regionId,
+      label: box.label,
+      startScale,
+      center: box.center,
+      initialDist
+    };
+
+    setDragFeedback({
+      x: mouseLocalX,
+      y: mouseLocalY,
+      label: box.label,
+      scale: startScale
+    });
+
+    const handlePointerMove = (moveEvt) => {
+      if (!activeDragRef.current) return;
+      const { regionId, label, startScale: initialScale, center, initialDist: baseDist } = activeDragRef.current;
+      const cRect = container.getBoundingClientRect();
+      const curX = moveEvt.clientX - cRect.left;
+      const curY = moveEvt.clientY - cRect.top;
+
+      const currentDist = Math.hypot(curX - center.x, curY - center.y);
+      const ratio = currentDist / Math.max(baseDist, 10);
+      const newScale = Math.max(0.3, Math.min(3.0, parseFloat((initialScale * ratio).toFixed(2))));
+
+      handleContinuousScale(regionId, newScale);
+
+      setDragFeedback({
+        x: curX,
+        y: curY,
+        label: label,
+        scale: newScale
+      });
+    };
+
+    const handlePointerUp = () => {
+      activeDragRef.current = null;
+      setDragFeedback(null);
+      window.removeEventListener('pointermove', handlePointerMove);
+      window.removeEventListener('pointerup', handlePointerUp);
+    };
+
+    window.addEventListener('pointermove', handlePointerMove);
+    window.addEventListener('pointerup', handlePointerUp);
+  }, [handleContinuousScale]);
 
   useEffect(() => {
     selectCallbackRef.current = onSelectNode;
@@ -76,6 +310,7 @@ export const GraphCanvas = ({
   useEffect(() => {
     const handleKeyDown = (e) => {
       if (e.key === 'Escape') {
+        setSelectedRegionFilter('all');
         if (onResetAllFilters) onResetAllFilters();
         if (selectCallbackRef.current) selectCallbackRef.current(null);
       }
@@ -87,6 +322,11 @@ export const GraphCanvas = ({
   // Initialize Cytoscape and layout ONLY when graph data or filter parameters change
   useEffect(() => {
     if (!containerRef.current || !graphData || !graphData.nodes) return;
+    setCornerBoxes([]);
+    if (cornerUpdateRafRef.current) {
+      cancelAnimationFrame(cornerUpdateRafRef.current);
+      cornerUpdateRafRef.current = null;
+    }
     setShowCommits(false);
     setShowCoCommits(false);
 
@@ -105,62 +345,129 @@ export const GraphCanvas = ({
       (e) => nodeIds.has(e.source) && nodeIds.has(e.target)
     );
 
-    const cyElements = [
-      ...filteredNodes.map((node) => {
-        const statusStyle = STATUS_NODE_STYLES[node.status] || STATUS_NODE_STYLES.pending;
-        const size = NODE_LEVEL_SIZES[node.level] || 64;
-        const isSearchMatch = searchQuery && node.name.toLowerCase().includes(searchQuery.toLowerCase());
-        const isHotspot = node.id.includes('_hotspot_') || node.metadata?.risk_level === 'critical';
-        const isStructural = node.type === 'structural_component';
-        const isFile = node.type === 'file';
+    // Extract active regions to construct 2D Territorial Prisms (Compound Nodes)
+    const regionsMap = new Map();
+    if (showPrisms) {
+      filteredNodes.forEach((node) => {
         const isCommit = node.type === 'commit' || node.id?.startsWith('commit:') || node.isCommit;
-        const isHighRisk = node.metadata?.risk_level === 'high';
-
-        let bg = statusStyle.bg;
-        let border = isSearchMatch ? '#fbbf24' : statusStyle.border;
-        let glow = isSearchMatch ? '#fbbf24' : statusStyle.glow;
-        let borderWidth = isSearchMatch ? 4 : 2.5;
-
-        if (isCommit) {
-          bg = '#2e1065';
-          border = isSearchMatch ? '#fbbf24' : '#a855f7';
-          glow = 'rgba(168, 85, 247, 0.85)';
-          borderWidth = 3;
-        } else if (isStructural) {
-          bg = '#0f172a';
-          border = isSearchMatch ? '#fbbf24' : '#38bdf8';
-          glow = 'rgba(56, 189, 248, 0.5)';
-          borderWidth = 3;
-        } else if (isHotspot) {
-          bg = '#dc2626';
-          border = isSearchMatch ? '#fbbf24' : '#fda4af';
-          glow = 'rgba(239, 68, 68, 0.9)';
-          borderWidth = 3.5;
-        } else if (isHighRisk) {
-          border = isSearchMatch ? '#fbbf24' : '#fb923c';
-          glow = 'rgba(251, 146, 60, 0.85)';
-          borderWidth = 3;
+        if (isCommit) return;
+        const reg = node.region || (node.id?.startsWith('comp:') ? 'backend' : null);
+        if (reg && !regionsMap.has(reg)) {
+          const box = graphData.bounding_boxes?.find((b) => b.id === reg);
+          const color = box?.color || node.region_color || resolveColor(reg);
+          const label = box?.label || node.region_label || (reg.charAt(0).toUpperCase() + reg.slice(1));
+          regionsMap.set(reg, {
+            id: `region_box_${reg}`,
+            label: label,
+            color: color
+          });
         }
+      });
+    }
 
-        return {
-          data: {
-            id: node.id,
-            label: node.name || node.label,
-            type: node.type,
-            status: node.status,
-            level: node.level,
-            rawNode: node,
-            bg: bg,
-            border: border,
-            borderWidth: borderWidth,
-            textColor: isCommit ? '#ffffff' : statusStyle.text,
-            size: isCommit ? 60 : (isStructural ? Math.max(size, 82) : size),
-            glow: glow,
-            isStructural: isStructural ? 1 : 0,
-            isCommit: isCommit ? 1 : 0
-          }
-        };
-      }),
+    const regionBoxElements = Array.from(regionsMap.values()).map((reg) => ({
+      data: {
+        id: reg.id,
+        label: `📦 PRISMA • ${reg.label.toUpperCase()}`,
+        isRegionGroup: 1,
+        regionColor: reg.color,
+        regionBg: reg.color,
+        regionBorder: reg.color
+      }
+    }));
+
+    const nodeElements = filteredNodes.map((node) => {
+      const statusStyle = STATUS_NODE_STYLES[node.status] || STATUS_NODE_STYLES.pending;
+      const size = NODE_LEVEL_SIZES[node.level] || 64;
+      const isSearchMatch = searchQuery && node.name.toLowerCase().includes(searchQuery.toLowerCase());
+      const isHotspot = node.id.includes('_hotspot_') || node.metadata?.risk_level === 'critical';
+      const isStructural = node.type === 'structural_component';
+      const isFile = node.type === 'file';
+      const isCommit = node.type === 'commit' || node.id?.startsWith('commit:') || node.isCommit;
+      const isAtomic = Boolean(node.is_atomic || node.scope_level === 'micro' || node.id?.startsWith('symbol:'));
+      const isHighRisk = node.metadata?.risk_level === 'high';
+
+      let bg = statusStyle.bg;
+      let border = isSearchMatch ? '#fbbf24' : statusStyle.border;
+      let glow = isSearchMatch ? '#fbbf24' : statusStyle.glow;
+      let borderWidth = isSearchMatch ? 4 : 2.5;
+
+      if (isCommit) {
+        bg = '#2e1065';
+        border = isSearchMatch ? '#fbbf24' : '#a855f7';
+        glow = 'rgba(168, 85, 247, 0.85)';
+        borderWidth = 3;
+      } else if (isHotspot) {
+        bg = '#dc2626';
+        border = isSearchMatch ? '#fbbf24' : '#fda4af';
+        glow = 'rgba(239, 68, 68, 0.9)';
+        borderWidth = 3.5;
+      } else if (isHighRisk) {
+        border = isSearchMatch ? '#fbbf24' : '#fb923c';
+        glow = 'rgba(251, 146, 60, 0.85)';
+        borderWidth = 3;
+      } else if (isAtomic) {
+        // Multi-scale Atomic Symbol Coloring in 2D
+        const st = (node.symbol_type || node.type || '').toLowerCase();
+        if (['class', 'interface', 'trait'].includes(st)) {
+          bg = '#064e3b';
+          border = isSearchMatch ? '#fbbf24' : '#10b981';
+          glow = 'rgba(16, 185, 129, 0.75)';
+        } else if (['function', 'method'].includes(st)) {
+          bg = '#0c4a6e';
+          border = isSearchMatch ? '#fbbf24' : '#38bdf8';
+          glow = 'rgba(56, 189, 248, 0.75)';
+        } else if (['route', 'endpoint'].includes(st)) {
+          bg = '#3b0764';
+          border = isSearchMatch ? '#fbbf24' : '#c084fc';
+          glow = 'rgba(192, 132, 252, 0.75)';
+        } else if (['table', 'model', 'schema'].includes(st)) {
+          bg = '#78350f';
+          border = isSearchMatch ? '#fbbf24' : '#f59e0b';
+          glow = 'rgba(245, 158, 11, 0.75)';
+        } else if (['component', 'template'].includes(st)) {
+          bg = '#831843';
+          border = isSearchMatch ? '#fbbf24' : '#ec4899';
+          glow = 'rgba(236, 72, 153, 0.75)';
+        }
+      } else if (isStructural) {
+        bg = '#0f172a';
+        border = isSearchMatch ? '#fbbf24' : '#38bdf8';
+        glow = 'rgba(56, 189, 248, 0.5)';
+        borderWidth = 3;
+      }
+
+      const reg = node.region || (node.id?.startsWith('comp:') ? 'backend' : null);
+      const parentId = (showPrisms && reg && regionsMap.has(reg) && !isCommit)
+        ? `region_box_${reg}`
+        : undefined;
+
+      return {
+        data: {
+          id: node.id,
+          parent: parentId,
+          region: reg,
+          regionId: reg,
+          label: node.name || node.label,
+          type: node.type,
+          status: node.status,
+          level: node.level,
+          rawNode: node,
+          bg: bg,
+          border: border,
+          borderWidth: borderWidth,
+          textColor: isCommit ? '#ffffff' : statusStyle.text,
+          size: isCommit ? 60 : (isStructural ? Math.max(size, 82) : isAtomic ? 46 : size),
+          glow: glow,
+          isStructural: isStructural ? 1 : 0,
+          isCommit: isCommit ? 1 : 0
+        }
+      };
+    });
+
+    const cyElements = [
+      ...regionBoxElements,
+      ...nodeElements,
 
       ...filteredEdges.map((edge, idx) => {
         const isTemporal = edge.type === 'comitado_junto';
@@ -207,7 +514,10 @@ export const GraphCanvas = ({
     ];
 
     if (cyRef.current) {
-      cyRef.current.destroy();
+      try {
+        cyRef.current.destroy();
+      } catch (e) {}
+      cyRef.current = null;
     }
 
     const cy = cytoscape({
@@ -215,7 +525,7 @@ export const GraphCanvas = ({
       elements: cyElements,
       style: [
         {
-          selector: 'node',
+          selector: 'node[!isRegionGroup]',
           style: {
             'background-color': 'data(bg)',
             'border-color': 'data(border)',
@@ -239,8 +549,38 @@ export const GraphCanvas = ({
             'text-outline-width': 1.5,
             'text-outline-opacity': 0.85,
             'opacity': 1.0,
+            'z-index': 10,
             'transition-property': 'opacity, shadow-blur, border-width, border-color',
             'transition-duration': '0.2s'
+          }
+        },
+        {
+          selector: 'node[isRegionGroup = 1]',
+          style: {
+            'shape': 'round-rectangle',
+            'corner-radius': '20px',
+            'background-color': 'data(regionBg)',
+            'background-opacity': 0.07,
+            'border-color': 'data(regionBorder)',
+            'border-width': 2.5,
+            'border-style': 'dashed',
+            'border-opacity': 0.75,
+            'padding': '22px',
+            'label': 'data(label)',
+            'font-family': 'JetBrains Mono, Inter, sans-serif',
+            'font-size': '12px',
+            'font-weight': 700,
+            'text-valign': 'top',
+            'text-halign': 'center',
+            'text-margin-y': -12,
+            'color': 'data(regionColor)',
+            'text-outline-color': '#030712',
+            'text-outline-width': 3.5,
+            'text-outline-opacity': 0.95,
+            'shadow-blur': 22,
+            'shadow-color': 'data(regionBorder)',
+            'shadow-opacity': 0.35,
+            'z-index': 1
           }
         },
         {
@@ -354,10 +694,17 @@ export const GraphCanvas = ({
           }
         },
         {
-          selector: 'node.dimmed',
+          selector: 'node.dimmed[!isRegionGroup]',
           style: {
-            'opacity': 0.25,
+            'opacity': 0.22,
             'shadow-opacity': 0.15
+          }
+        },
+        {
+          selector: 'node[isRegionGroup = 1].dimmed',
+          style: {
+            'border-opacity': 0.25,
+            'background-opacity': 0.02
           }
         },
         {
@@ -376,28 +723,123 @@ export const GraphCanvas = ({
           }
         }
       ],
-      layout: filteredEdges.length > 0 ? {
+      layout: {
         name: 'cose',
         animate: false,
         fit: true,
         padding: 50,
         randomize: false,
-        componentSpacing: 100,
+        componentSpacing: 45,
         nodeOverlap: 20,
-        idealEdgeLength: 110,
-        edgeElasticity: 100,
-        nestingFactor: 5,
+        idealEdgeLength: (edge) => (edge.data('isBridge') === 1 ? 140 : 45),
+        edgeElasticity: (edge) => (edge.data('isBridge') === 1 ? 32 : 140),
+        nestingFactor: 0.6,
         gravity: 80,
+        gravityCompound: 2.0,
+        gravityRangeCompound: 2.5,
+        nodeRepulsion: (node) => (node.isParent() || node.data('isRegionGroup') === 1 ? 4000 : 500),
         numIter: 1000
-      } : {
-        name: 'concentric',
-        animate: false,
-        fit: true,
-        padding: 60,
-        concentric: (node) => (node.data('isStructural') ? 2 : 1),
-        levelWidth: () => 1,
-        minNodeSpacing: 60,
-        spacingFactor: 1.4
+      }
+    });
+
+    // 2D Territorial Prism Centroid and Base Position Initialization
+    const initPrismPositions = () => {
+      const cyNodes = cy.nodes();
+      const centroids = {};
+      const counts = {};
+
+      cyNodes.forEach((n) => {
+        if (n.data('isRegionGroup') === 1 || n.isParent()) return;
+        const reg = n.data('regionId') || n.data('region') || (n.id().startsWith('comp:') ? 'backend' : 'general');
+        const pos = n.position();
+        if (!centroids[reg]) {
+          centroids[reg] = { x: 0, y: 0 };
+          counts[reg] = 0;
+        }
+        centroids[reg].x += pos.x;
+        centroids[reg].y += pos.y;
+        counts[reg]++;
+      });
+
+      Object.keys(centroids).forEach((reg) => {
+        if (counts[reg] > 0) {
+          centroids[reg].x /= counts[reg];
+          centroids[reg].y /= counts[reg];
+        }
+      });
+      regionCentroidsRef.current = centroids;
+
+      cyNodes.forEach((n) => {
+        if (n.data('isRegionGroup') === 1 || n.isParent()) return;
+        const reg = n.data('regionId') || n.data('region') || (n.id().startsWith('comp:') ? 'backend' : 'general');
+        const pos = n.position();
+        n.data('baseX', pos.x);
+        n.data('baseY', pos.y);
+        n.data('regionId', reg);
+      });
+
+      // Re-apply custom scales if active
+      const currentScales = regionScalesRef.current;
+      cy.batch(() => {
+        cyNodes.forEach((n) => {
+          if (n.data('isRegionGroup') === 1 || n.isParent()) return;
+          const reg = n.data('regionId');
+          const scale = currentScales[reg];
+          if (scale !== undefined && scale !== 1.0 && centroids[reg]) {
+            const bx = n.data('baseX');
+            const by = n.data('baseY');
+            n.position({
+              x: centroids[reg].x + (bx - centroids[reg].x) * scale,
+              y: centroids[reg].y + (by - centroids[reg].y) * scale
+            });
+          }
+        });
+      });
+    };
+
+    const onCyRenderOrMove = () => {
+      if (!cornerUpdateRafRef.current) {
+        cornerUpdateRafRef.current = requestAnimationFrame(() => {
+          cornerUpdateRafRef.current = null;
+          updatePrismCorners();
+        });
+      }
+    };
+
+    cy.one('layoutstop', () => {
+      initPrismPositions();
+      updatePrismCorners();
+    });
+    initPrismPositions();
+
+    cy.on('render pan zoom position', onCyRenderOrMove);
+
+    // Highlight corner handles when hovering over a region prism
+    cy.on('mouseover', 'node[isRegionGroup = 1]', (evt) => {
+      const regId = evt.target.id().replace('region_box_', '');
+      setHoveredRegion(regId);
+    });
+    cy.on('mouseout', 'node[isRegionGroup = 1]', () => {
+      setHoveredRegion(null);
+    });
+
+    // Preserve manual node dragging relative to prism centroid
+    cy.on('dragfree', 'node', (evt) => {
+      const node = evt.target;
+      if (node.isParent() || node.data('isRegionGroup') === 1) return;
+      const regId = node.data('regionId') || node.data('region') || (node.id().startsWith('comp:') ? 'backend' : null);
+      const centroid = regionCentroidsRef.current[regId];
+      const curScale = regionScalesRef.current[regId] ?? 1.0;
+      const curPos = node.position();
+
+      if (centroid && curScale > 0) {
+        const newBaseX = centroid.x + (curPos.x - centroid.x) / curScale;
+        const newBaseY = centroid.y + (curPos.y - centroid.y) / curScale;
+        node.data('baseX', newBaseX);
+        node.data('baseY', newBaseY);
+      } else {
+        node.data('baseX', curPos.x);
+        node.data('baseY', curPos.y);
       }
     });
 
@@ -428,12 +870,14 @@ export const GraphCanvas = ({
 
     // Listener nativo Cytoscape de double-tap
     cy.on('dbltap', 'node', (evt) => {
+      if (evt.target.isParent() || evt.target.data('isRegionGroup') === 1) return;
       handleNodeAdvance(evt.target);
     });
 
     cy.on('tap', 'node', (evt) => {
       const now = Date.now();
       const node = evt.target;
+      if (node.isParent() || node.data('isRegionGroup') === 1) return;
       const raw = node.data('rawNode');
       const nodeId = node.id();
 
@@ -467,14 +911,26 @@ export const GraphCanvas = ({
       window.__CYTOSCAPE_INSTANCE__ = cy;
     }
 
+    const resizeObserver = new ResizeObserver(() => {
+      if (cyRef.current && typeof cyRef.current.destroyed === 'function' && !cyRef.current.destroyed()) {
+        cyRef.current.resize();
+        updatePrismCorners();
+      }
+    });
+    if (containerRef.current) {
+      resizeObserver.observe(containerRef.current);
+    }
+
     return () => {
+      resizeObserver.disconnect();
+      if (cornerUpdateRafRef.current) {
+        cancelAnimationFrame(cornerUpdateRafRef.current);
+      }
       if (cyRef.current) {
         cyRef.current.destroy();
       }
     };
-    setShowCommits(false);
-    setShowCoCommits(false);
-  }, [graphData, filterStatus, filterLevel, searchQuery]);
+  }, [graphData, filterStatus, filterLevel, searchQuery, showPrisms, updatePrismCorners]);
 
   // Dynamic Heatmap halo sync
   useEffect(() => {
@@ -733,7 +1189,7 @@ export const GraphCanvas = ({
     }
   }, [graphData]);
 
-  // Selection sync: Highlights clicked node & direct sub-graph, gently dims unrelated nodes (opacity: 0.25)
+  // Selection sync: Highlights clicked node & direct sub-graph or selected region filter, gently dims unrelated nodes (opacity: 0.22)
   useEffect(() => {
     if (!cyRef.current) return;
     const cy = cyRef.current;
@@ -753,9 +1209,29 @@ export const GraphCanvas = ({
           cy.elements().difference(subGraph).addClass('dimmed');
           connectedEdges.addClass('highlighted-edge');
         }
+      } else if (selectedRegionFilter !== 'all') {
+        cy.nodes().forEach((n) => {
+          if (n.data('isCommit')) return;
+          if (n.data('isRegionGroup') === 1) {
+            const regId = n.id().replace('region_box_', '');
+            if (regId !== selectedRegionFilter) n.addClass('dimmed');
+            return;
+          }
+          const nodeReg = n.data('regionId') || n.data('region') || (n.id().startsWith('comp:') ? 'backend' : null);
+          if (nodeReg !== selectedRegionFilter) {
+            n.addClass('dimmed');
+          }
+        });
+        cy.edges().forEach((e) => {
+          const src = cy.getElementById(e.data('source'));
+          const tgt = cy.getElementById(e.data('target'));
+          if (src.hasClass('dimmed') || tgt.hasClass('dimmed')) {
+            e.addClass('dimmed');
+          }
+        });
       }
     });
-  }, [selectedNode]);
+  }, [selectedNode, selectedRegionFilter]);
 
   return (
     <div className="w-full h-full relative bg-black overflow-hidden">
@@ -833,6 +1309,19 @@ export const GraphCanvas = ({
           <span>🏢 Topologia</span>
         </div>
 
+        {/* 2D Prisms Segregation Toggle */}
+        <button
+          onClick={() => setShowPrisms(prev => !prev)}
+          className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-all cursor-pointer ${
+            showPrisms
+              ? 'bg-blue-500/30 text-blue-200 border-blue-500/50 shadow-sm shadow-blue-500/30'
+              : 'text-slate-400 hover:text-white border-transparent hover:bg-white/10'
+          }`}
+          title="Ativar/Desativar segregação dos nós em Prismas Regionais 2D"
+        >
+          <span>📦 Prismas 2D</span>
+        </button>
+
         {/* Churn Heatmap Toggle */}
         <button
           onClick={() => setShowHeatmap(prev => !prev)}
@@ -878,11 +1367,201 @@ export const GraphCanvas = ({
         </button>
       </div>
 
+      {/* Guia de Cores, Níveis & Símbolos no Prisma (2D Corner Legend) */}
+      <TopologyLegend
+        currentScope={currentScope}
+        graphData={graphData}
+        showHeatmap={showHeatmap}
+        position="top-right"
+      />
+
       {/* Layer Notification Toast */}
       {layerNotification && (
         <div className="absolute top-16 right-4 z-30 max-w-sm p-3 rounded-xl bg-dark-950/95 border border-amber-500/40 text-amber-200 text-xs font-mono shadow-2xl backdrop-blur-md flex items-center gap-2 animate-fade-in">
           <Info className="w-4 h-4 text-amber-400 flex-shrink-0" />
           <span>{layerNotification}</span>
+        </div>
+      )}
+
+      {/* Territorial Legend & Region Filters with Continuous Prism Scaling (Bottom Left) */}
+      {!isTerritoriesCollapsed ? (
+        <div className="absolute bottom-4 left-4 z-20 flex flex-wrap items-center gap-1.5 p-2 rounded-2xl bg-dark-950/90 border border-white/15 backdrop-blur-md font-mono text-xs shadow-2xl max-w-[calc(100%-240px)] animate-fade-in">
+          {/* Collapse Button */}
+          <button
+            onClick={() => setIsTerritoriesCollapsed(true)}
+            title="Minimizar barra de territórios"
+            className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 transition-colors mr-0.5 cursor-pointer"
+          >
+            <ChevronDown className="w-3.5 h-3.5" />
+          </button>
+
+          <button
+            onClick={() => setSelectedRegionFilter('all')}
+            className={`px-2.5 py-1 rounded-lg transition-all text-[11px] font-semibold cursor-pointer ${
+              selectedRegionFilter === 'all'
+                ? 'bg-white/20 text-white border border-white/30 shadow'
+                : 'text-slate-400 hover:text-white'
+            }`}
+            title="Ver todos os territórios"
+          >
+            🌐 Todos ({graphData?.nodes?.length || 0})
+          </button>
+
+          {availableRegions.map((region) => {
+            const isSelected = selectedRegionFilter === region.id;
+            const currentScale = regionScales[region.id] ?? 1.0;
+            return (
+              <div
+                key={region.id}
+                onMouseEnter={() => setHoveredRegion(region.id)}
+                onMouseLeave={() => setHoveredRegion(null)}
+                className={`flex items-center gap-1.5 px-2 py-1 rounded-xl transition-all text-[11px] font-semibold border ${
+                  isSelected
+                    ? 'bg-white/15 text-white shadow-sm'
+                    : 'text-slate-400 hover:text-white border-transparent hover:bg-white/5'
+                }`}
+                style={{
+                  borderColor: isSelected ? region.color : undefined
+                }}
+              >
+                <button
+                  onClick={() => setSelectedRegionFilter(isSelected ? 'all' : region.id)}
+                  className="flex items-center gap-1.5 cursor-pointer"
+                  title={`Filtrar/Focar território ${region.label}`}
+                >
+                  <span
+                    className="w-2.5 h-2.5 rounded-full inline-block shadow-sm"
+                    style={{
+                      backgroundColor: region.color,
+                      boxShadow: `0 0 8px ${region.color}80`
+                    }}
+                  />
+                  <span>{region.label}</span>
+                  <span className="text-[10px] opacity-75 font-normal">({region.count})</span>
+                </button>
+
+                {/* Smooth Continuous Prism Scaling Scrubber & Indicator */}
+                {showPrisms && (
+                  <div
+                    onClick={(e) => e.stopPropagation()}
+                    className="flex items-center gap-1.5 bg-black/60 rounded-xl px-2 py-0.5 border border-white/10 ml-1 shadow-inner"
+                  >
+                    <input
+                      type="range"
+                      min="0.3"
+                      max="2.5"
+                      step="0.02"
+                      value={currentScale}
+                      onChange={(e) => {
+                        const val = parseFloat(e.target.value);
+                        handleContinuousScale(region.id, val);
+                      }}
+                      className="w-14 h-1 bg-white/20 accent-cyan-400 rounded-lg cursor-pointer transition-all hover:accent-cyan-300"
+                      title="Deslize continuamente para esticar ou diminuir o prisma"
+                    />
+                    <span
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleResetScale(region.id);
+                      }}
+                      title="Clique para resetar para 1.00x"
+                      className={`text-[9px] font-mono px-1 py-0.5 rounded cursor-pointer hover:bg-white/15 transition-colors ${
+                        currentScale !== 1.0 ? 'text-amber-300 font-bold bg-amber-500/15 border border-amber-500/30' : 'text-slate-400'
+                      }`}
+                    >
+                      {currentScale.toFixed(2)}x
+                    </span>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+
+          {hasCustomScales && (
+            <button
+              onClick={handleResetAllScales}
+              title="Resetar escala de todas as caixas territoriais para 1.0x"
+              className="px-2 py-1 rounded-lg bg-amber-500/20 text-amber-300 border border-amber-500/40 hover:bg-amber-500/30 transition-all text-[10px] font-semibold cursor-pointer"
+            >
+              ↺ Resetar Escalas
+            </button>
+          )}
+        </div>
+      ) : (
+        <button
+          onClick={() => setIsTerritoriesCollapsed(false)}
+          title="Expandir barra de territórios e controle de prismas"
+          className="absolute bottom-4 left-4 z-20 flex items-center gap-2 px-3 py-1.5 rounded-xl bg-dark-950/90 border border-white/15 text-slate-300 hover:text-white backdrop-blur-md font-mono text-xs shadow-2xl hover:bg-dark-900 transition-all cursor-pointer group animate-fade-in"
+        >
+          <span className="w-2 h-2 rounded-full bg-cyan-400 shadow-[0_0_8px_#22d3ee]" />
+          <span className="text-[11px] font-semibold">🌐 Territórios & Prismas</span>
+          <span className="text-[10px] text-slate-400 font-mono">({availableRegions.length})</span>
+          {hasCustomScales && (
+            <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse" title="Escalas customizadas ativas" />
+          )}
+          <ChevronUp className="w-3.5 h-3.5 text-slate-400 group-hover:text-white transition-colors ml-0.5" />
+        </button>
+      )}
+
+      {/* 2D Territorial Prism Corner Handles (Ultra-Suaves, Minimalistas & Discretas) */}
+      {showPrisms && cornerBoxes.map((box) => {
+        const isHovered = hoveredRegion === box.regionId || activeDragRef.current?.regionId === box.regionId;
+        return (
+          <React.Fragment key={box.id}>
+            {box.corners.map((corner) => (
+              <div
+                key={`${box.id}_corner_${corner.index}`}
+                onPointerDown={(e) => handleCornerPointerDown(e, box, corner)}
+                onDoubleClick={(e) => {
+                  e.stopPropagation();
+                  handleResetScale(box.regionId);
+                }}
+                onMouseEnter={() => setHoveredRegion(box.regionId)}
+                onMouseLeave={() => setHoveredRegion(null)}
+                style={{
+                  left: `${corner.x}px`,
+                  top: `${corner.y}px`,
+                  transform: 'translate(-50%, -50%)',
+                  cursor: corner.cursor
+                }}
+                className="absolute z-20 w-6 h-6 flex items-center justify-center select-none group pointer-events-auto cursor-pointer"
+                title={`Arraste o canto para esticar/diminuir o prisma • Duplo-clique para resetar`}
+              >
+                {/* Micro-Pastilha Suave de 6px (Discreta, Minimalista e Fluida) */}
+                <div
+                  style={{
+                    backgroundColor: isHovered ? box.color : `${box.color}40`,
+                    borderColor: isHovered ? 'rgba(255, 255, 255, 0.95)' : 'rgba(255, 255, 255, 0.35)',
+                    boxShadow: isHovered ? `0 0 8px ${box.color}` : 'none'
+                  }}
+                  className={`w-1.5 h-1.5 rounded-full border transition-all duration-200 ease-out ${
+                    isHovered
+                      ? 'opacity-100 scale-125'
+                      : 'opacity-20 group-hover:opacity-100 group-hover:scale-135'
+                  } active:scale-150 active:opacity-100`}
+                />
+              </div>
+            ))}
+          </React.Fragment>
+        );
+      })}
+
+      {/* Real-time Floating Stretch/Shrink Feedback HUD */}
+      {dragFeedback && (
+        <div
+          style={{
+            left: `${dragFeedback.x + 18}px`,
+            top: `${dragFeedback.y - 28}px`,
+            transform: 'translate(0, -50%)',
+            pointerEvents: 'none'
+          }}
+          className="absolute z-30 px-2.5 py-1 rounded-xl bg-dark-950/95 border border-cyan-400/60 text-white font-mono text-xs shadow-2xl backdrop-blur-md flex items-center gap-2 animate-fade-in"
+        >
+          <span className="w-2 h-2 rounded-full bg-cyan-400 shadow-[0_0_8px_#22d3ee]" />
+          <span className="font-semibold text-cyan-200">{dragFeedback.label}</span>
+          <span className="font-bold text-amber-300 bg-amber-500/20 px-1.5 py-0.5 rounded border border-amber-500/30 text-[10px]">
+            {dragFeedback.scale.toFixed(2)}x
+          </span>
         </div>
       )}
 

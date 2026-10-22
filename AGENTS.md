@@ -303,6 +303,70 @@ Este arquivo serve como guia de contexto, regras de desenvolvimento e registro c
   - Deduplicação de dependências e targets em `GET /{database_id}/nodes/{node_id:path}` no backend [`databases.py`](file:///c:/Users/leona/ws-antigravity/dna-graph/api/app/api/routes/databases.py).
   - Unificação de chaves compostas (`key={`${dep.id || 'dep'}_${idx}`}`) em [DetailsPanel.jsx](file:///c:/Users/leona/ws-antigravity/dna-graph/frontend/src/components/DetailsPanel.jsx), eliminando avisos de duplicidade de chaves do React.
   - Normalização segura de arquivos em [NodeInspectionModal.jsx](file:///c:/Users/leona/ws-antigravity/dna-graph/frontend/src/components/NodeInspectionModal.jsx): suporte transparente para arquivos passados como strings (`node.file_path`) ou objetos, guardas de `endsWith` e blindagem contra requisições 404 em `fetchFileContent(undefined)`.
+- [x] **Fase 2.14: Segregação por Prismas 2D (Cytoscape Compound Nodes) & Guia Universal de Cores e Níveis**:
+  - **Prismas Territoriais em 2D ([`GraphCanvas.jsx`](file:///c:/Users/leona/ws-antigravity/dna-graph/frontend/src/components/GraphCanvas.jsx))**:
+    - Agrupamento determinístico em nós compostos pais (`isRegionGroup: 1`), criando caixas territoriais visuais com borda tracejada, fundo translúcido e cabeçalho do prisma (`📦 PRISMA • BACKEND`, `FRONTEND`, etc.).
+    - Botão interativo `[ 📦 Prismas 2D ]` na barra de camadas permitindo alternar instantaneamente entre a visualização agrupada em prismas e a visão plana.
+    - Suporte a cores de símbolos atômicos no 2D (rotas: violeta, métodos: azul, classes: verde, tabelas: âmbar, views: rosa).
+    - Ajuste fino do layout `cose` com `nestingFactor: 1.5` e espaçamento entre componentes preservando limites dos prismas.
+  - **Guia Contextual de Cores & Níveis Arquiteturais ([`TopologyLegend.jsx`](file:///c:/Users/leona/ws-antigravity/dna-graph/frontend/src/components/TopologyLegend.jsx))**:
+    - Painel glassmorphic colapsável/expansível posicionado no canto da tela tanto em 2D quanto em 3D.
+    - Seção de Símbolos Atômicos no Prisma (rotas, métodos, classes, models/tabelas, componentes).
+    - Seção de Andares Verticais do Prisma (Nível 0 Topo: Rotas/Views; Nível 1 Meio: Services/Regras; Nível 2 Base: Models/Tabelas).
+    - Seção de Manutenção & Evolução (Hotspots críticos, churn elevado, nós de commits e pontes).
+    - Destaque contextual inteligente de seção ativa (Micro, Commit ou Macro).
+- [x] **Fase 2.15: Otimização de Densidade dos Prismas 2D & Dilatação Elástica Contínua (Esticar e Diminuir Prismas)**:
+  - **Eliminação do Espaçamento Excessivo no Grafo 2D ([`GraphCanvas.jsx`](file:///c:/Users/leona/ws-antigravity/dna-graph/frontend/src/components/GraphCanvas.jsx))**:
+    - Reestruturação dos parâmetros do layout Cytoscape COSE:
+      - `nestingFactor: 0.6` (reduzido de 1.5, eliminando a dispersão que afastava os nós nos compound nodes).
+      - `componentSpacing: 45` (reduzido de 120, aproximando subcomponentes e nós sem arestas diretas).
+      - `nodeRepulsion: (node) => (node.isParent() || node.data('isRegionGroup') === 1 ? 4000 : 500)` (substituído o padrão excessivo de 2048+ por repulsão suave de 500 para nós normais).
+      - `idealEdgeLength: (edge) => (edge.data('isBridge') === 1 ? 140 : 45)` (arestas internas atraem nós para 45px, enquanto pontes separam a 140px).
+      - `edgeElasticity: (edge) => (edge.data('isBridge') === 1 ? 32 : 140)` (alta atração elástica interna).
+      - `gravityCompound: 2.0` e `gravityRangeCompound: 2.5` (gravidade centrípeta mantendo nós coesos dentro do prisma).
+      - `padding: '22px'` no estilo do compound node (reduzido de 42px), conferindo bordas enxutas e elegantes.
+  - **Efeito Sanfona / Dilatação Contínua no 2D (Esticar e Diminuir o Prisma)**:
+    - **Barra Territorial Dinâmica no Canto Inferior Esquerdo**:
+      - Botão `🌐 Todos` e badges territoriais com indicador de cor e contagem de nós.
+      - **Slider Contínuo Analógico (`range` de 0.3x a 2.5x com passo de 0.02)** para cada prisma regional em tempo real.
+      - **Badge Numérica Clicável `{scale.toFixed(2)}x`**: destaque âmbar quando alterada, clique reseta a região individual para 1.00x.
+      - **Botão `↺ Resetar Escalas`**: restauração instantânea de todos os territórios para escala normal.
+    - **Mecanismo de Escalonamento 60 FPS com Cytoscape `batch`**:
+      - Cálculo e retenção dos centróides 2D de cada região (`regionCentroidsRef`) e posições base de cada nó (`baseX, baseY`).
+      - Deslizar o slider expande ou contrai os nós radialmente a partir do centróide do prisma:
+        $x' = C_x + (baseX - C_x) \times S$, $y' = C_y + (baseY - C_y) \times S$.
+      - O Cytoscape recalcula o bounding box do compound node (o prisma 2D) instantaneamente na tela sem disparar re-layouts.
+      - Listener `dragfree` para preservar posições relativas caso o usuário arraste um nó manualmente com o mouse.
+    - **Filtro Territorial Integrado**:
+      - Clicar no botão da região aplica `.dimmed` em todos os outros territórios, destacando o prisma selecionado.
+      - Integração com a tecla `ESC` para restaurar visualização e filtros globais.
+    - **Alças de Canto dos Prismas 2D (Suavizadas, Minimalistas & Orgânicas)**:
+      - Substituído qualquer bloco pesado por **micro-pastilhas discretas e suaves de 6px** (`w-1.5 h-1.5 rounded-full`) com opacidade de repouso ultra-sutil (`opacity-20`), eliminando poluição visual no grafo.
+      - **Recuo Orgânico de 8px (`pad = 8`)**: Alças assentadas perfeitamente na curvatura arredondada de 20px dos prismas (`round-rectangle`), sem flutuar no vazio fora da borda.
+      - **Destaque Fluido com Transição de 200ms**: Acendimento suave (`opacity-100 scale-125` com glow neon colorido) ao passar o mouse perto do prisma (`mouseover`/`mouseout` no compound node) ou sobre o canto.
+      - **Hit-target invisível amplo de 24px (`w-6 h-6`)** com cursores diagonais (`nwse-resize` e `nesw-resize`), garantindo arraste ergonômico e preciso sem falhas de clique.
+      - **Clique e Arraste Contínuo**: Puxar a alça de canto para longe do centro estica o prisma e afasta os nós proporcionalmente; empurrar em direção ao centro encolhe o prisma.
+      - **Feedback HUD em Tempo Real**: Uma tag flutuante neon ao lado do cursor acompanha o movimento exibindo o nome do prisma e a escala (`📦 BACKEND • 1.45x`).
+      - **Atalho de Duplo-Clique**: Dar duplo-clique em qualquer alça de canto reseta imediatamente aquele prisma para `1.00x`.
+    - **Hotfix de Transição 3D ⇄ 2D & Navegação Hierárquica**:
+      - Corrigido `ReferenceError: regionId is not defined` no mapeamento dos cantos dos prismas.
+      - Blindagem de ciclo de vida contra `TypeError: Cannot read properties of null (reading 'isHeadless')`:
+        - Adicionadas guardas de `cy.destroyed()`, `pNode.removed()`, `!pNode.inside()` e blocos de contenção `try/catch` no cálculo de `pNode.renderedBoundingBox()`.
+        - Remoção de chamada síncrona prematura de `updatePrismCorners` antes da conclusão do primeiro frame de renderização do Cytoscape.
+        - Limpeza atômica do estado `cornerBoxes` e cancelamento de `requestAnimationFrame` pendentes na transição entre escopos e níveis hierárquicos.
+- [x] **Fase 2.16: Minimização de Menus & Modo Foco Total no Grafo (Focus Mode)**:
+  - **Recolhimento do Painel Lateral de Detalhes (`DetailsPanel`)**:
+    - Adicionado botão de minimização (`PanelRightClose`) no topo do painel lateral em todos os modos: Visão Geral do Projeto, Inspeção de Nós e Subgrafos de Commits.
+    - Adicionado botão de controle no Header (`PanelRight`) para alternar a exibição do painel a qualquer momento.
+    - Ao recolher o painel, o container do grafo expande automaticamente para **100% da largura da tela (`w-full`)**.
+    - **Pílula Flutuante de Reabertura Rápida**: Renderizada no canto superior direito (`top-4 right-4`) com badge contextual (`[ 📖 VISÃO GERAL ]` ou `[ 🔍 DETALHES ]`) para reabrir o painel com 1 clique.
+    - **Auto-Abertura ao Selecionar Nó**: Clicar em qualquer nó do grafo com o painel fechado reabre automaticamente o painel de inspeção daquele nó.
+  - **Minimização da Barra Inferior de Territórios & Prismas (2D & 3D)**:
+    - Adicionado botão de recolhimento (`ChevronDown`) na barra territorial inferior tanto no [GraphCanvas.jsx](file:///c:/Users/leona/ws-antigravity/dna-graph/frontend/src/components/GraphCanvas.jsx) quanto no [Tensor3DCanvas.jsx](file:///c:/Users/leona/ws-antigravity/dna-graph/frontend/src/components/Tensor3DCanvas.jsx).
+    - Quando minimizada, condensa-se em uma elegante pílula compacta glassmorphic no canto inferior esquerdo (`[ 🌐 Territórios & Prismas (N) ⌃ ]`) com ponto indicador de escalas ativas, liberando completamente o rodapé para o grafo.
+  - **Redimensionamento Automático Contínuo (`ResizeObserver`)**:
+    - Integrado `ResizeObserver` nativo tanto no Cytoscape quanto no Three.js WebGL: ao recolher ou expandir os painéis, o canvas recalcula imediatamente suas dimensões e enquadramento sem cortes ou distorções.
+  - **Validação**: Build de produção do Vite aprovado com 100% de sucesso (`✓ built in 20.57s`, 2.241 módulos transformados).
 - [ ] **Fase 3: Agentes Cognitivos & Memória Declarativa (.dna-graph/ Obsidian)**
   - Implementar agentes LLM incrementais para sintetizar notas `.md` fragmentadas com `frontmatter`, `[[wikilinks]]` e contexto de alteração/risco na pasta `.dna-graph/` do projeto.
 - [ ] **Fase 4: Leitor de Grafo Cognitivo no Backend (Fusão & Métricas de Calor)**

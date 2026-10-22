@@ -1,5 +1,5 @@
 import React from 'react';
-import { Search, RefreshCw, Maximize2, Filter, Layers, PanelLeftOpen } from 'lucide-react';
+import { Search, RefreshCw, Maximize2, Filter, Layers, PanelLeftOpen, PanelRight } from 'lucide-react';
 
 export const Header = ({
   currentDb,
@@ -14,6 +14,8 @@ export const Header = ({
   isProcessing,
   isSidebarCollapsed,
   onToggleSidebar,
+  isDetailsPanelCollapsed = false,
+  onToggleDetailsPanel,
   viewMode = '2d',
   onViewModeChange
 }) => {
@@ -120,6 +122,20 @@ export const Header = ({
           >
             <Maximize2 className="w-4 h-4" />
           </button>
+
+          {onToggleDetailsPanel && (
+            <button
+              onClick={onToggleDetailsPanel}
+              title={isDetailsPanelCollapsed ? "Expandir Painel de Detalhes & Visão Geral" : "Minimizar Painel de Detalhes"}
+              className={`p-2 rounded-lg border transition-all cursor-pointer ${
+                isDetailsPanelCollapsed
+                  ? 'bg-cyan-500/20 border-cyan-500/50 text-cyan-300 hover:bg-cyan-500/30 shadow-sm'
+                  : 'bg-white/5 border-white/15 text-slate-300 hover:text-white hover:border-white/30'
+              }`}
+            >
+              <PanelRight className="w-4 h-4" />
+            </button>
+          )}
 
           <button
             onClick={onReprocess}

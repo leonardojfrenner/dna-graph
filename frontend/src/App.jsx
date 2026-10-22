@@ -23,7 +23,7 @@ import {
   fetchTopologyImpact,
   fetchComponentScope
 } from './services/api';
-import { AlertCircle } from 'lucide-react';
+import { AlertCircle, PanelRightOpen } from 'lucide-react';
 
 export default function App() {
   const [databases, setDatabases] = useState([]);
@@ -50,6 +50,7 @@ export default function App() {
   const [filterLevel, setFilterLevel] = useState('all');
 
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
+  const [isDetailsPanelCollapsed, setIsDetailsPanelCollapsed] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
   const [apiConnected, setApiConnected] = useState(false);
   const [llmModel, setLlmModel] = useState('');
@@ -182,6 +183,10 @@ export default function App() {
   const handleSelectNode = async (node) => {
     const targetId = typeof node === 'string' ? node : node?.id || null;
     setSelectedNodeId(targetId);
+
+    if (targetId) {
+      setIsDetailsPanelCollapsed(false); // Auto-reopen panel when user clicks an active node
+    }
 
     if (!targetId || !selectedDbId) {
       setNodeDetails(null);
@@ -472,6 +477,8 @@ export default function App() {
           isProcessing={isProcessing}
           isSidebarCollapsed={isSidebarCollapsed}
           onToggleSidebar={() => setIsSidebarCollapsed((prev) => !prev)}
+          isDetailsPanelCollapsed={isDetailsPanelCollapsed}
+          onToggleDetailsPanel={() => setIsDetailsPanelCollapsed((prev) => !prev)}
           viewMode={viewMode}
           onViewModeChange={setViewMode}
         />
@@ -495,7 +502,7 @@ export default function App() {
         {/* Canvas & Details Panel Container */}
         <div className="flex-1 flex h-full relative overflow-hidden min-w-0">
           {/* Interactive Graph Canvas (2D Tático Cytoscape vs 3D WebGL Spatial Tensor) */}
-          <main className="flex-1 h-full relative min-w-0">
+          <main className="flex-1 h-full relative min-w-0 transition-all duration-300">
             {viewMode === '2d' ? (
               <GraphCanvas
                 graphData={graphData}
@@ -535,28 +542,45 @@ export default function App() {
                 databaseId={selectedDbId}
               />
             )}
+
+            {/* Floating Re-open Button when Details Panel is Collapsed */}
+            {isDetailsPanelCollapsed && (
+              <button
+                onClick={() => setIsDetailsPanelCollapsed(false)}
+                title="Expandir Painel de Detalhes & Visão Geral"
+                className="absolute top-4 right-4 z-20 flex items-center gap-2 px-3 py-2 rounded-xl bg-dark-950/90 border border-white/15 text-slate-300 hover:text-white backdrop-blur-md font-mono text-xs shadow-2xl hover:bg-dark-900 transition-all cursor-pointer group animate-fade-in"
+              >
+                <PanelRightOpen className="w-4 h-4 text-cyan-400 group-hover:scale-110 transition-transform" />
+                <span className="text-[11px] font-semibold tracking-wider uppercase">
+                  {selectedNode ? (selectedNode.name || 'Detalhes') : 'Visão Geral'}
+                </span>
+              </button>
+            )}
           </main>
 
           {/* Details Drawer (Always fixed w-80, min-w-[320px], flex-shrink-0) */}
-          <DetailsPanel
-            selectedNode={selectedNode}
-            nodeDetails={nodeDetails}
-            graphStats={graphData?.stats}
-            gitSummary={gitSummary}
-            isExpanded={selectedNode ? expandedNodeIds.has(selectedNode.id) : false}
-            isImpactView={isImpactView}
-            currentScope={currentScope}
-            onEnterScope={(id) => handleEnterScope(id)}
-            onGoBackScope={handleGoBackScope}
-            onExpandNode={(node) => handleExpandNode(node.id)}
-            onCollapseNode={(node) => handleCollapseNode(node.id)}
-            onInvestigateImpact={(node) => handleInvestigateImpact(node.id)}
-            onRestoreMacroView={handleRestoreMacroView}
-            onClose={() => handleSelectNode(null)}
-            onStatusChange={handleStatusChange}
-            onSelectNode={handleSelectNode}
-            onInspectNode={(node) => setInspectingNode(node)}
-          />
+          {!isDetailsPanelCollapsed && (
+            <DetailsPanel
+              selectedNode={selectedNode}
+              nodeDetails={nodeDetails}
+              graphStats={graphData?.stats}
+              gitSummary={gitSummary}
+              isExpanded={selectedNode ? expandedNodeIds.has(selectedNode.id) : false}
+              isImpactView={isImpactView}
+              currentScope={currentScope}
+              onEnterScope={(id) => handleEnterScope(id)}
+              onGoBackScope={handleGoBackScope}
+              onExpandNode={(node) => handleExpandNode(node.id)}
+              onCollapseNode={(node) => handleCollapseNode(node.id)}
+              onInvestigateImpact={(node) => handleInvestigateImpact(node.id)}
+              onRestoreMacroView={handleRestoreMacroView}
+              onClose={() => handleSelectNode(null)}
+              onStatusChange={handleStatusChange}
+              onSelectNode={handleSelectNode}
+              onInspectNode={(node) => setInspectingNode(node)}
+              onToggleCollapse={() => setIsDetailsPanelCollapsed(true)}
+            />
+          )}
         </div>
       </div>
 

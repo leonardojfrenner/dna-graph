@@ -17,7 +17,8 @@ import {
   Flame,
   GitBranch,
   Code,
-  FileCode
+  FileCode,
+  PanelRightClose
 } from 'lucide-react';
 
 export const DetailsPanel = ({
@@ -37,7 +38,8 @@ export const DetailsPanel = ({
   onClose,
   onStatusChange,
   onSelectNode,
-  onInspectNode
+  onInspectNode,
+  onToggleCollapse
 }) => {
   if (!selectedNode) {
     // Project Level Overview Panel
@@ -50,6 +52,15 @@ export const DetailsPanel = ({
             <Layers className="w-4 h-4 text-slate-400" />
             Visão Geral do Projeto
           </div>
+          {onToggleCollapse && (
+            <button
+              onClick={onToggleCollapse}
+              title="Minimizar Painel de Detalhes"
+              className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+            >
+              <PanelRightClose className="w-4 h-4" />
+            </button>
+          )}
         </div>
 
         {currentScope && (
@@ -242,12 +253,23 @@ export const DetailsPanel = ({
           >
             ← Voltar à visão geral
           </button>
-          <button
-            onClick={onClose}
-            className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-1">
+            {onToggleCollapse && (
+              <button
+                onClick={onToggleCollapse}
+                title="Minimizar Painel de Detalhes"
+                className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+              >
+                <PanelRightClose className="w-4 h-4" />
+              </button>
+            )}
+            <button
+              onClick={onClose}
+              className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
 
         {/* Commit Header Badge */}
@@ -353,16 +375,27 @@ export const DetailsPanel = ({
       <div className="flex items-center justify-between pb-3 border-b border-white/10">
         <button
           onClick={onClose}
-          className="text-[11px] font-mono text-slate-300 hover:text-white flex items-center gap-1 uppercase tracking-wider font-semibold"
+          className="text-[11px] font-mono text-slate-300 hover:text-white flex items-center gap-1 uppercase tracking-wider font-semibold cursor-pointer"
         >
           ← Voltar à visão geral
         </button>
-        <button
-          onClick={onClose}
-          className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 transition-colors"
-        >
-          <X className="w-4 h-4" />
-        </button>
+        <div className="flex items-center gap-1">
+          {onToggleCollapse && (
+            <button
+              onClick={onToggleCollapse}
+              title="Minimizar Painel de Detalhes"
+              className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+            >
+              <PanelRightClose className="w-4 h-4" />
+            </button>
+          )}
+          <button
+            onClick={onClose}
+            className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
       </div>
 
       {/* Node Header */}

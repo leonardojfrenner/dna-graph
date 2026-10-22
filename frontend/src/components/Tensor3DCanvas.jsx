@@ -20,9 +20,12 @@ import {
   Database,
   Server,
   Monitor,
-  Move
+  Move,
+  ChevronDown,
+  ChevronUp
 } from 'lucide-react';
 import { fetchGitSubgraph } from '../services/api';
+import { TopologyLegend } from './TopologyLegend';
 
 /**
  * Deterministically generates a vibrant, aesthetically pleasing HSL color from any string.
@@ -98,6 +101,7 @@ export const Tensor3DCanvas = ({
   const [autoRotate, setAutoRotate] = useState(false);
   const [showParticles, setShowParticles] = useState(true);
   const [selectedRegionFilter, setSelectedRegionFilter] = useState('all');
+  const [isTerritoriesCollapsed, setIsTerritoriesCollapsed] = useState(false);
   const [hoveredRegion, setHoveredRegion] = useState(null);
   const [regionScales, setRegionScales] = useState({});
 
@@ -1153,6 +1157,20 @@ export const Tensor3DCanvas = ({
     // Render Bounding Boxes in Three.js Scene
     renderBoundingBoxesInScene();
 
+    // Dynamic Container ResizeObserver (para redimensionamento instantâneo quando o painel lateral é recolhido)
+    const resizeObserver = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        const { width, height } = entry.contentRect;
+        if (width > 0 && height > 0 && graphInstanceRef.current) {
+          graphInstanceRef.current.width(width).height(height);
+          updateHeaderSpritesScale();
+        }
+      }
+    });
+    if (elem) {
+      resizeObserver.observe(elem);
+    }
+
     // Window resize handler
     const handleResize = () => {
       if (containerRef.current && graphInstanceRef.current) {
@@ -1164,6 +1182,7 @@ export const Tensor3DCanvas = ({
     window.addEventListener('resize', handleResize);
 
     return () => {
+      resizeObserver.disconnect();
       window.removeEventListener('resize', handleResize);
       if (controls && onControlsChange) {
         controls.removeEventListener('change', onControlsChange);
@@ -1615,6 +1634,14 @@ export const Tensor3DCanvas = ({
         </button>
       </div>
 
+      {/* Guia de Cores, Níveis & Símbolos no Prisma (3D Corner Legend) */}
+      <TopologyLegend
+        currentScope={currentScope}
+        graphData={graphData}
+        showHeatmap={showHeatmap}
+        position="top-right"
+      />
+
       {/* Corner Resize Hint Banner */}
       {cornerHint && (
         <div className="absolute top-16 left-1/2 -translate-x-1/2 z-30 px-4 py-2 rounded-xl bg-dark-950/95 border border-cyan-500/50 text-cyan-200 font-mono text-xs shadow-2xl backdrop-blur-md flex items-center gap-2 animate-fade-in">
@@ -1632,96 +1659,121 @@ export const Tensor3DCanvas = ({
       )}
 
       {/* Territorial Legend & Region Filters (Bottom Left) - 100% Dynamic */}
-      <div className="absolute bottom-4 left-4 z-20 flex flex-wrap items-center gap-1.5 p-2 rounded-2xl bg-dark-950/90 border border-white/15 backdrop-blur-md font-mono text-xs shadow-2xl max-w-[calc(100%-220px)]">
-        <button
-          onClick={() => setSelectedRegionFilter('all')}
-          className={`px-2.5 py-1 rounded-lg transition-all text-[11px] font-semibold cursor-pointer ${
-            selectedRegionFilter === 'all'
-              ? 'bg-white/20 text-white border border-white/30 shadow'
-              : 'text-slate-400 hover:text-white'
-          }`}
-        >
-          🌐 Todos ({graphData?.nodes?.length || 0})
-        </button>
-
-        {availableRegions.map((region) => {
-          const isSelected = selectedRegionFilter === region.id;
-          const currentScale = regionScales[region.id] ?? 1.0;
-          return (
-            <div
-              key={region.id}
-              onMouseEnter={() => setHoveredRegion(region.id)}
-              onMouseLeave={() => setHoveredRegion(null)}
-              className={`flex items-center gap-1.5 px-2 py-1 rounded-xl transition-all text-[11px] font-semibold border ${
-                isSelected
-                  ? 'bg-white/15 text-white shadow-sm'
-                  : 'text-slate-400 hover:text-white border-transparent hover:bg-white/5'
-              }`}
-              style={{
-                borderColor: isSelected ? region.color : undefined
-              }}
-            >
-              <button
-                onClick={() => setSelectedRegionFilter(isSelected ? 'all' : region.id)}
-                className="flex items-center gap-1.5 cursor-pointer"
-              >
-                <span
-                  className="w-2.5 h-2.5 rounded-full inline-block shadow-sm"
-                  style={{
-                    backgroundColor: region.color,
-                    boxShadow: `0 0 8px ${region.color}80`
-                  }}
-                />
-                <span>{region.label}</span>
-                <span className="text-[10px] opacity-75 font-normal">({region.count})</span>
-              </button>
-
-              {/* Smooth Continuous Prism Scaling Scrubber & Indicator */}
-              <div
-                onClick={(e) => e.stopPropagation()}
-                className="flex items-center gap-1.5 bg-black/60 rounded-xl px-2 py-0.5 border border-white/10 ml-1 shadow-inner"
-              >
-                <input
-                  type="range"
-                  min="0.4"
-                  max="3.0"
-                  step="0.02"
-                  value={currentScale}
-                  onChange={(e) => {
-                    const val = parseFloat(e.target.value);
-                    handleContinuousScale(region.id, val);
-                  }}
-                  onPointerUp={handleScaleCommit}
-                  className="w-14 h-1 bg-white/20 accent-cyan-400 rounded-lg cursor-pointer transition-all hover:accent-cyan-300"
-                  title="Deslize continuamente para esticar ou diminuir o prisma"
-                />
-                <span
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    handleResetScale(region.id);
-                  }}
-                  title="Clique para resetar para 1.00x"
-                  className={`text-[9px] font-mono px-1 py-0.5 rounded cursor-pointer hover:bg-white/15 transition-colors ${
-                    currentScale !== 1.0 ? 'text-amber-300 font-bold bg-amber-500/15 border border-amber-500/30' : 'text-slate-400'
-                  }`}
-                >
-                  {currentScale.toFixed(2)}x
-                </span>
-              </div>
-            </div>
-          );
-        })}
-
-        {hasCustomScales && (
+      {!isTerritoriesCollapsed ? (
+        <div className="absolute bottom-4 left-4 z-20 flex flex-wrap items-center gap-1.5 p-2 rounded-2xl bg-dark-950/90 border border-white/15 backdrop-blur-md font-mono text-xs shadow-2xl max-w-[calc(100%-220px)] animate-fade-in">
+          {/* Collapse Button */}
           <button
-            onClick={handleResetAllScales}
-            title="Resetar escala de todas as caixas territoriais para 1.0x"
-            className="px-2 py-1 rounded-lg bg-amber-500/20 text-amber-300 border border-amber-500/40 hover:bg-amber-500/30 transition-all text-[10px] font-semibold cursor-pointer"
+            onClick={() => setIsTerritoriesCollapsed(true)}
+            title="Minimizar barra de territórios"
+            className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 transition-colors mr-0.5 cursor-pointer"
           >
-            ↺ Resetar Escalas
+            <ChevronDown className="w-3.5 h-3.5" />
           </button>
-        )}
-      </div>
+
+          <button
+            onClick={() => setSelectedRegionFilter('all')}
+            className={`px-2.5 py-1 rounded-lg transition-all text-[11px] font-semibold cursor-pointer ${
+              selectedRegionFilter === 'all'
+                ? 'bg-white/20 text-white border border-white/30 shadow'
+                : 'text-slate-400 hover:text-white'
+            }`}
+          >
+            🌐 Todos ({graphData?.nodes?.length || 0})
+          </button>
+
+          {availableRegions.map((region) => {
+            const isSelected = selectedRegionFilter === region.id;
+            const currentScale = regionScales[region.id] ?? 1.0;
+            return (
+              <div
+                key={region.id}
+                onMouseEnter={() => setHoveredRegion(region.id)}
+                onMouseLeave={() => setHoveredRegion(null)}
+                className={`flex items-center gap-1.5 px-2 py-1 rounded-xl transition-all text-[11px] font-semibold border ${
+                  isSelected
+                    ? 'bg-white/15 text-white shadow-sm'
+                    : 'text-slate-400 hover:text-white border-transparent hover:bg-white/5'
+                }`}
+                style={{
+                  borderColor: isSelected ? region.color : undefined
+                }}
+              >
+                <button
+                  onClick={() => setSelectedRegionFilter(isSelected ? 'all' : region.id)}
+                  className="flex items-center gap-1.5 cursor-pointer"
+                >
+                  <span
+                    className="w-2.5 h-2.5 rounded-full inline-block shadow-sm"
+                    style={{
+                      backgroundColor: region.color,
+                      boxShadow: `0 0 8px ${region.color}80`
+                    }}
+                  />
+                  <span>{region.label}</span>
+                  <span className="text-[10px] opacity-75 font-normal">({region.count})</span>
+                </button>
+
+                {/* Smooth Continuous Prism Scaling Scrubber & Indicator */}
+                <div
+                  onClick={(e) => e.stopPropagation()}
+                  className="flex items-center gap-1.5 bg-black/60 rounded-xl px-2 py-0.5 border border-white/10 ml-1 shadow-inner"
+                >
+                  <input
+                    type="range"
+                    min="0.4"
+                    max="3.0"
+                    step="0.02"
+                    value={currentScale}
+                    onChange={(e) => {
+                      const val = parseFloat(e.target.value);
+                      handleContinuousScale(region.id, val);
+                    }}
+                    onPointerUp={handleScaleCommit}
+                    className="w-14 h-1 bg-white/20 accent-cyan-400 rounded-lg cursor-pointer transition-all hover:accent-cyan-300"
+                    title="Deslize continuamente para esticar ou diminuir o prisma"
+                  />
+                  <span
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleResetScale(region.id);
+                    }}
+                    title="Clique para resetar para 1.00x"
+                    className={`text-[9px] font-mono px-1 py-0.5 rounded cursor-pointer hover:bg-white/15 transition-colors ${
+                      currentScale !== 1.0 ? 'text-amber-300 font-bold bg-amber-500/15 border border-amber-500/30' : 'text-slate-400'
+                    }`}
+                  >
+                    {currentScale.toFixed(2)}x
+                  </span>
+                </div>
+              </div>
+            );
+          })}
+
+          {hasCustomScales && (
+            <button
+              onClick={handleResetAllScales}
+              title="Resetar escala de todas as caixas territoriais para 1.0x"
+              className="px-2 py-1 rounded-lg bg-amber-500/20 text-amber-300 border border-amber-500/40 hover:bg-amber-500/30 transition-all text-[10px] font-semibold cursor-pointer"
+            >
+              ↺ Resetar Escalas
+            </button>
+          )}
+        </div>
+      ) : (
+        <button
+          onClick={() => setIsTerritoriesCollapsed(false)}
+          title="Expandir barra de territórios e controle de prismas 3D"
+          className="absolute bottom-4 left-4 z-20 flex items-center gap-2 px-3 py-1.5 rounded-xl bg-dark-950/90 border border-white/15 text-slate-300 hover:text-white backdrop-blur-md font-mono text-xs shadow-2xl hover:bg-dark-900 transition-all cursor-pointer group animate-fade-in"
+        >
+          <span className="w-2 h-2 rounded-full bg-purple-400 shadow-[0_0_8px_#c084fc]" />
+          <span className="text-[11px] font-semibold">🌐 Territórios & Prismas 3D</span>
+          <span className="text-[10px] text-slate-400 font-mono">({availableRegions.length})</span>
+          {hasCustomScales && (
+            <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse" title="Escalas customizadas ativas" />
+          )}
+          <ChevronUp className="w-3.5 h-3.5 text-slate-400 group-hover:text-white transition-colors ml-0.5" />
+        </button>
+      )}
 
       {/* Floating 3D Camera Controls (Bottom Right) */}
       <div className="absolute bottom-4 right-4 z-20 flex items-center gap-2 p-1.5 rounded-2xl bg-dark-950/90 border border-white/15 backdrop-blur-md font-mono text-xs shadow-2xl">
