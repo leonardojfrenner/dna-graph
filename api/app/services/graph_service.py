@@ -24,20 +24,22 @@ class GraphService:
         try:
             data = json.loads(cache_path.read_text(encoding="utf-8"))
             boxes = data.get("bounding_boxes", [])
-            return GraphService.build_graph_response(database_id, data["nodes"], data["edges"], bounding_boxes=boxes)
+            levels = data.get("levels", [])
+            return GraphService.build_graph_response(database_id, data["nodes"], data["edges"], bounding_boxes=boxes, levels=levels)
         except Exception:
             return None
 
     @staticmethod
-    def save_cached_graph(database_id: str, nodes: List[Dict[str, Any]], edges: List[Dict[str, Any]], bounding_boxes: Optional[List[Dict[str, Any]]] = None) -> GraphResponse:
+    def save_cached_graph(database_id: str, nodes: List[Dict[str, Any]], edges: List[Dict[str, Any]], bounding_boxes: Optional[List[Dict[str, Any]]] = None, levels: Optional[List[Dict[str, Any]]] = None) -> GraphResponse:
         cache_path = GraphService.get_cache_path(database_id)
-        graph_resp = GraphService.build_graph_response(database_id, nodes, edges, bounding_boxes=bounding_boxes)
+        graph_resp = GraphService.build_graph_response(database_id, nodes, edges, bounding_boxes=bounding_boxes, levels=levels)
         data = {
             "database_id": database_id,
             "nodes": [n.model_dump() for n in graph_resp.nodes],
             "edges": [e.model_dump() for e in graph_resp.edges],
             "stats": graph_resp.stats.model_dump(),
-            "bounding_boxes": graph_resp.bounding_boxes
+            "bounding_boxes": graph_resp.bounding_boxes,
+            "levels": graph_resp.levels
         }
         cache_path.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
         return graph_resp
@@ -85,7 +87,7 @@ class GraphService:
         return re.sub(r"[\s_-]+", "_", text)
 
     @staticmethod
-    def build_graph_response(database_id: str, raw_nodes: List[Dict[str, Any]], raw_edges: List[Dict[str, Any]], bounding_boxes: Optional[List[Dict[str, Any]]] = None) -> GraphResponse:
+    def build_graph_response(database_id: str, raw_nodes: List[Dict[str, Any]], raw_edges: List[Dict[str, Any]], bounding_boxes: Optional[List[Dict[str, Any]]] = None, levels: Optional[List[Dict[str, Any]]] = None) -> GraphResponse:
         nodes: List[Node] = []
         node_map: Dict[str, Node] = {}
 
@@ -154,6 +156,7 @@ class GraphService:
             })
 
         boxes = bounding_boxes or []
+        resolved_levels = levels or (boxes[0].get("levels") if boxes and isinstance(boxes[0], dict) and "levels" in boxes[0] else [])
 
         stats = GraphStats(
             nodes_count=total,
@@ -173,7 +176,8 @@ class GraphService:
             nodes=nodes,
             edges=edges,
             stats=stats,
-            bounding_boxes=boxes
+            bounding_boxes=boxes,
+            levels=resolved_levels
         )
 
     @staticmethod

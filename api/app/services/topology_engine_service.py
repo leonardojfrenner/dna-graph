@@ -198,15 +198,172 @@ class TopologyEngineService:
         depth = max(0, len(parts) - 2)
         return min(2, depth)
 
+    @staticmethod
+    def get_scope_level_definitions(scope_type: str = "macro") -> List[Dict[str, Any]]:
+        """
+        Retorna as definições semânticas dos 3 andares (estratos adaptativos) para o escopo fornecido:
+        - macro: Visão Global (Entrada & Telas / Domínio & Services / Dados & Tabelas)
+        - component: Diretório / Pacote (Submódulos / Serviços Centrais / Contratos & Helpers)
+        - file (ou micro): Arquivo / Classe (Identidade & Contratos / Métodos & Ações / Variáveis & DTOs)
+        - commit: Histórico (Commit Nave-Mãe / Arquivos Impactados / Micro-Alterações)
+        """
+        st = (scope_type or "macro").lower()
+        if st in ("file", "micro"):
+            return [
+                {
+                    "level": 0,
+                    "label": "Andar 1: Classe & Contratos",
+                    "short_label": "Classe/Contratos",
+                    "y_offset": 110.0,
+                    "color": "#10b981",
+                    "description": "Declarações de Classes, Interfaces e Herança"
+                },
+                {
+                    "level": 1,
+                    "label": "Andar 2: Métodos & Ações",
+                    "short_label": "Métodos/Ações",
+                    "y_offset": 0.0,
+                    "color": "#38bdf8",
+                    "description": "Métodos, Funções e Handlers de Execução"
+                },
+                {
+                    "level": 2,
+                    "label": "Andar 3: Variáveis & DTOs",
+                    "short_label": "Variáveis/DTOs",
+                    "y_offset": -110.0,
+                    "color": "#f59e0b",
+                    "description": "Propriedades, DTOs, Parâmetros e Estado"
+                }
+            ]
+        elif st in ("component", "comp"):
+            return [
+                {
+                    "level": 0,
+                    "label": "Andar 1: Submódulos & Pacotes",
+                    "short_label": "Submódulos/Pacotes",
+                    "y_offset": 110.0,
+                    "color": "#38bdf8",
+                    "description": "Subdiretórios e Pacotes Filhos"
+                },
+                {
+                    "level": 1,
+                    "label": "Andar 2: Serviços Centrais",
+                    "short_label": "Serviços Centrais",
+                    "y_offset": 0.0,
+                    "color": "#10b981",
+                    "description": "Classes e Arquivos Principais do Módulo"
+                },
+                {
+                    "level": 2,
+                    "label": "Andar 3: Contratos & Helpers",
+                    "short_label": "Contratos/Helpers",
+                    "y_offset": -110.0,
+                    "color": "#94a3b8",
+                    "description": "Interfaces, Traits, Helpers, DTOs e Configs"
+                }
+            ]
+        elif st == "commit":
+            return [
+                {
+                    "level": 0,
+                    "label": "Andar 1: Commit (Nave-Mãe)",
+                    "short_label": "Commit",
+                    "y_offset": 110.0,
+                    "color": "#a855f7",
+                    "description": "O Commit (Hash, Autor, Mensagem)"
+                },
+                {
+                    "level": 1,
+                    "label": "Andar 2: Arquivos Impactados",
+                    "short_label": "Arquivos",
+                    "y_offset": 0.0,
+                    "color": "#38bdf8",
+                    "description": "Arquivos Modificados no Commit"
+                },
+                {
+                    "level": 2,
+                    "label": "Andar 3: Micro-Alterações",
+                    "short_label": "Micro-Alterações",
+                    "y_offset": -110.0,
+                    "color": "#f97316",
+                    "description": "Símbolos e Churn Detalhado"
+                }
+            ]
+        else: # default: "macro"
+            return [
+                {
+                    "level": 0,
+                    "label": "Andar 1: Rotas & Telas",
+                    "short_label": "Rotas/UI",
+                    "y_offset": 110.0,
+                    "color": "#38bdf8",
+                    "description": "Rotas de API/Web, Views e Entry Points"
+                },
+                {
+                    "level": 1,
+                    "label": "Andar 2: Services & Regras",
+                    "short_label": "Regras/Services",
+                    "y_offset": 0.0,
+                    "color": "#10b981",
+                    "description": "Controllers, Services, Handlers e Domínio"
+                },
+                {
+                    "level": 2,
+                    "label": "Andar 3: Dados & Persistência",
+                    "short_label": "Dados/Tabelas",
+                    "y_offset": -110.0,
+                    "color": "#f59e0b",
+                    "description": "Models, Tabelas, Migrações e Schemas"
+                }
+            ]
+
+    @staticmethod
+    def classify_component_file_level(rel_path: str, file_type: Optional[str] = None) -> int:
+        """
+        Classifica o nível do arquivo dentro do escopo de componente/diretório:
+        - Level 0: Subcomponentes / Submódulos (ou entry points como index/main)
+        - Level 1: Serviços Centrais / Arquivos de Lógica
+        - Level 2: Contratos, Interfaces, Traits, Helpers, DTOs e Configs
+        """
+        p = rel_path.replace("\\", "/").strip("/").lower()
+        stem = Path(p).stem.lower()
+
+        if stem in ("index", "main", "entry", "router", "routes"):
+            return 0
+
+        if any(k in stem for k in ("contract", "interface", "trait", "helper", "util", "dto", "type", "enum", "config", "schema")):
+            return 2
+
+        return 1
+
+    @staticmethod
+    def classify_symbol_level(symbol_type: Optional[str]) -> int:
+        """
+        Classifica o nível do símbolo sintático dentro do escopo atômico de arquivo (Micro):
+        - Level 0: Classe Principal, Interfaces, Traits, Herança e Estruturas
+        - Level 1: Métodos, Funções, Handlers, Ações e Construtores
+        - Level 2: Variáveis, Propriedades, Parâmetros, DTOs, Tabelas e Schemas
+        """
+        stype = (symbol_type or "").lower()
+        if stype in ("class", "interface", "trait", "struct", "enum", "module", "route", "endpoint"):
+            return 0
+        elif stype in ("method", "function", "handler", "action", "constructor", "operation"):
+            return 1
+        elif stype in ("variable", "property", "field", "parameter", "dto", "state", "table", "model", "schema", "entity"):
+            return 2
+        return 1
+
     @classmethod
     def compute_territorial_bounding_boxes(
         cls,
         nodes: List[Dict[str, Any]],
         detected_regions: Optional[List[str]] = None,
-        include_ghost_regions: bool = False
+        include_ghost_regions: bool = False,
+        scope_type: str = "macro"
     ) -> List[Dict[str, Any]]:
         """
         Calcula os volumes espaciais (Bounding Boxes 3D) para cada território detectado.
+        Injeta os 3 estratos adaptativos dinamicamente com base em scope_type.
         Quando include_ghost_regions=True, preserva prismas cardeais vizinhos com is_ghost=True
         (Contexto Fantasma / Holographic Ghosting).
         """
@@ -229,6 +386,8 @@ class TopologyEngineService:
                 if card_reg not in nodes_by_region:
                     nodes_by_region[card_reg] = []
 
+        scope_levels = cls.get_scope_level_definitions(scope_type)
+
         boxes = []
         for reg_id, reg_nodes in nodes_by_region.items():
             sample_node = reg_nodes[0] if reg_nodes else None
@@ -244,9 +403,16 @@ class TopologyEngineService:
             height = 360
 
             levels = [
-                {"level": 0, "label": "Nível 0: Entrada & Rotas", "y": centroid["y"] + 110},
-                {"level": 1, "label": "Nível 1: Controllers & Regras", "y": centroid["y"]},
-                {"level": 2, "label": "Nível 2: Dados & Persistência", "y": centroid["y"] - 110}
+                {
+                    "level": sl["level"],
+                    "label": sl["label"],
+                    "short_label": sl.get("short_label", sl["label"]),
+                    "y": centroid["y"] + sl["y_offset"],
+                    "y_offset": sl["y_offset"],
+                    "color": sl.get("color"),
+                    "description": sl.get("description")
+                }
+                for sl in scope_levels
             ]
 
             boxes.append({
@@ -595,13 +761,14 @@ class TopologyEngineService:
                         "count": cnt
                     })
 
-            bounding_boxes = self.compute_territorial_bounding_boxes(nodes, include_ghost_regions=False)
+            bounding_boxes = self.compute_territorial_bounding_boxes(nodes, include_ghost_regions=False, scope_type="macro")
             self.compute_deterministic_base_positions(nodes, edges, bounding_boxes, project_id=project_id, scope_id="macro")
 
             return {
                 "nodes": nodes,
                 "edges": edges,
                 "bounding_boxes": bounding_boxes,
+                "levels": self.get_scope_level_definitions("macro"),
                 "stats": {
                     "components_count": len(nodes),
                     "relations_count": len(edges),
@@ -689,7 +856,7 @@ class TopologyEngineService:
                 f_id_str = f"file:{f['relative_path']}"
                 filename = Path(f["relative_path"]).name
                 r_info = self.classify_region(f["relative_path"])
-                file_lvl = f["level"] if "level" in f and f["level"] is not None else self.classify_level(f["relative_path"], region=r_info["region"])
+                file_lvl = self.classify_component_file_level(f["relative_path"], f.get("file_type"))
                 nodes.append({
                     "id": f_id_str,
                     "name": filename,
@@ -813,7 +980,7 @@ class TopologyEngineService:
                         "count": cnt
                     })
 
-            bounding_boxes = self.compute_territorial_bounding_boxes(nodes, include_ghost_regions=True)
+            bounding_boxes = self.compute_territorial_bounding_boxes(nodes, include_ghost_regions=True, scope_type="component")
             self.compute_deterministic_base_positions(nodes, edges, bounding_boxes, project_id=project_id, scope_id=component_id)
 
             return {
@@ -823,6 +990,7 @@ class TopologyEngineService:
                 "nodes": nodes,
                 "edges": edges,
                 "bounding_boxes": bounding_boxes,
+                "levels": self.get_scope_level_definitions("component"),
                 "stats": {
                     "total_files": len(descendant_files),
                     "direct_files_count": len(direct_files),
@@ -899,12 +1067,7 @@ class TopologyEngineService:
                     symbol_id_to_node_id[s["id"]] = s_id_str
                     symbol_name_to_node_id[name] = s_id_str
 
-                    if stype in ("route", "export", "template", "component", "endpoint"):
-                        sym_level = 0
-                    elif stype in ("table", "model", "schema", "entity"):
-                        sym_level = 2
-                    else:
-                        sym_level = 1
+                    sym_level = self.classify_symbol_level(stype)
 
                     lines_count = (s["line_end"] - s["line_start"] + 1) if (s["line_start"] and s["line_end"]) else 0
                     nodes.append({
@@ -943,7 +1106,7 @@ class TopologyEngineService:
                     "is_atomic": False,
                     "parent_id": None,
                     "file_path": clean_path,
-                    "level": file_rec.get("level", 1),
+                    "level": file_rec.get("level", 0),
                     "status": "completed",
                     "region": file_reg,
                     "region_label": file_region_info["label"],
@@ -1103,7 +1266,7 @@ class TopologyEngineService:
                     })
 
             all_nodes = nodes + list(ext_bridge_nodes.values())
-            bounding_boxes = self.compute_territorial_bounding_boxes(all_nodes, include_ghost_regions=True)
+            bounding_boxes = self.compute_territorial_bounding_boxes(all_nodes, include_ghost_regions=True, scope_type="file")
             self.compute_deterministic_base_positions(all_nodes, edges, bounding_boxes, project_id=project_id, scope_id=f"file:{clean_path}")
 
             breadcrumbs = [{"id": "macro", "label": "Topologia Macro"}]
@@ -1136,6 +1299,7 @@ class TopologyEngineService:
                 "nodes": all_nodes,
                 "edges": edges,
                 "bounding_boxes": bounding_boxes,
+                "levels": self.get_scope_level_definitions("file"),
                 "stats": {
                     "total_symbols": len(symbols),
                     "atomic_nodes_count": len(nodes),
@@ -1233,7 +1397,7 @@ class TopologyEngineService:
                 """, (project_id, rp)).fetchone()
 
                 r_info = self.classify_region(rp)
-                file_lvl = r["level"] if "level" in r and r["level"] is not None else self.classify_level(rp, region=r_info["region"])
+                file_lvl = 1  # No escopo de Commit, arquivos impactados ficam no Andar 2 (Y = 0)
                 file_nodes.append({
                     "id": f_id_str,
                     "name": Path(rp).name,
@@ -1324,7 +1488,7 @@ class TopologyEngineService:
                 "label": f"🌿 Commit {short_hash}"
             })
 
-            bounding_boxes = self.compute_territorial_bounding_boxes(file_nodes, include_ghost_regions=True)
+            bounding_boxes = self.compute_territorial_bounding_boxes(file_nodes, include_ghost_regions=True, scope_type="commit")
 
             # Calcula o centróide do Ápice Superior (Mothership) centralizado acima dos prismas afetados
             active_boxes = [b for b in bounding_boxes if not b.get("is_ghost")]
@@ -1385,6 +1549,7 @@ class TopologyEngineService:
                 "nodes": nodes,
                 "edges": edges,
                 "bounding_boxes": bounding_boxes,
+                "levels": self.get_scope_level_definitions("commit"),
                 "stats": {
                     "total_nodes": len(nodes),
                     "total_edges": len(edges),
@@ -1891,7 +2056,8 @@ class TopologyEngineService:
                             "evidence_text": f"Acoplamento temporal: {cnt} commits em conjunto no Git"
                         })
 
-            bounding_boxes = self.compute_territorial_bounding_boxes(nodes, include_ghost_regions=True)
+            scope_type = "file" if root_id.startswith("file:") or root_id.startswith("symbol:") else ("component" if root_id.startswith("comp:") else "macro")
+            bounding_boxes = self.compute_territorial_bounding_boxes(nodes, include_ghost_regions=True, scope_type=scope_type)
             self.compute_deterministic_base_positions(nodes, final_edges, bounding_boxes, project_id=project_id, scope_id=f"impact:{root_id}")
 
             return {
@@ -1899,6 +2065,7 @@ class TopologyEngineService:
                 "nodes": nodes,
                 "edges": final_edges,
                 "bounding_boxes": bounding_boxes,
+                "levels": self.get_scope_level_definitions(scope_type),
                 "stats": {
                     "total_nodes": len(nodes),
                     "total_edges": len(final_edges),

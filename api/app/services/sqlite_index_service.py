@@ -211,6 +211,57 @@ class SQLiteIndexService:
                 );
             """)
             conn.execute("CREATE INDEX IF NOT EXISTS idx_spatial_positions_scope ON spatial_positions(project_id, scope_id);")
+
+            # Tabelas do Motor Tensorial de Dados (Fase 4)
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS data_entities (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    project_id TEXT NOT NULL,
+                    name TEXT NOT NULL,
+                    entity_kind TEXT NOT NULL, -- 'variable', 'dto', 'model', 'parameter', 'struct'
+                    data_type TEXT,
+                    origin_file_id INTEGER,
+                    origin_symbol_id INTEGER,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    UNIQUE(project_id, name, origin_symbol_id),
+                    FOREIGN KEY (origin_file_id) REFERENCES files(id) ON DELETE CASCADE,
+                    FOREIGN KEY (origin_symbol_id) REFERENCES symbols(id) ON DELETE SET NULL
+                );
+            """)
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_entities_project ON data_entities(project_id);")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_entities_project_name ON data_entities(project_id, name);")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_entities_origin_file ON data_entities(origin_file_id);")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_entities_origin_symbol ON data_entities(origin_symbol_id);")
+
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS data_flow_tensor (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    project_id TEXT NOT NULL,
+                    entity_id INTEGER NOT NULL,
+                    action TEXT NOT NULL, -- 'declare', 'instantiate', 'pass_arg', 'receive_param', 'mutate', 'persist', 'return'
+                    depth_level INTEGER DEFAULT 5,
+                    sequence_order INTEGER DEFAULT 0,
+                    source_file_id INTEGER NOT NULL,
+                    source_symbol_id INTEGER,
+                    source_line INTEGER,
+                    target_file_id INTEGER,
+                    target_symbol_id INTEGER,
+                    target_param_index INTEGER,
+                    target_name TEXT,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    FOREIGN KEY(entity_id) REFERENCES data_entities(id) ON DELETE CASCADE,
+                    FOREIGN KEY(source_file_id) REFERENCES files(id) ON DELETE CASCADE,
+                    FOREIGN KEY(target_file_id) REFERENCES files(id) ON DELETE SET NULL,
+                    FOREIGN KEY(source_symbol_id) REFERENCES symbols(id) ON DELETE SET NULL,
+                    FOREIGN KEY(target_symbol_id) REFERENCES symbols(id) ON DELETE SET NULL
+                );
+            """)
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_tensor_project_entity ON data_flow_tensor(project_id, entity_id);")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_tensor_source ON data_flow_tensor(project_id, source_symbol_id, action);")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_tensor_target ON data_flow_tensor(project_id, target_symbol_id, action);")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_tensor_action ON data_flow_tensor(project_id, action);")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_tensor_source_file ON data_flow_tensor(source_file_id);")
+
             conn.commit()
 
     def _ensure_migrated(self, conn: sqlite3.Connection):
@@ -470,17 +521,28 @@ class SQLiteIndexService:
         symbols: List[Dict[str, Any]],
         relations: List[Dict[str, Any]],
         analysis_status: str = "parsed",
-        error_message: Optional[str] = None
+        error_message: Optional[str] = None,
+        data_entities: Optional[List[Dict[str, Any]]] = None,
+        data_flows: Optional[List[Dict[str, Any]]] = None
     ):
         """
-        Atualização atômica dos símbolos e relações extraídos de um arquivo.
+        Atualização atômica dos símbolos, relações e registros tensoriais extraídos de um arquivo.
         Se qualquer inserção falhar, toda a operação faz rollback mantendo o estado válido anterior.
         """
         with self.get_connection() as conn:
             cursor = conn.cursor()
+
+            # Obtém project_id do arquivo
+            file_row = cursor.execute("SELECT project_id FROM files WHERE id = ?;", (file_id,)).fetchone()
+            project_id = file_row["project_id"] if file_row else "default"
+
+            # Limpeza prévia atômica do arquivo
+            cursor.execute("DELETE FROM data_flow_tensor WHERE source_file_id = ?;", (file_id,))
+            cursor.execute("DELETE FROM data_entities WHERE origin_file_id = ?;", (file_id,))
             cursor.execute("DELETE FROM symbols WHERE file_id = ?;", (file_id,))
             cursor.execute("DELETE FROM relations WHERE source_file_id = ?;", (file_id,))
 
+            symbol_id_map: Dict[str, int] = {}
             for s in symbols:
                 cursor.execute("""
                     INSERT INTO symbols (file_id, name, symbol_type, signature, line_start, line_end)
@@ -493,6 +555,7 @@ class SQLiteIndexService:
                     s.get("line_start"),
                     s.get("line_end")
                 ))
+                symbol_id_map[s["name"]] = cursor.lastrowid
 
             for r in relations:
                 cursor.execute("""
@@ -504,6 +567,69 @@ class SQLiteIndexService:
                     r["target_name"],
                     r["relation_type"]
                 ))
+
+            # Inserção de entidades de dados (Fase 4: Camada Quântica)
+            entity_id_map: Dict[str, int] = {}
+            if data_entities:
+                for e in data_entities:
+                    e_name = e["name"]
+                    e_kind = e.get("entity_kind", "variable")
+                    e_type = e.get("data_type")
+                    orig_sym_name = e.get("origin_symbol_name")
+                    orig_sym_id = symbol_id_map.get(orig_sym_name) if orig_sym_name else e.get("origin_symbol_id")
+
+                    cursor.execute("""
+                        INSERT INTO data_entities (project_id, name, entity_kind, data_type, origin_file_id, origin_symbol_id)
+                        VALUES (?, ?, ?, ?, ?, ?)
+                        ON CONFLICT(project_id, name, origin_symbol_id) DO UPDATE SET
+                            data_type = excluded.data_type,
+                            entity_kind = excluded.entity_kind;
+                    """, (project_id, e_name, e_kind, e_type, file_id, orig_sym_id))
+                    entity_id_map[e_name] = cursor.lastrowid
+
+            # Inserção de registros do tensor de fluxo de dados
+            if data_flows:
+                for order, df in enumerate(data_flows):
+                    e_name = df["entity_name"]
+                    e_id = entity_id_map.get(e_name)
+                    if not e_id:
+                        existing_e = cursor.execute(
+                            "SELECT id FROM data_entities WHERE project_id = ? AND name = ? LIMIT 1;",
+                            (project_id, e_name)
+                        ).fetchone()
+                        if existing_e:
+                            e_id = existing_e["id"]
+                        else:
+                            cursor.execute("""
+                                INSERT INTO data_entities (project_id, name, entity_kind, data_type, origin_file_id)
+                                VALUES (?, ?, 'variable', ?, ?);
+                            """, (project_id, e_name, df.get("data_type"), file_id))
+                            e_id = cursor.lastrowid
+                        entity_id_map[e_name] = e_id
+
+                    src_sym_name = df.get("source_symbol_name")
+                    src_sym_id = symbol_id_map.get(src_sym_name) if src_sym_name else df.get("source_symbol_id")
+
+                    cursor.execute("""
+                        INSERT INTO data_flow_tensor (
+                            project_id, entity_id, action, depth_level, sequence_order,
+                            source_file_id, source_symbol_id, source_line,
+                            target_file_id, target_symbol_id, target_param_index, target_name
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+                    """, (
+                        project_id,
+                        e_id,
+                        df.get("action", "declare"),
+                        df.get("depth_level", 5),
+                        df.get("sequence_order", order),
+                        file_id,
+                        src_sym_id,
+                        df.get("source_line"),
+                        df.get("target_file_id"),
+                        df.get("target_symbol_id"),
+                        df.get("target_param_index"),
+                        df.get("target_name")
+                    ))
 
             cursor.execute("""
                 UPDATE files SET analysis_status = ?, error_message = ?, updated_at = CURRENT_TIMESTAMP
@@ -1205,5 +1331,301 @@ class SQLiteIndexService:
                 r["node_id"]: {"x": r["x"], "y": r["y"], "z": r["z"]}
                 for r in rows
             }
+
+    # =========================================================================
+    # Motor Tensorial de Busca & Fluxo Profundo de Dados (Fase 4)
+    # =========================================================================
+
+    def resolve_and_link_tensor_flows(self, project_id: str) -> Dict[str, int]:
+        """
+        Vincula chamadas e fluxos do tensor (target_name) aos símbolos e arquivos de destino reais.
+        """
+        with self.get_connection() as conn:
+            cursor = conn.cursor()
+
+            # Mapeia símbolos do projeto
+            symbols_rows = cursor.execute("""
+                SELECT s.id, s.name, s.symbol_type, f.id as file_id
+                FROM symbols s
+                JOIN files f ON s.file_id = f.id
+                WHERE f.project_id = ?
+            """, (project_id,)).fetchall()
+
+            symbol_map: Dict[str, Tuple[int, int]] = {}
+            for r in symbols_rows:
+                symbol_map[r["name"].lower()] = (r["file_id"], r["id"])
+
+            unresolved_flows = cursor.execute("""
+                SELECT id, target_name
+                FROM data_flow_tensor
+                WHERE project_id = ? AND target_name IS NOT NULL AND target_symbol_id IS NULL
+            """, (project_id,)).fetchall()
+
+            resolved_count = 0
+            for flow in unresolved_flows:
+                t_name = (flow["target_name"] or "").strip().lower()
+                target_sym = symbol_map.get(t_name)
+                if not target_sym and "." in t_name:
+                    method_part = t_name.split(".")[-1]
+                    target_sym = symbol_map.get(method_part)
+                if not target_sym and "::" in t_name:
+                    method_part = t_name.split("::")[-1]
+                    target_sym = symbol_map.get(method_part)
+
+                if target_sym:
+                    target_file_id, target_symbol_id = target_sym
+                    cursor.execute("""
+                        UPDATE data_flow_tensor
+                        SET target_file_id = ?, target_symbol_id = ?
+                        WHERE id = ?;
+                    """, (target_file_id, target_symbol_id, flow["id"]))
+                    resolved_count += 1
+
+            conn.commit()
+            return {"tensor_flows_resolved": resolved_count, "tensor_flows_total": len(unresolved_flows)}
+
+    def get_tensor_entities(
+        self,
+        project_id: str,
+        kind: Optional[str] = None,
+        query: Optional[str] = None
+    ) -> List[Dict[str, Any]]:
+        """
+        Retorna as entidades de dados (variáveis, DTOs, modelos, parâmetros) indexadas no tensor.
+        """
+        with self.get_connection() as conn:
+            cursor = conn.cursor()
+            sql = """
+                SELECT 
+                    e.id, e.project_id, e.name, e.entity_kind, e.data_type,
+                    e.origin_file_id, e.origin_symbol_id, e.created_at,
+                    f.relative_path as origin_file_path,
+                    s.name as origin_symbol_name, s.symbol_type as origin_symbol_type,
+                    COUNT(t.id) as flow_events_count
+                FROM data_entities e
+                LEFT JOIN files f ON e.origin_file_id = f.id
+                LEFT JOIN symbols s ON e.origin_symbol_id = s.id
+                LEFT JOIN data_flow_tensor t ON e.id = t.entity_id
+                WHERE e.project_id = ?
+            """
+            params: List[Any] = [project_id]
+
+            if kind:
+                sql += " AND e.entity_kind = ?"
+                params.append(kind)
+
+            if query:
+                sql += " AND (e.name LIKE ? OR e.data_type LIKE ?)"
+                params.extend([f"%{query}%", f"%{query}%"])
+
+            sql += " GROUP BY e.id ORDER BY flow_events_count DESC, e.name ASC"
+            rows = cursor.execute(sql, params).fetchall()
+
+            return [
+                {
+                    "id": r["id"],
+                    "name": r["name"],
+                    "entity_kind": r["entity_kind"],
+                    "data_type": r["data_type"],
+                    "origin_file_id": r["origin_file_id"],
+                    "origin_file_path": r["origin_file_path"],
+                    "origin_symbol_id": r["origin_symbol_id"],
+                    "origin_symbol_name": r["origin_symbol_name"],
+                    "origin_symbol_type": r["origin_symbol_type"],
+                    "flow_events_count": r["flow_events_count"],
+                    "created_at": r["created_at"]
+                }
+                for r in rows
+            ]
+
+    def get_tensor_flow(
+        self,
+        project_id: str,
+        entity_name: Optional[str] = None,
+        entity_id: Optional[int] = None
+    ) -> List[Dict[str, Any]]:
+        """
+        Recupera a linha do tempo / fluxo de dados completo de uma entidade através do tensor.
+        """
+        with self.get_connection() as conn:
+            cursor = conn.cursor()
+            sql = """
+                SELECT 
+                    t.id, t.action, t.depth_level, t.sequence_order,
+                    t.source_line, t.target_param_index, t.target_name,
+                    e.id as entity_id, e.name as entity_name, e.entity_kind, e.data_type,
+                    sf.id as source_file_id, sf.relative_path as source_file_path,
+                    ss.id as source_symbol_id, ss.name as source_symbol_name, ss.symbol_type as source_symbol_type,
+                    tf.id as target_file_id, tf.relative_path as target_file_path,
+                    ts.id as target_symbol_id, ts.name as target_symbol_name, ts.symbol_type as target_symbol_type
+                FROM data_flow_tensor t
+                JOIN data_entities e ON t.entity_id = e.id
+                JOIN files sf ON t.source_file_id = sf.id
+                LEFT JOIN symbols ss ON t.source_symbol_id = ss.id
+                LEFT JOIN files tf ON t.target_file_id = tf.id
+                LEFT JOIN symbols ts ON t.target_symbol_id = ts.id
+                WHERE t.project_id = ?
+            """
+            params: List[Any] = [project_id]
+
+            if entity_id:
+                sql += " AND e.id = ?"
+                params.append(entity_id)
+            elif entity_name:
+                sql += " AND e.name = ?"
+                params.append(entity_name)
+
+            sql += " ORDER BY t.sequence_order ASC, t.id ASC"
+            rows = cursor.execute(sql, params).fetchall()
+
+            return [
+                {
+                    "flow_id": r["id"],
+                    "step": idx + 1,
+                    "action": r["action"],
+                    "depth_level": r["depth_level"],
+                    "entity": {
+                        "id": r["entity_id"],
+                        "name": r["entity_name"],
+                        "kind": r["entity_kind"],
+                        "type": r["data_type"]
+                    },
+                    "source": {
+                        "file_id": r["source_file_id"],
+                        "file_path": r["source_file_path"],
+                        "symbol_id": r["source_symbol_id"],
+                        "symbol_name": r["source_symbol_name"],
+                        "symbol_type": r["source_symbol_type"],
+                        "line": r["source_line"]
+                    },
+                    "target": {
+                        "file_id": r["target_file_id"],
+                        "file_path": r["target_file_path"],
+                        "symbol_id": r["target_symbol_id"],
+                        "symbol_name": r["target_symbol_name"],
+                        "symbol_type": r["target_symbol_type"],
+                        "param_index": r["target_param_index"],
+                        "name": r["target_name"]
+                    }
+                }
+                for idx, r in enumerate(rows)
+            ]
+
+    def get_tensor_provenance(
+        self,
+        project_id: str,
+        target_symbol_id: int,
+        param_name: Optional[str] = None
+    ) -> List[Dict[str, Any]]:
+        """
+        Rastreio reverso (proveniência): encontra onde os dados recebidos por um símbolo nasceram e foram manipulados.
+        """
+        with self.get_connection() as conn:
+            cursor = conn.cursor()
+            incoming = cursor.execute("""
+                SELECT entity_id
+                FROM data_flow_tensor
+                WHERE project_id = ? AND target_symbol_id = ?
+            """, (project_id, target_symbol_id)).fetchall()
+
+            entity_ids = list({r["entity_id"] for r in incoming})
+            if not entity_ids:
+                return []
+
+            placeholders = ",".join("?" for _ in entity_ids)
+            sql = f"""
+                SELECT 
+                    t.id, t.action, t.depth_level, t.sequence_order, t.source_line,
+                    e.id as entity_id, e.name as entity_name, e.entity_kind, e.data_type,
+                    sf.relative_path as source_file_path, ss.name as source_symbol_name,
+                    tf.relative_path as target_file_path, ts.name as target_symbol_name
+                FROM data_flow_tensor t
+                JOIN data_entities e ON t.entity_id = e.id
+                JOIN files sf ON t.source_file_id = sf.id
+                LEFT JOIN symbols ss ON t.source_symbol_id = ss.id
+                LEFT JOIN files tf ON t.target_file_id = tf.id
+                LEFT JOIN symbols ts ON t.target_symbol_id = ts.id
+                WHERE t.project_id = ? AND t.entity_id IN ({placeholders})
+                ORDER BY t.entity_id, t.sequence_order ASC, t.id ASC
+            """
+            rows = cursor.execute(sql, [project_id] + entity_ids).fetchall()
+            return [
+                {
+                    "flow_id": r["id"],
+                    "entity_id": r["entity_id"],
+                    "entity_name": r["entity_name"],
+                    "data_type": r["data_type"],
+                    "action": r["action"],
+                    "source_file": r["source_file_path"],
+                    "source_symbol": r["source_symbol_name"],
+                    "source_line": r["source_line"],
+                    "target_file": r["target_file_path"],
+                    "target_symbol": r["target_symbol_name"]
+                }
+                for r in rows
+            ]
+
+    def slice_tensor(
+        self,
+        project_id: str,
+        action: Optional[str] = None,
+        depth_level: Optional[int] = None,
+        entity_name: Optional[str] = None,
+        file_id: Optional[int] = None
+    ) -> List[Dict[str, Any]]:
+        """
+        Fatiamento multidimensional do tensor de fluxo de dados.
+        """
+        with self.get_connection() as conn:
+            cursor = conn.cursor()
+            sql = """
+                SELECT 
+                    t.id, t.action, t.depth_level, t.sequence_order, t.source_line,
+                    e.id as entity_id, e.name as entity_name, e.entity_kind, e.data_type,
+                    sf.id as source_file_id, sf.relative_path as source_file_path,
+                    ss.name as source_symbol_name,
+                    tf.id as target_file_id, tf.relative_path as target_file_path,
+                    ts.name as target_symbol_name, t.target_name
+                FROM data_flow_tensor t
+                JOIN data_entities e ON t.entity_id = e.id
+                JOIN files sf ON t.source_file_id = sf.id
+                LEFT JOIN symbols ss ON t.source_symbol_id = ss.id
+                LEFT JOIN files tf ON t.target_file_id = tf.id
+                LEFT JOIN symbols ts ON t.target_symbol_id = ts.id
+                WHERE t.project_id = ?
+            """
+            params: List[Any] = [project_id]
+
+            if action:
+                sql += " AND t.action = ?"
+                params.append(action)
+            if depth_level is not None:
+                sql += " AND t.depth_level = ?"
+                params.append(depth_level)
+            if entity_name:
+                sql += " AND e.name = ?"
+                params.append(entity_name)
+            if file_id:
+                sql += " AND (t.source_file_id = ? OR t.target_file_id = ?)"
+                params.extend([file_id, file_id])
+
+            sql += " ORDER BY t.sequence_order ASC, t.id ASC LIMIT 200"
+            rows = cursor.execute(sql, params).fetchall()
+
+            return [
+                {
+                    "id": r["id"],
+                    "action": r["action"],
+                    "depth_level": r["depth_level"],
+                    "entity_name": r["entity_name"],
+                    "data_type": r["data_type"],
+                    "source_file": r["source_file_path"],
+                    "source_symbol": r["source_symbol_name"],
+                    "source_line": r["source_line"],
+                    "target_file": r["target_file_path"],
+                    "target_symbol": r["target_symbol_name"] or r["target_name"]
+                }
+                for r in rows
+            ]
 
 sqlite_index_service = SQLiteIndexService()

@@ -1,5 +1,6 @@
 import React from 'react';
 import { StatusBadge } from './StatusBadge';
+import { TensorFlowPanel } from './TensorFlowPanel';
 import {
   X,
   Layers,
@@ -18,7 +19,9 @@ import {
   GitBranch,
   Code,
   FileCode,
-  PanelRightClose
+  PanelRightClose,
+  Activity,
+  Sparkles
 } from 'lucide-react';
 
 export const DetailsPanel = ({
@@ -39,18 +42,34 @@ export const DetailsPanel = ({
   onStatusChange,
   onSelectNode,
   onInspectNode,
-  onToggleCollapse
+  onToggleCollapse,
+  activeLens = 'structure',
+  availableEntities = [],
+  activeEntity = null,
+  flowEvents = [],
+  isLoadingFlow = false,
+  onSelectEntity,
+  onClearActiveEntity
 }) => {
   if (!selectedNode) {
-    // Project Level Overview Panel
+    // Project Level Overview Panel or Tensor Flow Panel
     if (!graphStats) return null;
 
     return (
       <aside className="w-80 h-full bg-dark-950 border-l border-white/10 p-4 flex flex-col flex-shrink-0 z-20 glass-panel overflow-y-auto box-border">
         <div className="flex items-center justify-between pb-3 border-b border-white/10">
           <div className="flex items-center gap-2 text-slate-200 font-mono text-xs font-semibold tracking-widest uppercase">
-            <Layers className="w-4 h-4 text-slate-400" />
-            Visão Geral do Projeto
+            {activeLens === 'data_flow' ? (
+              <>
+                <Sparkles className="w-4 h-4 text-cyan-400" />
+                <span>Fluxo de Dados</span>
+              </>
+            ) : (
+              <>
+                <Layers className="w-4 h-4 text-slate-400" />
+                <span>Visão Geral do Projeto</span>
+              </>
+            )}
           </div>
           {onToggleCollapse && (
             <button
@@ -62,6 +81,23 @@ export const DetailsPanel = ({
             </button>
           )}
         </div>
+
+        {/* If Data Flow Lens is active, show the Tensor Flow Panel */}
+        {activeLens === 'data_flow' ? (
+          <div className="mt-3">
+            <TensorFlowPanel
+              availableEntities={availableEntities}
+              activeEntity={activeEntity}
+              flowEvents={flowEvents}
+              isLoadingFlow={isLoadingFlow}
+              onSelectEntity={onSelectEntity}
+              onClearActiveEntity={onClearActiveEntity}
+              onSelectNode={onSelectNode}
+              onInspectNode={onInspectNode}
+            />
+          </div>
+        ) : (
+          <>
 
         {currentScope && (
           <div className="mt-3 p-3 rounded-xl bg-cyan-500/20 border border-cyan-500/30 font-mono text-xs">
@@ -223,6 +259,8 @@ export const DetailsPanel = ({
         <div className="mt-auto pt-4 text-[10px] text-slate-500 text-center font-mono tracking-wider uppercase">
           💡 Clique em qualquer nó para visualizar detalhes e alterar o status.
         </div>
+        </>
+        )}
       </aside>
     );
   }

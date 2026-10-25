@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import cytoscape from 'cytoscape';
 import dagre from 'cytoscape-dagre';
-import { X, Flame, GitBranch, Zap, Info, ChevronDown, ChevronUp } from 'lucide-react';
+import { X, Flame, GitBranch, Zap, Info, ChevronDown, ChevronUp, Sparkles } from 'lucide-react';
 import { fetchGitSubgraph } from '../services/api';
 import { resolveColor } from './Tensor3DCanvas';
 import { TopologyLegend } from './TopologyLegend';
@@ -20,10 +20,10 @@ const STATUS_NODE_STYLES = {
 };
 
 const NODE_LEVEL_SIZES = {
-  0: 92, // Project
-  1: 78, // Module
-  2: 66, // Feature / Requirement
-  3: 54  // Step / Task
+  0: 36, // Project
+  1: 28, // Module
+  2: 22, // Feature / Requirement
+  3: 16  // Step / Task / Symbol
 };
 
 export const GraphCanvas = ({
@@ -42,7 +42,12 @@ export const GraphCanvas = ({
   filterStatus,
   filterLevel,
   zoomResetTrigger,
-  databaseId = null
+  databaseId = null,
+  activeLens = 'structure',
+  tensorHighlight = null,
+  onClearActiveEntity = null,
+  viewMode = '3d',
+  onViewModeChange = null
 }) => {
   const containerRef = useRef(null);
   const cyRef = useRef(null);
@@ -390,22 +395,22 @@ export const GraphCanvas = ({
       let bg = statusStyle.bg;
       let border = isSearchMatch ? '#fbbf24' : statusStyle.border;
       let glow = isSearchMatch ? '#fbbf24' : statusStyle.glow;
-      let borderWidth = isSearchMatch ? 4 : 2.5;
+      let borderWidth = isSearchMatch ? 3 : 1.8;
 
       if (isCommit) {
         bg = '#2e1065';
         border = isSearchMatch ? '#fbbf24' : '#a855f7';
         glow = 'rgba(168, 85, 247, 0.85)';
-        borderWidth = 3;
+        borderWidth = 2.2;
       } else if (isHotspot) {
         bg = '#dc2626';
         border = isSearchMatch ? '#fbbf24' : '#fda4af';
         glow = 'rgba(239, 68, 68, 0.9)';
-        borderWidth = 3.5;
+        borderWidth = 2.5;
       } else if (isHighRisk) {
         border = isSearchMatch ? '#fbbf24' : '#fb923c';
         glow = 'rgba(251, 146, 60, 0.85)';
-        borderWidth = 3;
+        borderWidth = 2.2;
       } else if (isAtomic) {
         // Multi-scale Atomic Symbol Coloring in 2D
         const st = (node.symbol_type || node.type || '').toLowerCase();
@@ -457,7 +462,7 @@ export const GraphCanvas = ({
           border: border,
           borderWidth: borderWidth,
           textColor: isCommit ? '#ffffff' : statusStyle.text,
-          size: isCommit ? 60 : (isStructural ? Math.max(size, 82) : isAtomic ? 46 : size),
+          size: isCommit ? 24 : (isStructural ? Math.max(size, 30) : isAtomic ? 16 : size),
           glow: glow,
           isStructural: isStructural ? 1 : 0,
           isCommit: isCommit ? 1 : 0
@@ -530,24 +535,25 @@ export const GraphCanvas = ({
             'background-color': 'data(bg)',
             'border-color': 'data(border)',
             'border-width': 'data(borderWidth)',
-            'color': 'data(textColor)',
+            'color': '#f8fafc',
             'label': 'data(label)',
             'shape': 'ellipse',
             'width': 'data(size)',
             'height': 'data(size)',
-            'font-size': node => (node.data('level') === 0 ? '11px' : node.data('level') === 1 ? '10px' : '9px'),
-            'font-weight': 500,
-            'text-valign': 'center',
+            'font-size': node => (node.data('level') === 0 ? '10px' : node.data('level') === 1 ? '9.5px' : '8.5px'),
+            'font-weight': 600,
+            'text-valign': 'bottom',
             'text-halign': 'center',
-            'text-wrap': 'wrap',
-            'text-max-width': node => `${node.data('size') - 12}px`,
+            'text-margin-y': '4px',
+            'text-wrap': 'ellipsis',
+            'text-max-width': '100px',
             'font-family': 'Inter, sans-serif',
-            'shadow-blur': 18,
+            'shadow-blur': 10,
             'shadow-color': 'data(glow)',
             'shadow-opacity': 0.7,
             'text-outline-color': '#000000',
-            'text-outline-width': 1.5,
-            'text-outline-opacity': 0.85,
+            'text-outline-width': 2,
+            'text-outline-opacity': 0.95,
             'opacity': 1.0,
             'z-index': 10,
             'transition-property': 'opacity, shadow-blur, border-width, border-color',
@@ -595,22 +601,22 @@ export const GraphCanvas = ({
         {
           selector: 'edge',
           style: {
-            'width': 2.5,
+            'width': 1.6,
             'line-color': 'data(edgeColor)',
             'target-arrow-color': 'data(edgeColor)',
             'target-arrow-shape': 'triangle',
-            'arrow-scale': 1.1,
+            'arrow-scale': 0.85,
             'curve-style': 'bezier',
             'opacity': 0.85,
             'label': 'data(edgeLabel)',
-            'font-size': '8.5px',
+            'font-size': '8px',
             'font-weight': 500,
             'color': '#cbd5e1',
             'text-outline-color': '#000000',
-            'text-outline-width': 2,
+            'text-outline-width': 1.8,
             'text-background-color': '#050507',
             'text-background-opacity': 0.85,
-            'text-background-padding': '3px',
+            'text-background-padding': '2px',
             'text-background-shape': 'round-rectangle',
             'text-rotation': 'autorotate',
             'transition-property': 'opacity, width, line-color',
@@ -640,23 +646,24 @@ export const GraphCanvas = ({
           selector: 'node[isCommit = 1], node[id ^= "commit:"]',
           style: {
             'shape': 'ellipse',
-            'width': 44,
-            'height': 44,
+            'width': 24,
+            'height': 24,
             'background-color': '#2e1065',
             'border-color': '#a855f7',
-            'border-width': 3,
+            'border-width': 2.2,
             'color': '#ffffff',
-            'font-size': '10px',
+            'font-size': '8.5px',
             'font-weight': 700,
-            'text-valign': 'center',
+            'text-valign': 'bottom',
             'text-halign': 'center',
-            'text-max-width': '38px',
-            'shadow-blur': 18,
+            'text-margin-y': '4px',
+            'text-max-width': '80px',
+            'shadow-blur': 10,
             'shadow-color': 'rgba(168, 85, 247, 0.85)',
             'shadow-opacity': 0.85,
             'text-outline-color': '#000000',
-            'text-outline-width': 1.5,
-            'text-outline-opacity': 0.85
+            'text-outline-width': 2,
+            'text-outline-opacity': 0.95
           }
         },
         {
@@ -685,9 +692,9 @@ export const GraphCanvas = ({
         {
           selector: 'node:selected',
           style: {
-            'border-width': 5,
+            'border-width': 3.5,
             'border-color': '#ffffff',
-            'shadow-blur': 30,
+            'shadow-blur': 18,
             'shadow-color': '#ffffff',
             'shadow-opacity': 1,
             'opacity': 1.0
@@ -716,10 +723,45 @@ export const GraphCanvas = ({
         {
           selector: 'edge.highlighted-edge',
           style: {
-            'width': 4,
+            'width': 2.8,
             'opacity': 1.0,
             'line-color': '#ffffff',
             'target-arrow-color': '#ffffff'
+          }
+        },
+        {
+          selector: 'node.tensor-spotlight-node',
+          style: {
+            'border-color': '#22d3ee',
+            'border-width': 3,
+            'shadow-blur': 16,
+            'shadow-color': '#06b6d4',
+            'shadow-opacity': 1.0,
+            'opacity': 1.0,
+            'z-index': 999
+          }
+        },
+        {
+          selector: 'edge.tensor-spotlight-edge',
+          style: {
+            'line-color': '#22d3ee',
+            'target-arrow-color': '#22d3ee',
+            'width': 2.8,
+            'opacity': 1.0,
+            'z-index': 998
+          }
+        },
+        {
+          selector: 'node.tensor-dimmed[!isRegionGroup]',
+          style: {
+            'opacity': 0.12,
+            'shadow-opacity': 0.05
+          }
+        },
+        {
+          selector: 'edge.tensor-dimmed',
+          style: {
+            'opacity': 0.05
           }
         }
       ],
@@ -965,6 +1007,56 @@ export const GraphCanvas = ({
       });
     });
   }, [showHeatmap]);
+
+  // Dynamic Tensor Spotlight & Ghosting for Data Flow Lens
+  useEffect(() => {
+    if (!cyRef.current) return;
+    const cy = cyRef.current;
+    const isTensorActive = activeLens === 'data_flow' && Boolean(tensorHighlight?.activeEntity);
+
+    cy.batch(() => {
+      cy.elements().removeClass('tensor-spotlight-node tensor-spotlight-edge tensor-dimmed');
+
+      if (!isTensorActive) {
+        return;
+      }
+
+      const participating = tensorHighlight.participatingNodeIds || new Set();
+      const edgeIds = tensorHighlight.highlightedEdgeIds || new Set();
+
+      cy.nodes().forEach((n) => {
+        if (n.data('isRegionGroup') === 1 || n.isParent()) return;
+        const nId = n.id();
+        const raw = n.data('rawNode');
+        const fPath = raw?.file_path || raw?.name || n.data('name');
+
+        const isPart = participating.has(nId) ||
+          (fPath && (participating.has(`file:${fPath}`) || participating.has(fPath)));
+
+        if (isPart) {
+          n.addClass('tensor-spotlight-node');
+        } else {
+          n.addClass('tensor-dimmed');
+        }
+      });
+
+      cy.edges().forEach((e) => {
+        const eId = e.id();
+        const s = e.data('source');
+        const t = e.data('target');
+
+        const isPartEdge = edgeIds.has(eId) ||
+          edgeIds.has(`${s}->${t}`) ||
+          (participating.has(s) && participating.has(t));
+
+        if (isPartEdge) {
+          e.addClass('tensor-spotlight-edge');
+        } else {
+          e.addClass('tensor-dimmed');
+        }
+      });
+    });
+  }, [activeLens, tensorHighlight]);
 
   // Non-destructive Orbital Git Commits Toggle
   const toggleCommitsLayer = async () => {
@@ -1301,6 +1393,17 @@ export const GraphCanvas = ({
 
       {/* Floating Layer Dimensions Controls (Top-Right) */}
       <div className="absolute top-4 right-4 z-20 flex items-center gap-1.5 p-1 rounded-xl bg-dark-950/90 border border-white/15 text-white font-mono text-xs shadow-2xl backdrop-blur-md">
+        {/* Switch to 3D Tensor Perspective */}
+        {onViewModeChange && (
+          <button
+            onClick={() => onViewModeChange('3d')}
+            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-purple-600/30 hover:bg-purple-600/50 text-purple-200 border border-purple-500/50 shadow-sm shadow-purple-900/40 transition-all cursor-pointer"
+            title="Alternar para a perspectiva espacial 3D (Three.js WebGL)"
+          >
+            <span>🌐 3D Tensor</span>
+          </button>
+        )}
+
         {/* Topologia Base */}
         <div
           className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 select-none cursor-default"
@@ -1374,6 +1477,28 @@ export const GraphCanvas = ({
         showHeatmap={showHeatmap}
         position="top-right"
       />
+
+      {/* Active Tensor Spotlight HUD Banner */}
+      {activeLens === 'data_flow' && tensorHighlight?.activeEntity && (
+        <div className="absolute top-16 left-1/2 -translate-x-1/2 z-30 px-4 py-2 rounded-xl bg-dark-950/95 border border-cyan-500/60 text-cyan-200 font-mono text-xs shadow-2xl backdrop-blur-md flex items-center gap-3 animate-fade-in">
+          <div className="flex items-center gap-2">
+            <Sparkles className="w-4 h-4 text-cyan-300 animate-pulse" />
+            <span>Spotlight Ativo: <strong className="text-white">{tensorHighlight.activeEntity}</strong></span>
+            <span className="text-[10px] text-cyan-400 bg-cyan-500/20 px-2 py-0.5 rounded-full border border-cyan-500/30">
+              {tensorHighlight.participatingNodeIds?.size || 0} nós iluminados
+            </span>
+          </div>
+          {onClearActiveEntity && (
+            <button
+              onClick={onClearActiveEntity}
+              className="px-2 py-0.5 rounded bg-white/10 hover:bg-white/20 text-slate-200 hover:text-white transition-colors cursor-pointer text-[10px] font-bold uppercase"
+              title="Desativar modo spotlight e voltar à visão normal"
+            >
+              Desativar
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Layer Notification Toast */}
       {layerNotification && (

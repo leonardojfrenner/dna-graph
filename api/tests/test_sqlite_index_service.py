@@ -439,6 +439,204 @@ CREATE TABLE items (id INT, order_id INT REFERENCES orders(id));
         self.assertAlmostEqual(cached_updated["node_1"]["x"], 120.0)
         self.assertAlmostEqual(cached_updated["node_2"]["x"], -200.0)
 
+    def test_14_data_flow_tensor_persistence_and_queries(self):
+        """14. Persistência de entidades de dados, tensor de fluxo, fatiamento e proveniência (Fase 4)."""
+        proj = "proj_tensor"
+
+        # 1. Arquivo A: Controller
+        f_ctrl = self.service.upsert_file(proj, "/app", "app/Http/DamageController.php", "h_c", "php", "code", 200)
+        symbols_ctrl = [
+            {"name": "DamageController", "symbol_type": "class"},
+            {"name": "store", "symbol_type": "function", "line_start": 10, "line_end": 20}
+        ]
+        entities_ctrl = [
+            {"name": "$payload", "entity_kind": "variable", "data_type": "DamageDTO", "origin_symbol_name": "store"}
+        ]
+        flows_ctrl = [
+            {
+                "entity_name": "$payload",
+                "action": "instantiate",
+                "source_symbol_name": "store",
+                "source_line": 12,
+                "data_type": "DamageDTO"
+            },
+            {
+                "entity_name": "$payload",
+                "action": "pass_arg",
+                "source_symbol_name": "store",
+                "source_line": 14,
+                "target_name": "processReport",
+                "target_param_index": 0
+            }
+        ]
+        self.service.replace_file_analysis(
+            f_ctrl, symbols_ctrl, [],
+            data_entities=entities_ctrl,
+            data_flows=flows_ctrl
+        )
+
+        # 2. Arquivo B: Service
+        f_srv = self.service.upsert_file(proj, "/app", "app/Services/DamageService.php", "h_s", "php", "code", 300)
+        symbols_srv = [
+            {"name": "DamageService", "symbol_type": "class"},
+            {"name": "processReport", "symbol_type": "function", "line_start": 5, "line_end": 25}
+        ]
+        entities_srv = [
+            {"name": "$report", "entity_kind": "parameter", "data_type": "DamageDTO", "origin_symbol_name": "processReport"}
+        ]
+        flows_srv = [
+            {
+                "entity_name": "$report",
+                "action": "receive_param",
+                "source_symbol_name": "processReport",
+                "source_line": 5,
+                "data_type": "DamageDTO"
+            },
+            {
+                "entity_name": "$report",
+                "action": "persist",
+                "source_symbol_name": "processReport",
+                "source_line": 20,
+                "target_name": "inspections"
+            }
+        ]
+        self.service.replace_file_analysis(
+            f_srv, symbols_srv, [],
+            data_entities=entities_srv,
+            data_flows=flows_srv
+        )
+
+        # 3. Testa consulta de entidades indexadas
+        entities = self.service.get_tensor_entities(proj)
+        self.assertEqual(len(entities), 2)
+        names = [e["name"] for e in entities]
+        self.assertIn("$payload", names)
+        self.assertIn("$report", names)
+
+        # 4. Testa vinculação determinística do fluxo (resolve_and_link_tensor_flows)
+        link_res = self.service.resolve_and_link_tensor_flows(proj)
+        self.assertGreaterEqual(link_res["tensor_flows_resolved"], 1)
+
+        # 5. Testa consulta de fluxo da entidade $payload
+        payload_flow = self.service.get_tensor_flow(proj, entity_name="$payload")
+        self.assertEqual(len(payload_flow), 2)
+        self.assertEqual(payload_flow[0]["action"], "instantiate")
+        self.assertEqual(payload_flow[1]["action"], "pass_arg")
+        # Deve ter vinculado target_symbol e target_file do DamageService
+        self.assertEqual(payload_flow[1]["target"]["symbol_name"], "processReport")
+        self.assertEqual(payload_flow[1]["target"]["file_id"], f_srv)
+
+        # 6. Testa fatiamento do tensor por ação (slice_tensor)
+        persist_slice = self.service.slice_tensor(proj, action="persist")
+        self.assertEqual(len(persist_slice), 1)
+        self.assertEqual(persist_slice[0]["entity_name"], "$report")
+        self.assertEqual(persist_slice[0]["target_symbol"], "inspections")
+
+        # 7. Testa rastreio reverso de proveniência (get_tensor_provenance)
+        # O símbolo processReport do DamageService recebeu dados de $payload do DamageController
+        srv_symbol = [s for s in symbols_srv if s["name"] == "processReport"][0]
+        with self.service.get_connection() as conn:
+            srv_sym_id = conn.execute("SELECT id FROM symbols WHERE file_id = ? AND name = 'processReport'", (f_srv,)).fetchone()["id"]
+
+        provenance = self.service.get_tensor_provenance(proj, target_symbol_id=srv_sym_id)
+        self.assertGreaterEqual(len(provenance), 1)
+        # Origem aponta para o DamageController onde foi instanciado e passado
+        self.assertEqual(provenance[0]["entity_name"], "$payload")
+        self.assertEqual(provenance[0]["source_file"], "app/Http/DamageController.php")
+
+    def test_15_code_parser_tensor_extraction(self):
+        """15. Extração sintática determinística de parâmetros, instâncias e argumentos em Python, PHP e JS."""
+        parser = CodeParserService(index_service=self.service)
+
+        # 1. Teste Python
+        py_file = Path(self.temp_dir) / "service.py"
+        py_file.write_text("""
+class InspectionService:
+    def process(self, payload: DamageDTO, options: dict = None):
+        result = CalculationModel()
+        self.logger.info(result)
+        return result
+""", encoding="utf-8")
+
+        symbols, relations, entities, flows = parser.parse_code_file(py_file, "py")
+        self.assertEqual(len(symbols), 2)  # Class + Function
+        # Parâmetros esperados: payload, options (self ignorado)
+        param_names = [e["name"] for e in entities if e["entity_kind"] == "parameter"]
+        self.assertIn("payload", param_names)
+        self.assertIn("options", param_names)
+        # Instanciação esperada: result = CalculationModel()
+        inst_flows = [f for f in flows if f["action"] == "instantiate"]
+        self.assertEqual(len(inst_flows), 1)
+        self.assertEqual(inst_flows[0]["entity_name"], "result")
+        self.assertEqual(inst_flows[0]["data_type"], "CalculationModel")
+        # Pass_arg esperado: self.logger.info(result)
+        pass_flows = [f for f in flows if f["action"] == "pass_arg"]
+        self.assertEqual(len(pass_flows), 1)
+        self.assertEqual(pass_flows[0]["entity_name"], "result")
+        # Return esperado
+        ret_flows = [f for f in flows if f["action"] == "return"]
+        self.assertEqual(len(ret_flows), 1)
+        self.assertEqual(ret_flows[0]["entity_name"], "result")
+
+        # 2. Teste PHP
+        php_file = Path(self.temp_dir) / "DamageController.php"
+        php_file.write_text("""<?php
+class DamageController {
+    public function store(Request $request) {
+        $dto = new DamageReportDTO($request->all());
+        $this->damageService->processReport($dto);
+        Inspection::create($dto);
+        return $dto;
+    }
+}
+""", encoding="utf-8")
+
+        symbols_php, relations_php, entities_php, flows_php = parser.parse_code_file(php_file, "php")
+        # Parâmetro $request
+        p_names = [e["name"] for e in entities_php if e["entity_kind"] == "parameter"]
+        self.assertIn("$request", p_names)
+        # Instanciação $dto = new DamageReportDTO
+        inst_php = [f for f in flows_php if f["action"] == "instantiate"]
+        self.assertEqual(len(inst_php), 1)
+        self.assertEqual(inst_php[0]["entity_name"], "$dto")
+        self.assertEqual(inst_php[0]["data_type"], "DamageReportDTO")
+        # pass_arg $this->damageService->processReport($dto)
+        pass_php = [f for f in flows_php if f["action"] == "pass_arg"]
+        self.assertEqual(len(pass_php), 1)
+        self.assertEqual(pass_php[0]["entity_name"], "$dto")
+        self.assertEqual(pass_php[0]["target_name"], "processReport")
+        # persist Inspection::create($dto)
+        persist_php = [f for f in flows_php if f["action"] == "persist"]
+        self.assertEqual(len(persist_php), 1)
+        self.assertEqual(persist_php[0]["entity_name"], "$dto")
+        self.assertEqual(persist_php[0]["target_name"], "Inspection")
+
+        # 3. Teste JavaScript / TypeScript
+        js_file = Path(self.temp_dir) / "handler.ts"
+        js_file.write_text("""
+export async function handleInspection(payload: InspectionPayload, options) {
+    const report = new ReportGenerator();
+    sendNotification(report);
+    return report;
+}
+""", encoding="utf-8")
+
+        symbols_js, relations_js, entities_js, flows_js = parser.parse_code_file(js_file, "ts")
+        # Parâmetros
+        js_params = [e["name"] for e in entities_js if e["entity_kind"] == "parameter"]
+        self.assertIn("payload", js_params)
+        self.assertIn("options", js_params)
+        # Instanciação
+        inst_js = [f for f in flows_js if f["action"] == "instantiate"]
+        self.assertEqual(len(inst_js), 1)
+        self.assertEqual(inst_js[0]["entity_name"], "report")
+        self.assertEqual(inst_js[0]["data_type"], "ReportGenerator")
+        # Chamada com argumento
+        pass_js = [f for f in flows_js if f["action"] == "pass_arg"]
+        self.assertEqual(len(pass_js), 1)
+        self.assertEqual(pass_js[0]["entity_name"], "report")
+        self.assertEqual(pass_js[0]["target_name"], "sendNotification")
+
 if __name__ == "__main__":
     unittest.main()
 

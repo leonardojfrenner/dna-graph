@@ -73,7 +73,7 @@ CODE_EXT_MAP = {
     ".dart": "dart"
 }
 
-PARSER_VERSION = "v2.2.0"
+PARSER_VERSION = "v2.3.0"
 
 class CodeParserService:
     def __init__(self, index_service=None):
@@ -235,8 +235,19 @@ class CodeParserService:
 
             if file_type == "code":
                 try:
-                    symbols, relations = self.parse_code_file(full_path, lang)
-                    self.index_service.replace_file_analysis(file_id, symbols, relations, analysis_status="parsed")
+                    res = self.parse_code_file(full_path, lang)
+                    if len(res) == 4:
+                        symbols, relations, data_entities, data_flows = res
+                    else:
+                        symbols, relations = res[:2]
+                        data_entities, data_flows = [], []
+
+                    self.index_service.replace_file_analysis(
+                        file_id, symbols, relations,
+                        analysis_status="parsed",
+                        data_entities=data_entities,
+                        data_flows=data_flows
+                    )
                 except Exception as e:
                     self.index_service.record_parsing_error(file_id, error_message=str(e))
             else:
@@ -251,6 +262,9 @@ class CodeParserService:
         # Resolução e vinculação determinística de relacionamentos (target_file_id / is_external)
         link_stats = self.index_service.resolve_and_link_relations(proj_id)
 
+        # Resolução e vinculação dos fluxos tensoriais de dados (Fase 4: Camada Quântica)
+        tensor_stats = self.index_service.resolve_and_link_tensor_flows(proj_id)
+
         summary = self.index_service.get_index_summary(proj_id)
         summary.update({
             "scanned": len(current_files),
@@ -258,11 +272,12 @@ class CodeParserService:
             "unchanged": unchanged_count,
             "relations_resolved": link_stats.get("resolved", 0),
             "relations_external": link_stats.get("external", 0),
-            "relations_unresolved": link_stats.get("unresolved", 0)
+            "relations_unresolved": link_stats.get("unresolved", 0),
+            "tensor_flows_resolved": tensor_stats.get("tensor_flows_resolved", 0)
         })
         return summary
 
-    def parse_code_file(self, file_path: Path, language: str) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    def parse_code_file(self, file_path: Path, language: str) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], List[Dict[str, Any]], List[Dict[str, Any]]]:
         if language == "py":
             return self._parse_python(file_path)
         elif language == "php":
@@ -276,15 +291,17 @@ class CodeParserService:
         else:
             return self._parse_universal(file_path)
 
-    def _parse_python(self, file_path: Path) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    def _parse_python(self, file_path: Path) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], List[Dict[str, Any]], List[Dict[str, Any]]]:
         symbols: List[Dict[str, Any]] = []
         relations: List[Dict[str, Any]] = []
+        data_entities: List[Dict[str, Any]] = []
+        data_flows: List[Dict[str, Any]] = []
 
         try:
             content = file_path.read_text(encoding="utf-8", errors="ignore")
             tree = ast.parse(content, filename=str(file_path))
         except Exception:
-            return symbols, relations
+            return symbols, relations, data_entities, data_flows
 
         for node in ast.walk(tree):
             if isinstance(node, ast.ClassDef):
@@ -327,7 +344,7 @@ class CodeParserService:
                                             "relation_type": rel_kind
                                         })
 
-            elif isinstance(node, ast.FunctionDef):
+            elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 is_route = False
                 route_verb = ""
                 route_path = ""
@@ -362,6 +379,83 @@ class CodeParserService:
                         relations.append({
                             "target_name": node.name,
                             "relation_type": "handles"
+                        })
+
+                # Extrai parâmetros da função (Fase 4: Tensor de Dados)
+                for arg in node.args.args:
+                    if arg.arg in ("self", "cls"):
+                        continue
+                    arg_type = None
+                    if arg.annotation:
+                        if isinstance(arg.annotation, ast.Name):
+                            arg_type = arg.annotation.id
+                        elif isinstance(arg.annotation, ast.Attribute):
+                            arg_type = arg.annotation.attr
+                        elif hasattr(ast, "unparse"):
+                            try:
+                                arg_type = ast.unparse(arg.annotation)
+                            except Exception:
+                                pass
+
+                    data_entities.append({
+                        "name": arg.arg,
+                        "entity_kind": "parameter",
+                        "data_type": arg_type,
+                        "origin_symbol_name": node.name
+                    })
+                    data_flows.append({
+                        "entity_name": arg.arg,
+                        "action": "receive_param",
+                        "source_symbol_name": node.name,
+                        "source_line": node.lineno,
+                        "data_type": arg_type
+                    })
+
+                # Inspeciona instruções internas da função
+                for item in node.body:
+                    if isinstance(item, ast.Assign):
+                        for target in item.targets:
+                            if isinstance(target, ast.Name):
+                                var_name = target.id
+                                if isinstance(item.value, ast.Call):
+                                    call_func = getattr(item.value.func, "id", getattr(item.value.func, "attr", None))
+                                    if call_func and call_func[0].isupper():
+                                        # Instanciação de classe/DTO: var = ClassName(...)
+                                        data_entities.append({
+                                            "name": var_name,
+                                            "entity_kind": "variable",
+                                            "data_type": call_func,
+                                            "origin_symbol_name": node.name
+                                        })
+                                        data_flows.append({
+                                            "entity_name": var_name,
+                                            "action": "instantiate",
+                                            "source_symbol_name": node.name,
+                                            "source_line": item.lineno,
+                                            "data_type": call_func
+                                        })
+
+                    elif isinstance(item, ast.Expr) and isinstance(item.value, ast.Call):
+                        # Chamada de função/método com passagem de argumentos
+                        call_node = item.value
+                        target_fn = getattr(call_node.func, "id", getattr(call_node.func, "attr", ""))
+                        for p_idx, arg_node in enumerate(call_node.args):
+                            if isinstance(arg_node, ast.Name) and arg_node.id not in ("self", "cls"):
+                                data_flows.append({
+                                    "entity_name": arg_node.id,
+                                    "action": "pass_arg",
+                                    "source_symbol_name": node.name,
+                                    "source_line": item.lineno,
+                                    "target_name": target_fn,
+                                    "target_param_index": p_idx
+                                })
+
+                    elif isinstance(item, ast.Return) and isinstance(item.value, ast.Name):
+                        data_flows.append({
+                            "entity_name": item.value.id,
+                            "action": "return",
+                            "source_symbol_name": node.name,
+                            "source_line": item.lineno
                         })
 
             elif isinstance(node, ast.Import):
@@ -400,17 +494,20 @@ class CodeParserService:
                         "relation_type": "call"
                     })
 
-        return symbols, relations
+        return symbols, relations, data_entities, data_flows
 
-    def _parse_php(self, file_path: Path) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    def _parse_php(self, file_path: Path) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], List[Dict[str, Any]], List[Dict[str, Any]]]:
         symbols: List[Dict[str, Any]] = []
         relations: List[Dict[str, Any]] = []
+        data_entities: List[Dict[str, Any]] = []
+        data_flows: List[Dict[str, Any]] = []
 
         try:
             content = file_path.read_text(encoding="utf-8", errors="ignore")
         except Exception:
-            return symbols, relations
+            return symbols, relations, data_entities, data_flows
 
+        current_func: Optional[str] = None
         lines = content.splitlines()
         for idx, line in enumerate(lines, 1):
             line_str = line.strip()
@@ -436,10 +533,12 @@ class CodeParserService:
                         "relation_type": "inherits"
                     })
 
-            # 2. Function / Method
-            func_match = re.search(r'\b(?:(?:public|protected|private|static|final|abstract)\s+)*function\s+([A-Za-z0-9_]+)\s*\(', line_str)
+            # 2. Function / Method com extração de parâmetros (Fase 4: Tensor de Dados)
+            func_match = re.search(r'\b(?:(?:public|protected|private|static|final|abstract)\s+)*function\s+([A-Za-z0-9_]+)\s*\(([^)]*)\)', line_str)
             if func_match:
                 f_name = func_match.group(1)
+                params_str = func_match.group(2).strip()
+                current_func = f_name
                 symbols.append({
                     "name": f_name,
                     "symbol_type": "function",
@@ -447,6 +546,28 @@ class CodeParserService:
                     "line_start": idx,
                     "line_end": idx
                 })
+
+                if params_str:
+                    raw_params = [p.strip() for p in params_str.split(",") if p.strip()]
+                    for p in raw_params:
+                        p_var_match = re.search(r'(\$[A-Za-z0-9_]+)', p)
+                        if p_var_match:
+                            p_var = p_var_match.group(1)
+                            p_type_match = re.search(r'([A-Za-z0-9_\\]+)\s+\$[A-Za-z0-9_]+', p)
+                            p_type = p_type_match.group(1).split("\\")[-1] if p_type_match else None
+                            data_entities.append({
+                                "name": p_var,
+                                "entity_kind": "parameter",
+                                "data_type": p_type,
+                                "origin_symbol_name": f_name
+                            })
+                            data_flows.append({
+                                "entity_name": p_var,
+                                "action": "receive_param",
+                                "source_symbol_name": f_name,
+                                "source_line": idx,
+                                "data_type": p_type
+                            })
 
             # 3. HTTP Routes (Laravel / Symfony) with Route Quality Gate & Handler Resolution
             route_match = re.search(r'Route::(get|post|put|patch|delete|any|resource|apiResource)\s*\(\s*[\'"]([^\'"]+)[\'"]', line_str, re.IGNORECASE)
@@ -540,17 +661,82 @@ class CodeParserService:
                     "relation_type": "import"
                 })
 
-        return symbols, relations
+            # 9. Instanciação de objetos: $dto = new DamageReportDTO(...) (Fase 4: Tensor de Dados)
+            inst_match = re.search(r'(\$[A-Za-z0-9_]+)\s*=\s*new\s+([A-Za-z0-9_\\]+)', line_str)
+            if inst_match and current_func:
+                var_name = inst_match.group(1)
+                cls_name = inst_match.group(2).split("\\")[-1]
+                data_entities.append({
+                    "name": var_name,
+                    "entity_kind": "variable",
+                    "data_type": cls_name,
+                    "origin_symbol_name": current_func
+                })
+                data_flows.append({
+                    "entity_name": var_name,
+                    "action": "instantiate",
+                    "source_symbol_name": current_func,
+                    "source_line": idx,
+                    "data_type": cls_name
+                })
 
-    def _parse_javascript(self, file_path: Path) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+            # 10. Passagem de argumentos em chamadas de método: ->method($payload, ...)
+            call_match = re.search(r'->([A-Za-z0-9_]+)\s*\(([^)]+)\)', line_str)
+            if call_match and current_func:
+                called_method = call_match.group(1)
+                args_str = call_match.group(2)
+                var_args = re.findall(r'(\$[A-Za-z0-9_]+)', args_str)
+                for a_idx, v_arg in enumerate(var_args):
+                    if v_arg != "$this":
+                        data_flows.append({
+                            "entity_name": v_arg,
+                            "action": "pass_arg",
+                            "source_symbol_name": current_func,
+                            "source_line": idx,
+                            "target_name": called_method,
+                            "target_param_index": a_idx
+                        })
+
+            # 11. Persistência ORM: Model::create($record) / Model::update($record)
+            orm_persist_match = re.search(r'([A-Za-z0-9_]+)::(create|update|insert|save)\s*\(([^)]*)\)', line_str)
+            if orm_persist_match and current_func:
+                model_name = orm_persist_match.group(1)
+                persist_args = orm_persist_match.group(3)
+                var_args = re.findall(r'(\$[A-Za-z0-9_]+)', persist_args)
+                for p_var in var_args:
+                    data_flows.append({
+                        "entity_name": p_var,
+                        "action": "persist",
+                        "source_symbol_name": current_func,
+                        "source_line": idx,
+                        "target_name": model_name
+                    })
+
+            # 12. Retorno de variável: return $result;
+            ret_match = re.search(r'\breturn\s+(\$[A-Za-z0-9_]+)\s*;', line_str)
+            if ret_match and current_func:
+                ret_var = ret_match.group(1)
+                data_flows.append({
+                    "entity_name": ret_var,
+                    "action": "return",
+                    "source_symbol_name": current_func,
+                    "source_line": idx
+                })
+
+        return symbols, relations, data_entities, data_flows
+
+    def _parse_javascript(self, file_path: Path) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], List[Dict[str, Any]], List[Dict[str, Any]]]:
         symbols: List[Dict[str, Any]] = []
         relations: List[Dict[str, Any]] = []
+        data_entities: List[Dict[str, Any]] = []
+        data_flows: List[Dict[str, Any]] = []
 
         try:
             content = file_path.read_text(encoding="utf-8", errors="ignore")
         except Exception:
-            return symbols, relations
+            return symbols, relations, data_entities, data_flows
 
+        current_func: Optional[str] = None
         lines = content.splitlines()
         for idx, line in enumerate(lines, 1):
             line_str = line.strip()
@@ -575,11 +761,13 @@ class CodeParserService:
                         "relation_type": "inherits"
                     })
 
-            # 2. Function / Component (PascalCase functions are recognized as UI Components)
-            func_match = re.search(r'\b(?:export\s+)?(?:default\s+)?(?:async\s+)?function\s+([A-Za-z0-9_$]+)', line_str) or \
-                         re.search(r'\b(?:export\s+)?(?:const|let|var)\s+([A-Za-z0-9_$]+)\s*=\s*(?:async\s*)?\([^)]*\)\s*=>', line_str)
+            # 2. Function / Component com extração de parâmetros (Fase 4: Tensor de Dados)
+            func_match = re.search(r'\b(?:export\s+)?(?:default\s+)?(?:async\s+)?function\s+([A-Za-z0-9_$]+)\s*\(([^)]*)\)', line_str) or \
+                         re.search(r'\b(?:export\s+)?(?:const|let|var)\s+([A-Za-z0-9_$]+)\s*=\s*(?:async\s*)?\(([^)]*)\)\s*=>', line_str)
             if func_match:
                 func_name = func_match.group(1)
+                params_str = func_match.group(2).strip()
+                current_func = func_name
                 is_component = func_name[0].isupper() if func_name else False
                 sym_type = "component" if is_component else "function"
                 sig = f"component {func_name}" if is_component else f"function {func_name}()"
@@ -590,6 +778,28 @@ class CodeParserService:
                     "line_start": idx,
                     "line_end": idx
                 })
+
+                if params_str:
+                    raw_params = [p.strip() for p in params_str.split(",") if p.strip()]
+                    for p in raw_params:
+                        p_clean = p.split("=")[0].strip()
+                        p_parts = p_clean.split(":")
+                        p_var = p_parts[0].strip()
+                        p_type = p_parts[1].strip() if len(p_parts) > 1 else None
+                        if re.match(r'^[A-Za-z0-9_$]+$', p_var):
+                            data_entities.append({
+                                "name": p_var,
+                                "entity_kind": "parameter",
+                                "data_type": p_type,
+                                "origin_symbol_name": func_name
+                            })
+                            data_flows.append({
+                                "entity_name": p_var,
+                                "action": "receive_param",
+                                "source_symbol_name": func_name,
+                                "source_line": idx,
+                                "data_type": p_type
+                            })
 
             # 3. Express / API Route with Route Quality Gate & Handler Extraction
             route_match = re.search(r'\b(?:app|router|fastify)\.(get|post|put|patch|delete)\s*\(\s*[\'"]([^\'"]+)[\'"](?:\s*,\s*(.*?))?\)', line_str)
@@ -632,16 +842,65 @@ class CodeParserService:
                     "relation_type": "import"
                 })
 
-        return symbols, relations
+            # 6. Instanciação: const x = new Class(...) (Fase 4: Tensor de Dados)
+            inst_match = re.search(r'\b(?:const|let|var)\s+([A-Za-z0-9_$]+)\s*=\s*new\s+([A-Za-z0-9_$]+)', line_str)
+            if inst_match and current_func:
+                var_name = inst_match.group(1)
+                cls_name = inst_match.group(2)
+                data_entities.append({
+                    "name": var_name,
+                    "entity_kind": "variable",
+                    "data_type": cls_name,
+                    "origin_symbol_name": current_func
+                })
+                data_flows.append({
+                    "entity_name": var_name,
+                    "action": "instantiate",
+                    "source_symbol_name": current_func,
+                    "source_line": idx,
+                    "data_type": cls_name
+                })
 
-    def _parse_template(self, file_path: Path, language: str) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+            # 7. Chamadas com argumentos: fn(arg1, arg2) ou obj.method(arg1)
+            if not func_match and not line_str.startswith("import") and not line_str.startswith("export function"):
+                call_match = re.search(r'\b([A-Za-z0-9_$]+)\s*\(([^)]+)\)', line_str)
+                if call_match and current_func:
+                    called_fn = call_match.group(1)
+                    if called_fn not in ("function", "if", "for", "while", "catch", "switch", "return", "class"):
+                        args_str = call_match.group(2)
+                        for a_idx, a_item in enumerate(args_str.split(",")):
+                            a_clean = a_item.strip()
+                            if re.match(r'^[A-Za-z0-9_$]+$', a_clean):
+                                data_flows.append({
+                                    "entity_name": a_clean,
+                                    "action": "pass_arg",
+                                    "source_symbol_name": current_func,
+                                    "source_line": idx,
+                                    "target_name": called_fn,
+                                    "target_param_index": a_idx
+                                })
+
+            # 8. Retorno de variável: return payload;
+            ret_match = re.search(r'\breturn\s+([A-Za-z0-9_$]+)\s*;', line_str)
+            if ret_match and current_func:
+                ret_var = ret_match.group(1)
+                data_flows.append({
+                    "entity_name": ret_var,
+                    "action": "return",
+                    "source_symbol_name": current_func,
+                    "source_line": idx
+                })
+
+        return symbols, relations, data_entities, data_flows
+
+    def _parse_template(self, file_path: Path, language: str) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], List[Dict[str, Any]], List[Dict[str, Any]]]:
         symbols: List[Dict[str, Any]] = []
         relations: List[Dict[str, Any]] = []
 
         try:
             content = file_path.read_text(encoding="utf-8", errors="ignore")
         except Exception:
-            return symbols, relations
+            return symbols, relations, [], []
 
         # Register template view/component symbol
         stem_name = file_path.name
@@ -690,16 +949,16 @@ class CodeParserService:
                     "relation_type": "renders"
                 })
 
-        return symbols, relations
+        return symbols, relations, [], []
 
-    def _parse_sql(self, file_path: Path) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    def _parse_sql(self, file_path: Path) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], List[Dict[str, Any]], List[Dict[str, Any]]]:
         symbols: List[Dict[str, Any]] = []
         relations: List[Dict[str, Any]] = []
 
         try:
             content = file_path.read_text(encoding="utf-8", errors="ignore")
         except Exception:
-            return symbols, relations
+            return symbols, relations, [], []
 
         lines = content.splitlines()
         for idx, line in enumerate(lines, 1):
@@ -728,16 +987,16 @@ class CodeParserService:
                     "relation_type": "references"
                 })
 
-        return symbols, relations
+        return symbols, relations, [], []
 
-    def _parse_universal(self, file_path: Path) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    def _parse_universal(self, file_path: Path) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], List[Dict[str, Any]], List[Dict[str, Any]]]:
         symbols: List[Dict[str, Any]] = []
         relations: List[Dict[str, Any]] = []
 
         try:
             content = file_path.read_text(encoding="utf-8", errors="ignore")
         except Exception:
-            return symbols, relations
+            return symbols, relations, [], []
 
         lines = content.splitlines()
         for idx, line in enumerate(lines, 1):
@@ -791,6 +1050,6 @@ class CodeParserService:
                     "line_end": idx
                 })
 
-        return symbols, relations
+        return symbols, relations, [], []
 
 code_parser_service = CodeParserService()

@@ -50,6 +50,12 @@ const KNOWN_REGION_PALETTE = {
   cross_region: '#a855f7' // Violet
 };
 
+export const DEFAULT_MACRO_LEVELS = [
+  { level: 0, label: "Andar 1: Rotas & Telas", short_label: "Rotas/UI", y_offset: 110, color: "#38bdf8", description: "Rotas de API/Web, Views e Entry Points" },
+  { level: 1, label: "Andar 2: Services & Regras", short_label: "Regras/Services", y_offset: 0, color: "#10b981", description: "Controllers, Services, Handlers e Domínio" },
+  { level: 2, label: "Andar 3: Dados & Persistência", short_label: "Dados/Tabelas", y_offset: -110, color: "#f59e0b", description: "Models, Tabelas, Migrações e Schemas" }
+];
+
 export const resolveColor = (key, customColor = null) => {
   if (customColor) return customColor;
   if (!key) return '#10b981';
@@ -73,7 +79,12 @@ export const Tensor3DCanvas = ({
   filterStatus = 'all',
   filterLevel = 'all',
   zoomResetTrigger = 0,
-  databaseId
+  databaseId,
+  activeLens = 'structure',
+  tensorHighlight = null,
+  onClearActiveEntity = null,
+  viewMode = '3d',
+  onViewModeChange = null
 }) => {
   const containerRef = useRef(null);
   const graphInstanceRef = useRef(null);
@@ -87,6 +98,19 @@ export const Tensor3DCanvas = ({
   const selectCallbackRef = useRef(onSelectNode);
   const enterScopeRef = useRef(onEnterScope);
   const investigateImpactRef = useRef(onInvestigateImpact);
+  const flowTubesGroupRef = useRef(null);
+
+  // Active Adaptive Semantic Strata (Levels) derived from graphData or fallback to macro
+  const activeLevels = useMemo(() => {
+    if (graphData?.levels && Array.isArray(graphData.levels) && graphData.levels.length > 0) {
+      return graphData.levels;
+    }
+    const boxWithLevels = graphData?.bounding_boxes?.find((b) => b.levels && b.levels.length > 0);
+    if (boxWithLevels) {
+      return boxWithLevels.levels;
+    }
+    return DEFAULT_MACRO_LEVELS;
+  }, [graphData]);
 
   // Layer Visibility Controls
   const [showHeatmap, setShowHeatmap] = useState(true);
@@ -101,14 +125,37 @@ export const Tensor3DCanvas = ({
   const [autoRotate, setAutoRotate] = useState(false);
   const [showParticles, setShowParticles] = useState(true);
   const [selectedRegionFilter, setSelectedRegionFilter] = useState('all');
+  const [selectedFloorFilter, setSelectedFloorFilter] = useState('all'); // 'all' | 0 | 1 | 2
   const [isTerritoriesCollapsed, setIsTerritoriesCollapsed] = useState(false);
   const [hoveredRegion, setHoveredRegion] = useState(null);
   const [regionScales, setRegionScales] = useState({});
+
+  // Reset floor slice filter to 'all' whenever scope changes so user immediately sees all 3 strata of the new scope
+  useEffect(() => {
+    setSelectedFloorFilter('all');
+  }, [currentScope]);
 
   const regionScalesRef = useRef(regionScales);
   useEffect(() => {
     regionScalesRef.current = regionScales;
   }, [regionScales]);
+
+  const selectedFloorFilterRef = useRef(selectedFloorFilter);
+  useEffect(() => {
+    selectedFloorFilterRef.current = selectedFloorFilter;
+  }, [selectedFloorFilter]);
+
+  const handleSelectFloor = useCallback((floorLevel) => {
+    setSelectedFloorFilter(floorLevel);
+    if (!graphInstanceRef.current) return;
+    const graph = graphInstanceRef.current;
+    if (floorLevel === 'all') {
+      graph.cameraPosition({ x: 0, y: 160, z: 580 }, { x: 0, y: 0, z: 0 }, 900);
+    } else {
+      const targetY = floorLevel === 0 ? 110 : floorLevel === 1 ? 0 : -110;
+      graph.cameraPosition({ x: 0, y: targetY + 65, z: 380 }, { x: 0, y: targetY, z: 0 }, 900);
+    }
+  }, []);
 
   const handleAdjustScale = useCallback((regId, delta) => {
     setRegionScales((prev) => {
@@ -238,32 +285,32 @@ export const Tensor3DCanvas = ({
     return sprite;
   };
 
-  // Billboard Sprite para os Andares/Níveis horizontais tracejados
-  const createLevelSprite = (label, color = '#94a3b8') => {
+  // Billboard Sprite para os Andares/Níveis horizontais (Com destaque ativo no fatiamento)
+  const createLevelSprite = (label, color = '#94a3b8', isSelected = false) => {
     const canvas = document.createElement('canvas');
     const ctx = canvas.getContext('2d');
-    canvas.width = 320;
-    canvas.height = 56;
+    canvas.width = 340;
+    canvas.height = 60;
 
-    ctx.fillStyle = 'rgba(3, 7, 18, 0.85)';
-    ctx.strokeStyle = color;
-    ctx.lineWidth = 1.8;
+    ctx.fillStyle = isSelected ? 'rgba(8, 47, 73, 0.95)' : 'rgba(3, 7, 18, 0.85)';
+    ctx.strokeStyle = isSelected ? '#38bdf8' : color;
+    ctx.lineWidth = isSelected ? 2.4 : 1.5;
     ctx.beginPath();
     ctx.roundRect(6, 6, canvas.width - 12, canvas.height - 12, 10);
     ctx.fill();
     ctx.stroke();
 
     ctx.font = `bold 13px "JetBrains Mono", Inter, sans-serif`;
-    ctx.fillStyle = color;
+    ctx.fillStyle = isSelected ? '#ffffff' : color;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(label, canvas.width / 2, 28);
+    ctx.fillText(label, canvas.width / 2, 30);
 
     const texture = new THREE.CanvasTexture(canvas);
     texture.minFilter = THREE.LinearFilter;
     const spriteMaterial = new THREE.SpriteMaterial({ map: texture, depthWrite: false });
     const sprite = new THREE.Sprite(spriteMaterial);
-    sprite.scale.set(38, 6.8, 1);
+    sprite.scale.set(40, 7.2, 1);
     return sprite;
   };
 
@@ -302,7 +349,7 @@ export const Tensor3DCanvas = ({
     texture.minFilter = THREE.LinearFilter;
     const spriteMaterial = new THREE.SpriteMaterial({ map: texture, depthWrite: false });
     const sprite = new THREE.Sprite(spriteMaterial);
-    sprite.scale.set(38, 9.5, 1);
+    sprite.scale.set(22, 5.5, 1);
     return sprite;
   };
 
@@ -318,9 +365,23 @@ export const Tensor3DCanvas = ({
     const isHotspot = showHeatmap && (node.id.includes('_hotspot_') || node.metadata?.risk_level === 'critical');
     const isHighRisk = showHeatmap && (node.metadata?.risk_level === 'high');
 
+    // Spotlight Check for Data Flow Lens
+    const isTensorActive = activeLens === 'data_flow' && Boolean(tensorHighlight?.activeEntity);
+    const isInTensorFlow = isTensorActive && (
+      tensorHighlight.participatingNodeIds?.has(node.id) ||
+      (node.file_path && tensorHighlight.participatingNodeIds?.has(`file:${node.file_path}`)) ||
+      (node.id.startsWith('file:') && tensorHighlight.participatingNodeIds?.has(node.id.replace('file:', '')))
+    );
+
+    // Floor Slicing Check: Ghost nodes on other floors unless they are part of active data flow
+    const isFloorGhosted = selectedFloorFilter !== 'all' && node.level !== undefined && node.level !== selectedFloorFilter;
+    const shouldGhost = (isTensorActive && !isInTensorFlow) || (isFloorGhosted && !isInTensorFlow);
+
     let baseColor = node.region_color || resolveColor(node.region || node.type);
 
-    if (isCommit) {
+    if (isTensorActive && isInTensorFlow) {
+      baseColor = '#22d3ee'; // Vibrant Neon Cyan Spotlight
+    } else if (isCommit) {
       baseColor = '#a855f7';
     } else if (isHotspot) {
       baseColor = '#ef4444';
@@ -339,23 +400,41 @@ export const Tensor3DCanvas = ({
       baseColor = node.color;
     }
 
-    const radius = isFocalCommit ? 13 : isStructural ? 10 : isCommit ? 9 : isAtomic ? 5.5 : isBridge ? 5.8 : 6.5;
+    const radius = isFocalCommit ? 4.5 : isStructural ? 3.6 : (isTensorActive && isInTensorFlow) ? 3.4 : isCommit ? 3.2 : isAtomic ? 2.0 : isBridge ? 2.2 : 2.4;
 
     // Core Sphere
     const sphereGeo = new THREE.SphereGeometry(radius, 24, 24);
     const sphereMat = new THREE.MeshStandardMaterial({
       color: baseColor,
       emissive: baseColor,
-      emissiveIntensity: isFocalCommit ? 1.25 : isHotspot ? 0.95 : isCommit ? 0.85 : isAtomic ? 0.6 : 0.45,
+      emissiveIntensity: (isTensorActive && isInTensorFlow) ? 1.85 : isFocalCommit ? 1.25 : isHotspot ? 0.95 : isCommit ? 0.85 : isAtomic ? 0.6 : shouldGhost ? 0.04 : 0.45,
       roughness: 0.22,
-      metalness: isCommit ? 0.6 : isAtomic ? 0.4 : 0.3
+      metalness: (isTensorActive && isInTensorFlow) ? 0.5 : isCommit ? 0.6 : isAtomic ? 0.4 : 0.3,
+      transparent: shouldGhost,
+      opacity: shouldGhost ? 0.08 : 1.0
     });
     const sphere = new THREE.Mesh(sphereGeo, sphereMat);
     group.add(sphere);
 
-    // Orbit Rings: Dual Gyroscopic Rings for Commit Mothership, single for structural/hotspots/bridge
-    if (isCommit) {
-      const ring1Geo = new THREE.RingGeometry(radius + 3, radius + 5.5, 36);
+    // If Ghosted by Spotlight or Floor Slicing, skip heavy rings and return minimalist transparent node
+    if (shouldGhost) {
+      return group;
+    }
+
+    // Orbit Rings: Spotlight Cyan Ring for tensor nodes, Dual Gyroscopic Rings for Commit Mothership, single for structural/hotspots/bridge
+    if (isTensorActive && isInTensorFlow) {
+      const ringGeo = new THREE.RingGeometry(radius + 0.8, radius + 1.6, 32);
+      const ringMat = new THREE.MeshBasicMaterial({
+        color: '#38bdf8',
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.95
+      });
+      const ring = new THREE.Mesh(ringGeo, ringMat);
+      ring.rotation.x = Math.PI / 2;
+      group.add(ring);
+    } else if (isCommit) {
+      const ring1Geo = new THREE.RingGeometry(radius + 0.9, radius + 1.8, 32);
       const ring1Mat = new THREE.MeshBasicMaterial({
         color: '#c084fc',
         side: THREE.DoubleSide,
@@ -366,7 +445,7 @@ export const Tensor3DCanvas = ({
       ring1.rotation.x = Math.PI / 2;
       group.add(ring1);
 
-      const ring2Geo = new THREE.RingGeometry(radius + 7, radius + 9.5, 36);
+      const ring2Geo = new THREE.RingGeometry(radius + 2.0, radius + 2.9, 32);
       const ring2Mat = new THREE.MeshBasicMaterial({
         color: '#e9d5ff',
         side: THREE.DoubleSide,
@@ -378,7 +457,7 @@ export const Tensor3DCanvas = ({
       ring2.rotation.y = Math.PI / 5;
       group.add(ring2);
     } else if (isStructural || isHotspot) {
-      const ringGeo = new THREE.RingGeometry(radius + 2, radius + 3.5, 32);
+      const ringGeo = new THREE.RingGeometry(radius + 0.6, radius + 1.2, 28);
       const ringMat = new THREE.MeshBasicMaterial({
         color: isHotspot ? '#fca5a5' : baseColor,
         side: THREE.DoubleSide,
@@ -389,7 +468,7 @@ export const Tensor3DCanvas = ({
       ring.rotation.x = Math.PI / 2;
       group.add(ring);
     } else if (isBridge) {
-      const ringGeo = new THREE.RingGeometry(radius + 1.8, radius + 3.0, 32);
+      const ringGeo = new THREE.RingGeometry(radius + 0.5, radius + 1.0, 28);
       const ringMat = new THREE.MeshBasicMaterial({
         color: '#38bdf8',
         side: THREE.DoubleSide,
@@ -402,11 +481,11 @@ export const Tensor3DCanvas = ({
     }
 
     // Outer Glow Aura
-    const auraGeo = new THREE.SphereGeometry(radius * 1.4, 16, 16);
+    const auraGeo = new THREE.SphereGeometry(radius * 1.3, 14, 14);
     const auraMat = new THREE.MeshBasicMaterial({
-      color: isCommit ? '#c084fc' : baseColor,
+      color: (isTensorActive && isInTensorFlow) ? '#22d3ee' : isCommit ? '#c084fc' : baseColor,
       transparent: true,
-      opacity: isFocalCommit ? 0.45 : isHotspot ? 0.4 : isCommit ? 0.3 : isAtomic ? 0.2 : 0.15,
+      opacity: (isTensorActive && isInTensorFlow) ? 0.5 : isFocalCommit ? 0.45 : isHotspot ? 0.4 : isCommit ? 0.3 : isAtomic ? 0.2 : 0.15,
       wireframe: true
     });
     const aura = new THREE.Mesh(auraGeo, auraMat);
@@ -415,7 +494,16 @@ export const Tensor3DCanvas = ({
     // Label Sprite - 100% Data-Driven
     const labelText = node.label || node.name || node.id;
 
-    if (isFocalCommit) {
+    if (isTensorActive && isInTensorFlow) {
+      const sprite = createTextSprite(
+        labelText,
+        '#22d3ee',
+        14,
+        `🌊 DADO: ${tensorHighlight.activeEntity}`
+      );
+      sprite.position.set(0, -radius - 3.5, 0);
+      group.add(sprite);
+    } else if (isFocalCommit) {
       const shortH = node.metadata?.short_hash || labelText;
       const author = node.metadata?.author_name || '';
       const date = node.metadata?.committed_at ? node.metadata.committed_at.split(' ')[0] : '';
@@ -430,8 +518,8 @@ export const Tensor3DCanvas = ({
         16,
         cleanMsg ? `${cleanMsg} (${subline})` : subline
       );
-      sprite.scale.set(48, 11, 1);
-      sprite.position.set(0, -radius - 9, 0);
+      sprite.scale.set(30, 7.5, 1);
+      sprite.position.set(0, -radius - 4.5, 0);
       group.add(sprite);
     } else {
       const typeLabel = node.type_label || (
@@ -456,12 +544,12 @@ export const Tensor3DCanvas = ({
         : typeLabel;
 
       const sprite = createTextSprite(labelText, baseColor, isStructural ? 15 : isCommit ? 14 : isAtomic ? 12 : 13, subLabel);
-      sprite.position.set(0, -radius - 7, 0);
+      sprite.position.set(0, -radius - 3.5, 0);
       group.add(sprite);
     }
 
     return group;
-  }, [showHeatmap, currentScope]);
+  }, [showHeatmap, currentScope, activeLens, tensorHighlight, selectedFloorFilter]);
 
   // Toggle Commits Layer
   const toggleCommitsLayer = async () => {
@@ -641,18 +729,42 @@ export const Tensor3DCanvas = ({
       territoryGroup.add(headerSprite);
       headerSpritesRef.current.push(headerSprite);
 
-      // 4. Horizontal Level Planes (Apenas para caixas ativas)
+      // 4. Horizontal Level Planes (Pisos Holográficos de Vidro 3D + Grid Blueprint)
       if (!isGhost) {
-        const levels = box.levels || [
-          { level: 0, label: "Nível 0: Entrada & Rotas", y: C.y + 110 },
-          { level: 1, label: "Nível 1: Controllers & Regras", y: C.y },
-          { level: 2, label: "Nível 2: Dados & Persistência", y: C.y - 110 }
-        ];
+        const levels = (box.levels && box.levels.length > 0) ? box.levels : activeLevels;
 
         levels.forEach((lvl) => {
-          const yOffset = lvl.level === 0 ? 110 : lvl.level === 1 ? 0 : -110;
+          const yOffset = lvl.y_offset !== undefined ? lvl.y_offset : (lvl.level === 0 ? 110 : lvl.level === 1 ? 0 : -110);
           const levelY = C.y + (yOffset * regScale);
 
+          const isCurrentFloorSelected = selectedFloorFilter === lvl.level;
+          const isAllFloors = selectedFloorFilter === 'all';
+
+          // 4.1. Plano Translúcido de Vidro Holográfico
+          const glassGeo = new THREE.PlaneGeometry(W - 4, D - 4);
+          const glassMat = new THREE.MeshBasicMaterial({
+            color: boxColor,
+            transparent: true,
+            opacity: isCurrentFloorSelected ? 0.16 : isAllFloors ? 0.045 : 0.012,
+            side: THREE.DoubleSide,
+            depthWrite: false
+          });
+          const glassMesh = new THREE.Mesh(glassGeo, glassMat);
+          glassMesh.rotation.x = -Math.PI / 2;
+          glassMesh.position.set(C.x, levelY, C.z);
+          territoryGroup.add(glassMesh);
+
+          // 4.2. Malha de Grid Blueprint
+          const gridHelper = new THREE.GridHelper(Math.max(W, D), 8, boxColor, boxColor);
+          gridHelper.position.set(C.x, levelY, C.z);
+          if (gridHelper.material) {
+            gridHelper.material.transparent = true;
+            gridHelper.material.opacity = isCurrentFloorSelected ? 0.28 : isAllFloors ? 0.10 : 0.02;
+            gridHelper.material.depthWrite = false;
+          }
+          territoryGroup.add(gridHelper);
+
+          // 4.3. Borda Perimetral do Piso
           const pts = [
             new THREE.Vector3(C.x - hw, levelY, C.z - hd),
             new THREE.Vector3(C.x + hw, levelY, C.z - hd),
@@ -661,18 +773,20 @@ export const Tensor3DCanvas = ({
             new THREE.Vector3(C.x - hw, levelY, C.z - hd)
           ];
           const planeGeo = new THREE.BufferGeometry().setFromPoints(pts);
-          const planeMat = new THREE.LineDashedMaterial({
-            color: boxColor,
-            dashSize: 8,
-            gapSize: 6,
+          const planeMat = new THREE.LineBasicMaterial({
+            color: isCurrentFloorSelected ? '#ffffff' : boxColor,
             transparent: true,
-            opacity: 0.25
+            opacity: isCurrentFloorSelected ? 0.65 : isAllFloors ? 0.28 : 0.06
           });
           const planeLine = new THREE.Line(planeGeo, planeMat);
-          planeLine.computeLineDistances();
           territoryGroup.add(planeLine);
 
-          const lvlSprite = createLevelSprite(lvl.label, boxColor);
+          // 4.4. Etiqueta / Sprite do Andar (Adaptativo ao Nível de Escopo)
+          const lvlSprite = createLevelSprite(
+            lvl.label,
+            isCurrentFloorSelected ? '#38bdf8' : (lvl.color || boxColor),
+            isCurrentFloorSelected
+          );
           lvlSprite.position.set(C.x - hw - 22, levelY, C.z - hd);
           territoryGroup.add(lvlSprite);
         });
@@ -683,7 +797,115 @@ export const Tensor3DCanvas = ({
 
     scene.add(boxesGroup);
     updateHeaderSpritesScale();
-  }, [graphData, selectedRegionFilter, updateHeaderSpritesScale]);
+  }, [graphData, activeLevels, selectedRegionFilter, selectedFloorFilter, updateHeaderSpritesScale]);
+
+  // Render Volumetric 3D Data Flow Tubes (TubeGeometry)
+  const renderFlowTubesInScene = useCallback(() => {
+    const graph = graphInstanceRef.current;
+    if (!graph) return;
+    const scene = graph.scene();
+    if (!scene) return;
+
+    // Dispose and clean previous flow tubes
+    if (flowTubesGroupRef.current) {
+      flowTubesGroupRef.current.traverse((obj) => {
+        if (obj.geometry) obj.geometry.dispose();
+        if (obj.material) {
+          if (Array.isArray(obj.material)) obj.material.forEach((m) => m.dispose());
+          else obj.material.dispose();
+        }
+      });
+      scene.remove(flowTubesGroupRef.current);
+      flowTubesGroupRef.current.clear();
+    }
+
+    if (activeLens !== 'data_flow' || !tensorHighlight?.activeEntity) {
+      return;
+    }
+
+    const flowEvents = tensorHighlight.flowEvents || [];
+    if (flowEvents.length === 0) return;
+
+    const currentGraphData = graph.graphData();
+    const nodes = currentGraphData.nodes || [];
+    if (nodes.length === 0) return;
+
+    const nodeMap = new Map();
+    nodes.forEach((n) => {
+      nodeMap.set(n.id, n);
+      if (n.id.startsWith('file:')) {
+        nodeMap.set(n.id.replace('file:', ''), n);
+      } else {
+        nodeMap.set(`file:${n.id}`, n);
+      }
+      if (n.file_path) {
+        nodeMap.set(n.file_path, n);
+        nodeMap.set(`file:${n.file_path}`, n);
+      }
+      if (n.name) {
+        nodeMap.set(n.name, n);
+      }
+    });
+
+    const tubesGroup = new THREE.Group();
+    flowTubesGroupRef.current = tubesGroup;
+
+    const tubeMaterial = new THREE.MeshStandardMaterial({
+      color: 0x38bdf8,
+      emissive: 0x0284c7,
+      emissiveIntensity: 0.95,
+      roughness: 0.15,
+      metalness: 0.75,
+      transparent: true,
+      opacity: 0.72,
+      depthWrite: false,
+      side: THREE.DoubleSide
+    });
+
+    const glowMaterial = new THREE.MeshBasicMaterial({
+      color: 0x22d3ee,
+      wireframe: true,
+      transparent: true,
+      opacity: 0.22,
+      depthWrite: false
+    });
+
+    flowEvents.forEach((evt, idx) => {
+      const srcId = evt.source_file || evt.source_symbol;
+      const tgtId = evt.target_file || evt.target_symbol;
+      if (!srcId || !tgtId) return;
+
+      const srcNode = nodeMap.get(srcId) || nodeMap.get(`file:${srcId}`);
+      const tgtNode = nodeMap.get(tgtId) || nodeMap.get(`file:${tgtId}`);
+
+      if (!srcNode || !tgtNode || srcNode === tgtNode) return;
+      if (srcNode.x === undefined || tgtNode.x === undefined) return;
+
+      const p1 = new THREE.Vector3(srcNode.x, srcNode.y, srcNode.z);
+      const p2 = new THREE.Vector3(tgtNode.x, tgtNode.y, tgtNode.z);
+      const dist = p1.distanceTo(p2);
+      if (dist < 4) return;
+
+      const mid = new THREE.Vector3().addVectors(p1, p2).multiplyScalar(0.5);
+      const arcElevation = Math.min(28, Math.max(8, dist * 0.12));
+      mid.y += arcElevation;
+
+      const curve = new THREE.QuadraticBezierCurve3(p1, mid, p2);
+      const segments = Math.max(16, Math.min(36, Math.floor(dist / 12)));
+      const tubeRadius = 1.0;
+      const tubeGeo = new THREE.TubeGeometry(curve, segments, tubeRadius, 8, false);
+
+      const tubeMesh = new THREE.Mesh(tubeGeo, tubeMaterial);
+      tubeMesh.name = `flow_tube_${idx}`;
+      tubesGroup.add(tubeMesh);
+
+      const outerTubeGeo = new THREE.TubeGeometry(curve, segments, tubeRadius * 1.5, 8, false);
+      const outerMesh = new THREE.Mesh(outerTubeGeo, glowMaterial);
+      tubesGroup.add(outerMesh);
+    });
+
+    scene.add(tubesGroup);
+  }, [activeLens, tensorHighlight]);
 
   // Smooth continuous scaling handler (no reloads, 60fps in-place update)
   const handleContinuousScale = useCallback((regId, newScale) => {
@@ -913,8 +1135,18 @@ export const Tensor3DCanvas = ({
       .graphData({ nodes: nodes3D, links: links3D })
       .nodeId('id')
       .nodeThreeObject(createNodeObject)
-      // Link properties with 4-level Evidence Confidence
+      // Link properties with 4-level Evidence Confidence & Tensor Spotlight
       .linkColor((link) => {
+        const isTensorActive = activeLens === 'data_flow' && Boolean(tensorHighlight?.activeEntity);
+        if (isTensorActive) {
+          const sId = typeof link.source === 'object' ? link.source.id : link.source;
+          const tId = typeof link.target === 'object' ? link.target.id : link.target;
+          const isTensorEdge = tensorHighlight.highlightedEdgeIds?.has(link.id) ||
+            tensorHighlight.highlightedEdgeIds?.has(`${sId}->${tId}`);
+          if (isTensorEdge) return '#22d3ee'; // Radiant Neon Cyan
+          return 'rgba(255, 255, 255, 0.04)'; // Dimmed Ghost Edge
+        }
+
         if (link.type === 'modifica') return '#c084fc';
         if (link.type === 'comitado_junto') return '#818cf8';
         if (link.confidence_level === 1) return link.is_cross_region ? '#f43f5e' : '#38bdf8'; // Confirmada (AST)
@@ -925,28 +1157,58 @@ export const Tensor3DCanvas = ({
         return '#38bdf8';
       })
       .linkWidth((link) => {
-        if (link.type === 'modifica') return 3.2;
-        if (link.is_cross_region) return 2.8;
-        if (link.type === 'comitado_junto') return 2.0;
-        if (link.confidence_level === 1) return 2.2;
-        if (link.confidence_level === 2) return 1.8;
-        if (link.confidence_level === 3) return 1.5;
-        if (link.confidence_level === 4) return 1.2;
-        return 1.4;
+        const isTensorActive = activeLens === 'data_flow' && Boolean(tensorHighlight?.activeEntity);
+        if (isTensorActive) {
+          const sId = typeof link.source === 'object' ? link.source.id : link.source;
+          const tId = typeof link.target === 'object' ? link.target.id : link.target;
+          const isTensorEdge = tensorHighlight.highlightedEdgeIds?.has(link.id) ||
+            tensorHighlight.highlightedEdgeIds?.has(`${sId}->${tId}`);
+          if (isTensorEdge) return 2.2;
+          return 0.3;
+        }
+
+        if (link.type === 'modifica') return 1.8;
+        if (link.is_cross_region) return 1.6;
+        if (link.type === 'comitado_junto') return 1.2;
+        if (link.confidence_level === 1) return 1.3;
+        if (link.confidence_level === 2) return 1.1;
+        if (link.confidence_level === 3) return 0.9;
+        if (link.confidence_level === 4) return 0.8;
+        return 0.9;
       })
       .linkOpacity(0.9)
       .linkCurvature((link) => (link.type === 'modifica' ? 0.22 : link.is_cross_region ? 0.28 : 0.05))
-      // Directional Luminous Particles for Bridges, Commits and Potential links
+      // Directional Luminous Particles for Bridges, Commits and Tensor Data Flow
       .linkDirectionalParticles((link) => {
+        const isTensorActive = activeLens === 'data_flow' && Boolean(tensorHighlight?.activeEntity);
+        if (isTensorActive) {
+          const sId = typeof link.source === 'object' ? link.source.id : link.source;
+          const tId = typeof link.target === 'object' ? link.target.id : link.target;
+          const isTensorEdge = tensorHighlight.highlightedEdgeIds?.has(link.id) ||
+            tensorHighlight.highlightedEdgeIds?.has(`${sId}->${tId}`);
+          if (isTensorEdge) return 5;
+          return 0;
+        }
+
         if (!showParticles) return 0;
         if (link.type === 'modifica') return 4;
         if (link.is_cross_region) return 3;
         if (link.confidence_level === 3) return 2;
         return 0;
       })
-      .linkDirectionalParticleWidth((link) => (link.type === 'modifica' ? 4.0 : link.confidence_level === 3 ? 2.5 : 3.5))
-      .linkDirectionalParticleSpeed((link) => (link.type === 'modifica' ? 0.009 : 0.008))
+      .linkDirectionalParticleWidth((link) => {
+        const isTensorActive = activeLens === 'data_flow' && Boolean(tensorHighlight?.activeEntity);
+        if (isTensorActive) return 3.6;
+        return link.type === 'modifica' ? 4.0 : link.confidence_level === 3 ? 2.5 : 3.5;
+      })
+      .linkDirectionalParticleSpeed((link) => {
+        const isTensorActive = activeLens === 'data_flow' && Boolean(tensorHighlight?.activeEntity);
+        if (isTensorActive) return 0.012; // Speedy flowing photons for data
+        return link.type === 'modifica' ? 0.009 : 0.008;
+      })
       .linkDirectionalParticleColor((link) => {
+        const isTensorActive = activeLens === 'data_flow' && Boolean(tensorHighlight?.activeEntity);
+        if (isTensorActive) return '#e0f2fe';
         if (link.type === 'modifica') return '#f3e8ff';
         if (link.confidence_level === 3) return '#fef3c7';
         return '#fda4af';
@@ -1114,10 +1376,10 @@ export const Tensor3DCanvas = ({
           node.vx = (node.vx || 0) + (C.x - node.x) * 0.09 * alpha;
           node.vz = (node.vz || 0) + (C.z - node.z) * 0.09 * alpha;
 
-          // Vertical alignment to level floor Y
+          // Vertical alignment to level floor Y com rigidez estrita aos pisos de vidro
           const levelYOffset = node.level === 0 ? 110 : node.level === 1 ? 0 : -110;
           const targetFloorY = C.y + (levelYOffset * s);
-          node.vy = (node.vy || 0) + (targetFloorY - node.y) * 0.25 * alpha;
+          node.vy = (node.vy || 0) + (targetFloorY - node.y) * 0.45 * alpha;
 
           // HARD BOUNDARY CLAMP: CANNOT LEAVE THE REGION BOX!
           const minX = C.x - hw + padding;
@@ -1154,8 +1416,14 @@ export const Tensor3DCanvas = ({
 
     graphInstanceRef.current = graph;
 
-    // Render Bounding Boxes in Three.js Scene
+    // Render Bounding Boxes & Flow Tubes in Three.js Scene
     renderBoundingBoxesInScene();
+    renderFlowTubesInScene();
+
+    // Re-render volumetric tubes when physics stabilizes
+    graph.onEngineStop(() => {
+      renderFlowTubesInScene();
+    });
 
     // Dynamic Container ResizeObserver (para redimensionamento instantâneo quando o painel lateral é recolhido)
     const resizeObserver = new ResizeObserver((entries) => {
@@ -1196,13 +1464,15 @@ export const Tensor3DCanvas = ({
     filterStatus,
     filterLevel,
     selectedRegionFilter,
+    selectedFloorFilter,
     searchQuery,
     showParticles,
     showCommits,
     showCoCommits,
     commitsData,
     createNodeObject,
-    updateHeaderSpritesScale
+    updateHeaderSpritesScale,
+    renderFlowTubesInScene
   ]);
 
   // Dynamic Scale Update Effect: updates Three.js meshes & physics smoothly without canvas recreation or violent reheat!
@@ -1212,6 +1482,7 @@ export const Tensor3DCanvas = ({
 
     // 1. Re-render wireframe boxes in scene with new dimensions in-place
     renderBoundingBoxesInScene(regionScales);
+    renderFlowTubesInScene();
 
     // 2. Adjust d3 force repulsions gently without violently reheating simulation!
     if (graph.d3AlphaTarget) {
@@ -1223,7 +1494,7 @@ export const Tensor3DCanvas = ({
       }, 400);
       return () => clearTimeout(timer);
     }
-  }, [regionScales, renderBoundingBoxesInScene]);
+  }, [regionScales, renderBoundingBoxesInScene, renderFlowTubesInScene, selectedFloorFilter, activeLens, tensorHighlight]);
 
   // Sync auto-rotation state
   useEffect(() => {
@@ -1579,59 +1850,113 @@ export const Tensor3DCanvas = ({
         </button>
       </div>
 
-      {/* Floating Layer Controls (Top Right) */}
-      <div className="absolute top-4 right-4 z-20 flex items-center gap-1.5 p-1 rounded-xl bg-dark-950/90 border border-white/15 text-white font-mono text-xs shadow-2xl backdrop-blur-md">
-        {/* Topologia Base */}
-        <div
-          className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 select-none cursor-default"
-          title="Camada de Topologia Estrutural 3D (Sempre ativa)"
-        >
-          <span>🏢 Topologia</span>
+      {/* Floating Layer & Stratum Floor Controls (Top Right) */}
+      <div className="absolute top-4 right-4 z-20 flex flex-wrap items-center gap-2 max-w-[calc(100%-240px)] justify-end">
+        {/* Floor Slicing Controls (Estratos Arquiteturais 3D Adaptativos) */}
+        <div className="flex items-center gap-1 p-1 rounded-xl bg-dark-950/90 border border-white/15 text-white font-mono text-xs shadow-2xl backdrop-blur-md">
+          <span className="text-[10px] text-slate-400 font-semibold px-2 uppercase tracking-wider flex items-center gap-1">
+            <Layers className="w-3 h-3 text-cyan-400" />
+            <span>Andares:</span>
+          </span>
+          <button
+            onClick={() => handleSelectFloor('all')}
+            className={`px-2 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+              selectedFloorFilter === 'all'
+                ? 'bg-cyan-500/25 text-cyan-300 border border-cyan-500/40 shadow-sm'
+                : 'text-slate-400 hover:text-white border border-transparent hover:bg-white/10'
+            }`}
+            title="Exibir todos os andares arquiteturais simultaneamente"
+          >
+            🏢 Todos
+          </button>
+          {activeLevels.map((lvl) => {
+            const isSelected = selectedFloorFilter === lvl.level;
+            const icon = lvl.level === 0 ? '⬆️' : lvl.level === 1 ? '⚙️' : '⬇️';
+            const displayLabel = lvl.short_label || lvl.label.replace(/^Andar \d+:\s*/, '');
+            const colorClass = lvl.level === 0
+              ? (isSelected ? 'bg-sky-500/30 text-sky-200 border-sky-500/50 shadow-sm' : 'text-slate-400 hover:text-white border-transparent hover:bg-white/10')
+              : lvl.level === 1
+              ? (isSelected ? 'bg-emerald-500/30 text-emerald-200 border-emerald-500/50 shadow-sm' : 'text-slate-400 hover:text-white border-transparent hover:bg-white/10')
+              : (isSelected ? 'bg-amber-500/30 text-amber-200 border-amber-500/50 shadow-sm' : 'text-slate-400 hover:text-white border-transparent hover:bg-white/10');
+
+            return (
+              <button
+                key={lvl.level}
+                onClick={() => handleSelectFloor(lvl.level)}
+                className={`px-2 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer border ${colorClass}`}
+                title={`${lvl.label} (Y = ${lvl.level === 0 ? '+110' : lvl.level === 1 ? '0' : '-110'})${lvl.description ? ` - ${lvl.description}` : ''}`}
+              >
+                {icon} {displayLabel}
+              </button>
+            );
+          })}
         </div>
 
-        {/* Churn Heatmap Toggle */}
-        <button
-          onClick={() => setShowHeatmap((prev) => !prev)}
-          className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-all cursor-pointer ${
-            showHeatmap
-              ? 'bg-orange-500/30 text-orange-200 border-orange-500/50 shadow-sm shadow-orange-500/30'
-              : 'text-slate-400 hover:text-white border-transparent hover:bg-white/10'
-          }`}
-          title="Ativar/Desativar anéis térmicos e auras de Churn em nós de risco"
-        >
-          <Flame className="w-3.5 h-3.5" />
-          <span>Calor Churn</span>
-        </button>
+        {/* Floating Layer Controls */}
+        <div className="flex items-center gap-1.5 p-1 rounded-xl bg-dark-950/90 border border-white/15 text-white font-mono text-xs shadow-2xl backdrop-blur-md">
+          {/* Switch to 2D Tactical Perspective */}
+          {onViewModeChange && (
+            <button
+              onClick={() => onViewModeChange('2d')}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-cyan-600/30 hover:bg-cyan-600/50 text-cyan-200 border border-cyan-500/50 shadow-sm shadow-cyan-900/40 transition-all cursor-pointer"
+              title="Alternar para a perspectiva tática 2D (Cytoscape)"
+            >
+              <span>🗺️ 2D Tático</span>
+            </button>
+          )}
 
-        {/* Commits Orbitais Toggle */}
-        <button
-          onClick={toggleCommitsLayer}
-          disabled={loadingCommits}
-          className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-all cursor-pointer ${
-            showCommits
-              ? 'bg-purple-600/40 text-purple-200 border-purple-500/60 shadow-sm shadow-purple-500/30'
-              : 'text-slate-400 hover:text-white border-transparent hover:bg-white/10'
-          }`}
-          title="Exibir nós orbitais de commits históricos conectados aos nós do prisma 3D"
-        >
-          <GitBranch className="w-3.5 h-3.5" />
-          <span>Commits</span>
-          {loadingCommits && <span className="animate-spin text-[10px]">⏳</span>}
-        </button>
+          {/* Topologia Base */}
+          <div
+            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 select-none cursor-default"
+            title="Camada de Topologia Estrutural 3D (Sempre ativa)"
+          >
+            <span>🏢 Topologia</span>
+          </div>
 
-        {/* Co-commits Toggle */}
-        <button
-          onClick={toggleCoCommitsLayer}
-          className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-all cursor-pointer ${
-            showCoCommits
-              ? 'bg-indigo-600/40 text-indigo-200 border-indigo-500/60 shadow-sm shadow-indigo-500/30'
-              : 'text-slate-400 hover:text-white border-transparent hover:bg-white/10'
-          }`}
-          title="Exibir arestas de arquivos frequentemente comitados juntos"
-        >
-          <Zap className="w-3.5 h-3.5" />
-          <span>Co-commits</span>
-        </button>
+          {/* Churn Heatmap Toggle */}
+          <button
+            onClick={() => setShowHeatmap((prev) => !prev)}
+            className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-all cursor-pointer ${
+              showHeatmap
+                ? 'bg-orange-500/30 text-orange-200 border-orange-500/50 shadow-sm shadow-orange-500/30'
+                : 'text-slate-400 hover:text-white border-transparent hover:bg-white/10'
+            }`}
+            title="Ativar/Desativar anéis térmicos e auras de Churn em nós de risco"
+          >
+            <Flame className="w-3.5 h-3.5" />
+            <span>Calor Churn</span>
+          </button>
+
+          {/* Commits Orbitais Toggle */}
+          <button
+            onClick={toggleCommitsLayer}
+            disabled={loadingCommits}
+            className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-all cursor-pointer ${
+              showCommits
+                ? 'bg-purple-600/40 text-purple-200 border-purple-500/60 shadow-sm shadow-purple-500/30'
+                : 'text-slate-400 hover:text-white border-transparent hover:bg-white/10'
+            }`}
+            title="Exibir nós orbitais de commits históricos conectados aos nós do prisma 3D"
+          >
+            <GitBranch className="w-3.5 h-3.5" />
+            <span>Commits</span>
+            {loadingCommits && <span className="animate-spin text-[10px]">⏳</span>}
+          </button>
+
+          {/* Co-commits Toggle */}
+          <button
+            onClick={toggleCoCommitsLayer}
+            className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-all cursor-pointer ${
+              showCoCommits
+                ? 'bg-indigo-600/40 text-indigo-200 border-indigo-500/60 shadow-sm shadow-indigo-500/30'
+                : 'text-slate-400 hover:text-white border-transparent hover:bg-white/10'
+            }`}
+            title="Exibir arestas de arquivos frequentemente comitados juntos"
+          >
+            <Zap className="w-3.5 h-3.5" />
+            <span>Co-commits</span>
+          </button>
+        </div>
       </div>
 
       {/* Guia de Cores, Níveis & Símbolos no Prisma (3D Corner Legend) */}
@@ -1641,6 +1966,28 @@ export const Tensor3DCanvas = ({
         showHeatmap={showHeatmap}
         position="top-right"
       />
+
+      {/* Active Tensor Spotlight HUD Banner */}
+      {activeLens === 'data_flow' && tensorHighlight?.activeEntity && (
+        <div className="absolute top-16 left-1/2 -translate-x-1/2 z-30 px-4 py-2 rounded-xl bg-dark-950/95 border border-cyan-500/60 text-cyan-200 font-mono text-xs shadow-2xl backdrop-blur-md flex items-center gap-3 animate-fade-in">
+          <div className="flex items-center gap-2">
+            <Sparkles className="w-4 h-4 text-cyan-300 animate-pulse" />
+            <span>Spotlight Ativo: <strong className="text-white">{tensorHighlight.activeEntity}</strong></span>
+            <span className="text-[10px] text-cyan-400 bg-cyan-500/20 px-2 py-0.5 rounded-full border border-cyan-500/30">
+              {tensorHighlight.participatingNodeIds?.size || 0} nós iluminados
+            </span>
+          </div>
+          {onClearActiveEntity && (
+            <button
+              onClick={onClearActiveEntity}
+              className="px-2 py-0.5 rounded bg-white/10 hover:bg-white/20 text-slate-200 hover:text-white transition-colors cursor-pointer text-[10px] font-bold uppercase"
+              title="Desativar modo spotlight e voltar à visão normal"
+            >
+              Desativar
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Corner Resize Hint Banner */}
       {cornerHint && (

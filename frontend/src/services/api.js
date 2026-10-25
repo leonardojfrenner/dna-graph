@@ -161,6 +161,53 @@ export const fetchCommitDiff = async (databaseId, commitHash, relativePath = nul
   return res.data;
 };
 
+// =============================================================================
+// Motor Tensorial de Busca & Fluxo de Dados (Fase 4)
+// =============================================================================
+
+export const fetchTensorEntities = async (databaseId = null, kind = null, q = null) => {
+  let url = '/databases/tensor/entities';
+  const params = [];
+  if (databaseId) params.push(`database_id=${encodeURIComponent(databaseId)}`);
+  if (kind) params.push(`kind=${encodeURIComponent(kind)}`);
+  if (q) params.push(`q=${encodeURIComponent(q)}`);
+  if (params.length > 0) url += `?${params.join('&')}`;
+  const res = await api.get(url);
+  return res.data;
+};
+
+export const fetchTensorFlow = async (databaseId = null, variable = null, entityId = null) => {
+  let url = '/databases/tensor/flow';
+  const params = [];
+  if (databaseId) params.push(`database_id=${encodeURIComponent(databaseId)}`);
+  if (variable) params.push(`variable=${encodeURIComponent(variable)}`);
+  if (entityId) params.push(`entity_id=${encodeURIComponent(entityId)}`);
+  if (params.length > 0) url += `?${params.join('&')}`;
+  const res = await api.get(url);
+  return res.data;
+};
+
+export const fetchTensorProvenance = async (targetSymbolId, databaseId = null, paramName = null) => {
+  let url = `/databases/tensor/provenance?target_symbol_id=${encodeURIComponent(targetSymbolId)}`;
+  if (databaseId) url += `&database_id=${encodeURIComponent(databaseId)}`;
+  if (paramName) url += `&param_name=${encodeURIComponent(paramName)}`;
+  const res = await api.get(url);
+  return res.data;
+};
+
+export const fetchTensorSlice = async (databaseId = null, { action = null, depth = null, entity = null, fileId = null } = {}) => {
+  let url = '/databases/tensor/slice';
+  const params = [];
+  if (databaseId) params.push(`database_id=${encodeURIComponent(databaseId)}`);
+  if (action) params.push(`action=${encodeURIComponent(action)}`);
+  if (depth !== null && depth !== undefined) params.push(`depth=${encodeURIComponent(depth)}`);
+  if (entity) params.push(`entity=${encodeURIComponent(entity)}`);
+  if (fileId) params.push(`file_id=${encodeURIComponent(fileId)}`);
+  if (params.length > 0) url += `?${params.join('&')}`;
+  const res = await api.get(url);
+  return res.data;
+};
+
 
 
 

@@ -21,7 +21,9 @@ import {
   expandTopologyNode,
   collapseTopologyNode,
   fetchTopologyImpact,
-  fetchComponentScope
+  fetchComponentScope,
+  fetchTensorEntities,
+  fetchTensorFlow
 } from './services/api';
 import { AlertCircle, PanelRightOpen } from 'lucide-react';
 
@@ -31,7 +33,14 @@ export default function App() {
   const [graphData, setGraphData] = useState(null);
   const [gitSummary, setGitSummary] = useState(null);
   const [currentProjectPath, setCurrentProjectPath] = useState('');
-  const [viewMode, setViewMode] = useState('2d'); // '2d' | '3d'
+  const [viewMode, setViewMode] = useState('3d'); // '3d' by default | '2d'
+
+  // Question-Driven Lens State ('structure' | 'data_flow' | 'git' | 'risk')
+  const [activeLens, setActiveLens] = useState('structure');
+  const [availableEntities, setAvailableEntities] = useState([]);
+  const [activeEntity, setActiveEntity] = useState(null);
+  const [tensorFlowEvents, setTensorFlowEvents] = useState([]);
+  const [isLoadingTensorFlow, setIsLoadingTensorFlow] = useState(false);
   
   // Topological Continuity State (Expanded Nodes & Impact View)
   const [expandedNodeIds, setExpandedNodeIds] = useState(new Set());
@@ -145,8 +154,94 @@ export default function App() {
   useEffect(() => {
     if (selectedDbId) {
       loadGraph(selectedDbId);
+      fetchTensorEntities(selectedDbId)
+        .then((res) => setAvailableEntities(res.entities || []))
+        .catch(() => setAvailableEntities([]));
     }
   }, [selectedDbId, loadGraph]);
+
+  // Handle Data Flow Entity Selection (Activates Spotlight Mode)
+  const handleSelectEntity = async (entityName) => {
+    if (!entityName) return;
+    setActiveLens('data_flow');
+    setActiveEntity(entityName);
+    setIsLoadingTensorFlow(true);
+    setIsDetailsPanelCollapsed(false); // Open panel to view timeline
+
+    try {
+      const flow = await fetchTensorFlow(selectedDbId, entityName);
+      setTensorFlowEvents(flow.events || []);
+    } catch (err) {
+      setErrorMessage(`Erro ao fatiar fluxo do tensor para '${entityName}'.`);
+      setTensorFlowEvents([]);
+    } finally {
+      setIsLoadingTensorFlow(false);
+    }
+  };
+
+  // Clear Tensor Spotlight
+  const handleClearActiveEntity = () => {
+    setActiveEntity(null);
+    setTensorFlowEvents([]);
+  };
+
+  // Omnibox Smart Search Handler
+  const handleSearchChange = (query) => {
+    setSearchQuery(query);
+    if (!query) return;
+
+    if (query.toLowerCase().startsWith('fluxo:')) {
+      const entity = query.slice(6).trim();
+      if (entity && entity !== activeEntity) {
+        handleSelectEntity(entity);
+      }
+    } else if (query.toLowerCase().startsWith('impacto:')) {
+      const symb = query.slice(8).trim();
+      if (symb) {
+        const found = graphData?.nodes?.find(n => n.name.toLowerCase() === symb.toLowerCase() || n.id.toLowerCase() === symb.toLowerCase());
+        if (found) {
+          handleInvestigateImpact(found.id);
+        }
+      }
+    }
+  };
+
+  // Derive Tensor Spotlight Highlight Set
+  const tensorHighlight = useMemo(() => {
+    if (activeLens !== 'data_flow' || !activeEntity) return null;
+
+    const participatingNodeIds = new Set();
+    const highlightedEdgeIds = new Set();
+
+    (tensorFlowEvents || []).forEach((evt) => {
+      if (evt.source_file) {
+        participatingNodeIds.add(`file:${evt.source_file}`);
+        participatingNodeIds.add(evt.source_file);
+      }
+      if (evt.target_file) {
+        participatingNodeIds.add(`file:${evt.target_file}`);
+        participatingNodeIds.add(evt.target_file);
+      }
+      if (evt.source_symbol) {
+        participatingNodeIds.add(evt.source_symbol);
+      }
+      if (evt.target_symbol) {
+        participatingNodeIds.add(evt.target_symbol);
+      }
+
+      if (evt.source_file && evt.target_file) {
+        highlightedEdgeIds.add(`file:${evt.source_file}->file:${evt.target_file}`);
+        highlightedEdgeIds.add(`${evt.source_file}->${evt.target_file}`);
+      }
+    });
+
+    return {
+      activeEntity,
+      participatingNodeIds,
+      highlightedEdgeIds,
+      flowEvents: tensorFlowEvents
+    };
+  }, [activeLens, activeEntity, tensorFlowEvents]);
 
   // Reset all filters to default overview
   const handleResetAllFilters = useCallback(() => {
@@ -155,6 +250,8 @@ export default function App() {
     setFilterLevel('all');
     setSelectedNodeId(null);
     setNodeDetails(null);
+    setActiveEntity(null);
+    setTensorFlowEvents([]);
   }, []);
 
   // Handle Reprocess
@@ -464,7 +561,7 @@ export default function App() {
         <Header
           currentDb={currentDb}
           searchQuery={searchQuery}
-          onSearchChange={setSearchQuery}
+          onSearchChange={handleSearchChange}
           filterStatus={filterStatus}
           onFilterStatusChange={setFilterStatus}
           filterLevel={filterLevel}
@@ -481,6 +578,12 @@ export default function App() {
           onToggleDetailsPanel={() => setIsDetailsPanelCollapsed((prev) => !prev)}
           viewMode={viewMode}
           onViewModeChange={setViewMode}
+          activeLens={activeLens}
+          onActiveLensChange={setActiveLens}
+          availableEntities={availableEntities}
+          onSelectEntity={handleSelectEntity}
+          activeEntity={activeEntity}
+          onClearActiveEntity={handleClearActiveEntity}
         />
 
         {/* Error Toast */}
@@ -521,6 +624,11 @@ export default function App() {
                 filterLevel={filterLevel}
                 zoomResetTrigger={zoomResetTrigger}
                 databaseId={selectedDbId}
+                activeLens={activeLens}
+                tensorHighlight={tensorHighlight}
+                onClearActiveEntity={handleClearActiveEntity}
+                viewMode={viewMode}
+                onViewModeChange={setViewMode}
               />
             ) : (
               <Tensor3DCanvas
@@ -540,6 +648,11 @@ export default function App() {
                 filterLevel={filterLevel}
                 zoomResetTrigger={zoomResetTrigger}
                 databaseId={selectedDbId}
+                activeLens={activeLens}
+                tensorHighlight={tensorHighlight}
+                onClearActiveEntity={handleClearActiveEntity}
+                viewMode={viewMode}
+                onViewModeChange={setViewMode}
               />
             )}
 
@@ -548,7 +661,7 @@ export default function App() {
               <button
                 onClick={() => setIsDetailsPanelCollapsed(false)}
                 title="Expandir Painel de Detalhes & Visão Geral"
-                className="absolute top-4 right-4 z-20 flex items-center gap-2 px-3 py-2 rounded-xl bg-dark-950/90 border border-white/15 text-slate-300 hover:text-white backdrop-blur-md font-mono text-xs shadow-2xl hover:bg-dark-900 transition-all cursor-pointer group animate-fade-in"
+                className="absolute top-16 right-4 z-20 flex items-center gap-2 px-3 py-2 rounded-xl bg-dark-950/90 border border-white/15 text-slate-300 hover:text-white backdrop-blur-md font-mono text-xs shadow-2xl hover:bg-dark-900 transition-all cursor-pointer group animate-fade-in"
               >
                 <PanelRightOpen className="w-4 h-4 text-cyan-400 group-hover:scale-110 transition-transform" />
                 <span className="text-[11px] font-semibold tracking-wider uppercase">
@@ -579,6 +692,13 @@ export default function App() {
               onSelectNode={handleSelectNode}
               onInspectNode={(node) => setInspectingNode(node)}
               onToggleCollapse={() => setIsDetailsPanelCollapsed(true)}
+              activeLens={activeLens}
+              availableEntities={availableEntities}
+              activeEntity={activeEntity}
+              flowEvents={tensorFlowEvents}
+              isLoadingFlow={isLoadingTensorFlow}
+              onSelectEntity={handleSelectEntity}
+              onClearActiveEntity={handleClearActiveEntity}
             />
           )}
         </div>

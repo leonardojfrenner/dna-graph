@@ -1,101 +1,155 @@
-# Topologia Espacial 3D & Tensores de Código (DNA Graph)
+# 🌌 Topologia Espacial 3D, Tensores & Lentes de Observação (DNA Graph)
 
-Este documento formaliza a arquitetura, conceitos matemáticos e plano de implementação para a evolução da visualização do DNA Graph: do grafo 2D plano para um **Espaço Topológico Multidimensional (Tensor de Software)** particionado em **Territórios/Regiões Espaciais Independentes** interconectados por **Pontes Orbitais**.
-
----
-
-## 🌌 1. Visão Geral e Princípio Fundamental
-
-A grande limitação das ferramentas tradicionais de visualização de código é tratar o software como uma teia 2D plana homogênea ("cabelo de anjo" / *spaghetti graph*). Quando tudo é solto no mesmo plano, o desenvolvedor perde o senso de orientação espacial.
-
-### O Princípio Fundamental
-> **"A hierarquia e o domínio definem a posição espacial; as dependências definem as conexões entre e dentro dos territórios."**
-
-1. **A Posição Espacial Não É Aleatória**:
-   - É determinada pelo território arquitetural (Frontend, Backend, Persistência, Infra) e pelo nível hierárquico (Módulo $\to$ Diretório $\to$ Arquivo $\to$ Símbolo).
-   - O cérebro humano memoriza onde as coisas moram (*spatial memory*). Você sabe intuitivamente que a "esquerda" é a interface, a "direita" são as regras de negócio e o "fundo" é a persistência.
-2. **As Conexões Revelam a Dinâmica**:
-   - O código não é estático: ele se relaciona internamente dentro da região e atravessa o espaço entre regiões para executar regras de negócio.
+Este documento formaliza a arquitetura conceitual, modelagem matemática, rigor de engenharia de software e especificações visuais do DNA Graph: a unificação entre a **Topologia Real do Software no Espaço 3D**, o **Motor de Busca Tensorial como Query Engine**, a **Governança Epistêmica de Evidências** e as **Lentes de Observação Orientadas a Perguntas**.
 
 ---
 
-## 🧮 2. O Conceito de Tensores no DNA Graph
+## 🎯 1. Princípio Fundamental e Decisão Arquitetural Central
 
-Na computação e na física, um **Tensor** é uma matriz multidimensional de dados. No DNA Graph, um repositório de software é modelado como um tensor de **4 Dimensões**:
+A grande armadilha das ferramentas tradicionais de visualização e grafos é criar mundos paralelos desconexos: uma tela para dependências, outra tela separada para commits, outra tela para classes e outra para fluxo de dados. Isso fragmenta o modelo mental do desenvolvedor e gera desorientação espacial (*spaghetti modes*).
 
-```
-                       DIMENSÃO 3: PROFUNDIDADE (Nível Hierárquico Z)
-                                      ▲
-                                      │   [Nível 3: Símbolos / Funções]
-                                      │   [Nível 2: Arquivos Fonte]
-                                      │   [Nível 1: Diretórios / Módulos]
-                                      │   [Nível 0: Territórios / Regiões]
-                                      │
- DIMENSÃO 1: TERRITÓRIOS (X, Y) ──────┼──────────────────► DIMENSÃO 4: TEMPO / EVOLUÇÃO (T)
- (Frontend, Backend, Database)        │                   (Commits, Churn, Histórico Git)
-                                      ▼
-                         DIMENSÃO 2: RELAÇÕES (Arestas)
-                         (import, handles, renders, modifica)
-```
+### A Decisão Arquitetural Central
+> **"O Grafo Principal representa a topologia física real do software (o palco permanente de identidade estável). Os subgrafos não são novos grafos soltos: são Lentes de Pergunta projetadas sobre esse mesmo palco através do fatiamento do Motor Tensorial."**
 
-| Dimensão do Tensor | O que representa na base de código | Implementação no DNA Graph |
-| :--- | :--- | :--- |
-| **Dimensão 1: Território (X, Y)** | Clusters de subsistemas com gravidade própria (Frontend, Backend, Database). | Particionamento determinístico por raiz (`resources/`, `app/`, `database/`). |
-| **Dimensão 2: Profundidade (Z)** | Escala de abstração: Nível 0 (Macro) $\to$ Nível 1 (Arquivos) $\to$ Nível 2 (Classes) $\to$ Nível 3 (Funções). | Campo `level` estruturado no SQLite e `parent_scope`. |
-| **Dimensão 3: Relações / Fluxo** | Relações sintáticas e semânticas comprovadas (`import`, `handles`, `renders`, `relates_to`). | Tabela `relations` com distinção entre internas e pontes (`is_bridge`). |
-| **Dimensão 4: Tempo / Evolução (T)** | Fatias temporais de alterações ao longo da história do repositório. | Tabelas `git_commits`, `git_commit_files`, `git_file_churn`. |
+1. **O Tensor Não É um Grafo Concorrente**:
+   - O Tensor de Software $\mathcal{T}[E_{origem}, D, A, P, C_{destino}, T_{tempo}]$ opera como **Motor de Análise e Fatiamento Esparso**.
+   - Ele não dita uma geometria visual caótica ou concorrente: ele calcula quais nós e arestas devem ser **iluminados ou atenuados** no grafo principal para responder à dúvida pontual do engenheiro.
+2. **Preservação da Memória Espacial (*Spatial Memory*)**:
+   - As posições tridimensionais dos nós oferecem uma âncora cognitiva consistente para o desenvolvedor localizar rapidamente subsistemas e arquivos.
+   - Ao ativar o histórico Git ou o fluxo de uma variável, o grafo **não é destruído nem re-embaralhado**: o sistema apenas aplica **iluminação seletiva (Modo Raio-X / Spotlight)** sobre a mesma topologia.
 
 ---
 
-## 🪐 3. Arquitetura de Regiões Espaciais (Territórios / Galáxias)
+## 🏛️ 2. A Tríade da Informação: Identidade, Relações e Projeção Visual
 
-Em vez de uma única pilha centralizada de camadas, o espaço 3D é composto por **Territórios Espaciais Independentes**, cada qual com seu volume, limites e gravidade local:
+A arquitetura desacopla a representação do software em três camadas ontológicas estritas:
 
 ```
-    ┌───────────────────────────────────┐             ┌───────────────────────────────────┐
-    │       TERRITÓRIO: FRONTEND        │             │        TERRITÓRIO: BACKEND        │
-    │     (Coordenadas: X < 0, Y > 0)   │             │    (Coordenadas: X > 0, Y > 0)    │
-    │                                   │             │                                   │
-    │  📁 resources/views               │             │  📁 app/Http/Controllers          │
-    │   └─ 📄 index.blade.php           │             │   └─ 📄 DamageController.php      │
-    │  📁 routes                        │             │  📁 app/Services                  │
-    │   └─ 📄 web.php                   │             │   └─ 📄 DamageService.php         │
-    │  📁 components                    │             │  📁 app/Models                    │
-    │   └─ 📄 Navbar.tsx                │             │   └─ 📄 Inspection.php            │
-    └───────────────────────────────────┘             └───────────────────────────────────┘
-                      ║                                                 ║
-                      ║               PONTES ORBITAIS                   ║
-                      ║           (Arestas Inter-Regiões)               ║
-                      ╚═════════════════════════════════════════════════╝
-                                                ║
-                                                ▼
-                              ┌───────────────────────────────────┐
-                              │      TERRITÓRIO: PERSISTÊNCIA     │
-                              │         (Coordenadas: Y < 0)      │
-                              │                                   │
-                              │  📁 database/migrations           │
-                              │   └─ 📄 create_inspections.php    │
-                              │  🗄️ Tabelas SQL / Schemas          │
-                              │   └─ 📊 damage_records            │
-                              └───────────────────────────────────┘
+┌─────────────────────────────────────────────────────────────────────────┐
+│  1. IDENTIDADE ESTÁVEL (A Ontologia do Software)                        │
+│     Entidades reais com identificador universal e imutável no código:   │
+│     - comp:... (Diretórios e Componentes de Primeiro Nível)             │
+│     - file:... (Arquivos Fonte)                                         │
+│     - symbol:... (Classes, Funções, Tabelas, Métodos, Componentes UI)   │
+└────────────────────────────────────┬────────────────────────────────────┘
+                                     │
+                                     ▼
+┌─────────────────────────────────────────────────────────────────────────┐
+│  2. BASE DE DADOS MULTIDIMENSIONAL (Hiper-Grafo / Tensor no SQLite)     │
+│     Tabelas relacionais com evidências extraídas do código:             │
+│     - Dimensão Estrutural: imports, inherits, handles, renders          │
+│     - Dimensão Temporal: commits, churn, co-commits                     │
+│     - Dimensão de Dados: declare, instantiate, pass_arg, persist        │
+└────────────────────────────────────┬────────────────────────────────────┘
+                                     │
+                                     ▼
+┌─────────────────────────────────────────────────────────────────────────┐
+│  3. CAMADA DE PROJEÇÃO VISUAL & CACHE ESPACIAL                          │
+│     Posições tridimensionais calculadas e cacheadas para estabilidade:  │
+│     - Coordenadas (X, Y, Z) são projeções de layout, não propriedades   │
+│       intrínsecas da entidade no código.                                │
+│     - Lentes de Observação ativam shaders, opacidade e feixes luminosos │
+│       sobre a projeção sem alterar a ontologia do software.             │
+└─────────────────────────────────────────────────────────────────────────┘
 ```
 
-### Regras de Cada Território
-1. **Gravidade e Layout Autônomo**:
-   - Cada região roda seu algoritmo de layout restrito à sua própria caixa delimitadora (*Bounding Box*).
-   - O aprofundamento (drill-down por duplo-clique) em um componente do Frontend reorganiza apenas o volume do Frontend, mantendo o Backend intocado à distância.
-2. **Navegação Não-Destrutiva**:
-   - O usuário pode orbitar uma região específica com a câmera em primeiro plano, mantendo a outra região visível no fundo como contexto de referência.
+### Desacoplamento entre Geometria 3D e Estrutura do Código
+- **Posição 3D como Projeção em Cache**: As coordenadas $(X, Y, Z)$ pertencem exclusivamente à camada de layout visual (tabela de cache espacial no cliente/SQLite). Elas não são atributos intrínsecos de arquivos ou símbolos.
+- **Estabilidade Perceptiva com Recálculo Local**:
+  - As posições dos nós permanecem congeladas enquanto a topologia local não sofrer alterações significativas.
+  - Quando arquivos forem adicionados, renomeados ou excluídos em uma pasta específica (ex: `app/Services/`), o motor de física executa o relaxamento de forças **exclusivamente dentro do prisma daquela região afetada**.
+  - As outras regiões do projeto (`Frontend`, `Database`, `Infra`) permanecem perfeitamente fixas em seus centróides originais, impedindo que uma pequena refatoração local destrua o mapa mental de todo o sistema.
 
 ---
 
-## 📦 3.1. O Modelo Visual da Caixa Territorial & Andares (O Sketch Arquitetural)
+## 🔬 3. Governança Epistêmica: Fluxo Potencial vs Causalidade Comprovada
 
-Com base no projeto de arquitetura aprovado, cada território (Frontend, Backend, Database, Infra) é modelado no espaço 3D como um **Volume/Prisma Territorial Delimitado** (*Bounding Box*):
+A análise estática de código-fonte mapeia caminhos sintáticos potenciais, mas **não executa o código em tempo de execução**. Em sistemas modernos com despacho dinâmico, polimorfismo de interfaces, passagem de parâmetros por referência, injeção de dependência via container, eventos assíncronos e reflexão, uma aresta sintática representa uma **trajetória potencial**, não uma garantia absoluta de execução contínua.
+
+### O Quarteto de Metadados de Evidência
+Para que a ferramenta nunca apresente uma inferência como certeza factual, **toda relação estrutural e todo registro do tensor de fluxo de dados carrega obrigatoriamente 4 atributos de rastreabilidade**:
+
+```json
+{
+  "source_symbol": "DamageController::store",
+  "target_symbol": "DamageService::calculateDepreciation",
+  "relation_type": "call",
+  "evidence": {
+    "file": "app/Http/Controllers/DamageController.php",
+    "line": 42,
+    "code_snippet": "$this->damageService->calculateDepreciation($inspectionDTO);"
+  },
+  "resolution": "resolved",
+  "confidence": "confirmed",
+  "analysis_version": {
+    "commit_hash": "9210747d",
+    "parser_version": "v2.1.0"
+  }
+}
+```
+
+1. **Evidência (`evidence`)**:
+   - O fato observável bruto: caminho do arquivo, número da linha e o trecho de código exato que originou a relação.
+2. **Resolução (`resolution`)**:
+   - `resolved`: Destino identificado univocamente no índice estático (classe/função concreta existente no projeto).
+   - `probable`: Destino polimórfico ou interface com número finito de implementações candidatas identificadas.
+   - `unresolved`: Símbolo dinâmico, dependência externa opaca (biblioteca de terceiro) ou chamada não localizada.
+3. **Nível de Confiança (`confidence`)**:
+   - `confirmed` ($1.0$): Chamada direta estática verificada sintaticamente na mesma base de código.
+   - `high_probability` ($0.8$): Injeção de dependência com implementação unívoca identificada por convenção.
+   - `inferred` ($0.5$): Associação heurística (ex: nome de rota inferindo controller por convenção REST).
+   - `speculative` ($0.2$): Fluxo inferido por agente LLM ou despacho dinâmico sem amarração estática rígida.
+4. **Versão de Análise (`analysis_version`)**:
+   - Hash do commit Git e versão do motor de parser que computou a evidência. Permite invalidar e recalcular relações quando o arquivo for modificado.
+
+### Linguagem Visual Proporcional à Incerteza (Canvas 2D / 3D)
+O canvas comunica graficamente o grau de certeza sem iludir o desenvolvedor:
+- **Fluxo Comprovado (`confirmed`)**: Feixe luminoso sólido e contínuo, com partículas de alta intensidade deslizando ordenadamente no sentido do dado.
+- **Fluxo Provável (`probable` / `high_probability`)**: Feixe levemente translúcido com textura tracejada (*dashed tube*), indicando trajetória com bifurcações potenciais.
+- **Fluxo Inferido / Especulativo (`inferred` / `speculative`)**: Pulso suave difuso sem partículas sólidas, acompanhado de tag visual de aviso no painel de evidências (*"Inferência heurística / Despacho dinâmico"*).
+
+---
+
+## 🧭 4. As 5 Lentes de Pergunta (Question-Driven Subgraphs)
+
+Em vez de organizar a ferramenta por tecnologias ou arquivos soltos, os subgrafos são estruturados **pela pergunta exata que o engenheiro precisa responder**:
+
+```
+                       ┌───────────────────────────────────────────────┐
+                       │          OMNIBOX / SELETOR DE LENTES          │
+                       │ [ 🏢 Estrutura | 🌊 Fluxo | 🌿 Git | 💥 Risco | 🧠 Saber ] │
+                       └───────────────────────┬───────────────────────┘
+                                               │
+       ┌───────────────────┬───────────────────┼───────────────────┬───────────────────┐
+       ▼                   ▼                   ▼                   ▼                   ▼
+┌──────────────┐    ┌──────────────┐    ┌──────────────┐    ┌──────────────┐    ┌──────────────┐
+│  LENTE A:    │    │  LENTE B:    │    │  LENTE C:    │    │  LENTE D:    │    │  LENTE E:    │
+│  ESTRUTURA   │    │  FLUXO DADOS │    │  EVOLUÇÃO GIT│    │  RISCO/IMPACT│    │ CONHECIMENTO │
+│  "Quem chama │    │ "De onde veio│    │ "Quando mudou│    │"Se eu mexer, │    │ "Por que foi │
+│  ou depende  │    │  este dado e │    │  e o que muda│    │ qual o risco │    │  feito desta │
+│   de quem?"  │    │ para onde vai"│   │    junto?"   │    │  de quebra?" │    │   forma?"    │
+└──────────────┘    └──────────────┘    └──────────────┘    └──────────────┘    └──────────────┘
+```
+
+### Tabela Comparativa das Lentes de Observação
+
+| Lente de Pergunta | Pergunta Central do Desenvolvedor | O que o Tensor / Backend recupera | Projeção Visual no Canvas 3D |
+| :--- | :--- | :--- | :--- |
+| **🏢 Lente A: Estrutura** *(Default)* | *"Como o sistema está organizado e quem importa ou chama quem?"* | Relações sintáticas comprovadas (`import`, `inherits`, `handles`, `renders`, `relates_to`). | Topologia padrão completa: nós organizados em seus territórios com arestas estruturais e pontes inter-regiões visíveis. |
+| **🌊 Lente B: Fluxo de Dados** *(Fase 4)* | *"De onde veio este objeto/variável e por quais funções ele potencialmente trafega?"* | Fatiamento da tabela `data_flow_tensor` para a entidade (`declare` $\to$ `instantiate` $\to$ `pass_arg` $\to$ `persist`), acompanhado de evidência e resolução. | **Modo Spotlight**: Nós não participantes recebem 15% de opacidade (*fantasma*). A cadeia de trânsito potencial acende em feixe néon ciano com intensidade proporcional à confiança. |
+| **🌿 Lente C: Evolução Git** | *"Quando este arquivo mudou e quais outros costumam mudar juntos?"* | Histórico de commits, numstat (+/- linhas), temporal coupling da tabela `git_co_commits`. | Contornos térmicos incandescentes (Hotspots) e nós de commits na zona orbital conectando os arquivos via feixes roxos de churn. |
+| **💥 Lente D: Risco & Impacto** | *"Se eu alterar esta classe/função, qual é o alcance potencial de estrago (Blast Radius)?"* | Algoritmo BFS direcionado (`upstream` e `downstream`) ponderado pelo churn e pela confiança das conexões. | Árvore de impacto iluminada em degradê de alerta (Vermelho $\to$ Laranja $\to$ Amarelo) indicando a distância do raio de dano. |
+| **🧠 Lente E: Conhecimento** | *"Por que esta implementação existe e quais decisões arquiteturais devo respeitar?"* | Notas `.md` do diretório `.dna-graph/`, decisões com `[[wikilinks]]` e justificativas de agentes. | Nós conceituais orbitais conectados por arestas sutis aos arquivos reais, sem poluir a hierarquia executável de código. |
+
+---
+
+## 📦 5. O Modelo Visual da Topologia 3D: Territórios e Verticalidade Adaptável
+
+A topologia do projeto no espaço tridimensional é estruturada a partir de **Volumes Territoriais Delimitados (Prismas / Bounding Boxes)**, onde cada região reflete um subsistema real descoberto deterministicamente:
 
 ```
                        ┌─────────────────────────────┐
-                       │          FRONTEND           │ ◄── [ Rótulo da Região no Topo ]
+                       │          BACKEND            │ ◄── [ Rótulo da Região no Topo ]
                        └──────────────┬──────────────┘
                                       │
                    ┌──────────────────▼──────────────────┐ ──┐
@@ -103,15 +157,15 @@ Com base no projeto de arquitetura aprovado, cada território (Frontend, Backend
                  ┌─────────────────────────────────────┐ │   │ ◄── Bounding Box 3D
                 ╱  ○ ─── ○          ○                 ╱│ │   │     (Caixa Territorial)
                ┌ - - - - - - - - - - - - - - - - - - ┐ │ │   │
-               │  Nível 0: Rotas & Views Principais  │ │ │   │
+               │  Nível Superior (se detectado): UI  │ │ │   │
                ├ - - - - - - - - - - - - - - - - - - ┤ │ │   │
-               │       ○ ─────── ○                   │ │ │   ├── Altura (Y): NÍVEIS
-               ├ - - - - - - - - - - - - - - - - - - ┤ │ │   │   (Andares Arquiteturais)
-               │  Nível 1: Componentes & Templates   │ │ │   │
+               │       ○ ─────── ○                   │ │ │   ├── Altura (Y): NÍVEIS ADAPTÁVEIS
+               ├ - - - - - - - - - - - - - - - - - - ┤ │ │   │   (Sugestão Heurística)
+               │  Nível Neutro (Padrão): Lógica      │ │ │   │
                ├ - - - - - - - - - - - - - - - - - - ┤ │ │   │
                │            ○ ──────── ○             │ │ │   │
                ├ - - - - - - - - - - - - - - - - - - ┤ │ │   │
-               │  Nível 2: Hooks & Scripts Locais    │ │╱    │
+               │  Nível Base (se detectado): Storage │ │╱    │
                └─────────────────────────────────────┘╱  ────┘
                  ▲                                   ▲
                  │             LARGURA (X)           │
@@ -119,224 +173,201 @@ Com base no projeto de arquitetura aprovado, cada território (Frontend, Backend
                            PROFUNDIDADE (Z)
 ```
 
-### Anatomia da Caixa Territorial:
-1. **Rótulo Superior (Header Billboard)**:
-   - Uma etiqueta estilizada fixa no topo do prisma (`frontend`, `backend`, `database`), flutuando como uma bandeira do território.
-2. **Plano Horizontal: Largura ($X$) e Profundidade ($Z$)**:
-   - Define a área da base onde os nós se repelem e se distribuem organicamente (comportamento de grafo 2D de Cytoscape preservado em $X, Z$).
-   - Limites elásticos (*bounding constraints*) impedem que os nós escapem da caixa de sua região.
-3. **Eixo Vertical: Níveis ($Y$) / Andares Arquiteturais**:
-   - Planos horizontais sutis demarcam os andares de abstração:
-     - **Andar Superior (Nível 0)**: Entradas, Rotas, Telas/Views.
-     - **Andar Intermediário (Nível 1)**: Controllers, Services, Componentes reutilizáveis.
-     - **Andar Base (Nível 2)**: Models, Schemas, Migrações, Tabelas SQL, Repositórios.
-4. **Comportamento Gráfico e Pontes**:
-   - Arestas internas ligam nós no mesmo andar ou entre andares da mesma caixa.
-   - Arestas inter-regiões (*Pontes*) saem das paredes de uma caixa e viajam pelo espaço aberto até penetrar na caixa de destino.
+### Regras Espaciais dos Prismas Territoriais:
+1. **Descoberta Autônoma de Regiões (Zero Hardcoding)**:
+   - Territórios não são impostos por categorias fixas; são particionados pelo classificador determinístico de diretórios (`frontend`, `backend`, `database`, `infra`, `qa`, etc.).
+2. **Coordenadas $X, Z$ (Área de Repulsão Orgânica)**:
+   - O plano horizontal abriga a distribuição orgânica dos nós (força de repulsão de Coulomb e atração de molas restrita ao volume da caixa).
+3. **Eixo Vertical $Y$ (Verticalidade Adaptável e Não-Dogmática)**:
+   - **Superação do MVC Fixo**: Não forçar artificialmente controllers no topo e models embaixo para todo tipo de repositório. Em bibliotecas matemáticas, lambdas serverless, microsserviços orientados a eventos ou monorepos React, essa divisão não reflete a realidade.
+   - **Plano Neutro Padrão (`level = 0`)**: Por padrão, quando a arquitetura for desconhecida ou não apresentar hierarquia evidente, todos os nós repousam no plano horizontal neutro da sua região ($Y=0$).
+   - **Sugestão Heurística Configurável**:
+     - O classificador arquitetural analisa convenções detectáveis (ex: classes estendendo `Controller` ou decoradores `@Get/@Post` recebem sugestão $Y > 0$; migrações e entidades ORM recebem sugestão $Y < 0$).
+     - O usuário ou o arquivo de configuração do projeto pode customizar regras de níveis (ex: Arquitetura Hexagonal: Núcleo no centro $Y=0$, Adaptadores em anéis concêntricos ou $Y > 0$).
+   - **Tratamento de Estruturas Não Mapeadas**: Arquivos sem evidência categórica permanecem no plano neutro, evitando categorizações forçadas ou falsas suposições de design.
 
 ---
 
-## 🪗 3.2. Dilatação e Contração Elástica dos Prismas (Escala Individual por Território)
+## 🔦 6. O Mecanismo Visual de Lentes: Efeito Spotlight (Ghosting)
 
-Um recurso central para usabilidade multirregião é o **Efeito de Esticar/Encolher (Elastic Bounding Box Scaling)**:
+O diferencial estético e cognitivo do DNA Graph é o **Efeito Spotlight**:
 
 ```
-    [ PRISMA COMPACTADO: 0.6x ]                  [ PRISMA EXPANDIDO: 2.5x ]
+[ LENTE DE ESTRUTURA (Visão Panorâmica) ]             [ LENTE DE FLUXO DE DADOS (Spotlight Raio-X) ]
+
+    ┌───────────────┐     ┌───────────────┐              ┌ - - - - - - - ┐     ┌───────────────┐
+    │   FRONTEND    │     │    BACKEND    │              │ (85% atenuado)│     │    BACKEND    │
+    │  ○───○───○    │====>│   ○───○───○   │              │   ◌   ◌   ◌   │     │   ◌   ○       │
+    │  ○───○        │     │   ○───○───○   │              │   ◌   ◌       │     │       │ ($dto)│
+    └───────┬───────┘     └───────┬───────┘              └ - - - - - - - ┘     └───────┼───────┘
+            │                     │                                                    │ Feixe
+            ▼                     ▼                                                    ▼ Neon
+    ┌───────────────┐     ┌───────────────┐                                    ┌───────────────┐
+    │   DATABASE    │     │     INFRA     │                                    │ 🗄️ inspections │
+    │  ○───○        │     │   ○───○       │                                    └───────────────┘
+    └───────────────┘     └───────────────┘                              (Apenas a rota do dado acende!)
+```
+
+### Como o Spotlight Funciona:
+1. **Atenuação Suave (Ghost Mode)**:
+   - Ao ativar uma Lente Específica (ex: `fluxo:InspectionDTO` ou `impacto:DamageController`), todos os nós que não participam da cadeia de resposta têm sua opacidade reduzida para **12% a 18%**.
+   - O desenvolvedor continua enxergando a silhueta da arquitetura do projeto no fundo, mantendo seu referencial espacial intacto.
+2. **Iluminação Focada**:
+   - Os nós envolvidos na resposta da pergunta recebem **halos fluorescentes** e etiquetas de alta legibilidade.
+3. **Túneis de Partículas Vivas**:
+   - As arestas que conectam esses nós ganham cor néon vibrante e emitem partículas em trânsito no sentido do dado, moduladas pelo nível de confiança da evidência.
+
+---
+
+## 🪗 7. Dilatação e Contração Elástica dos Prismas ($S_{\text{region}}$)
+
+Cada território possui um multiplicador de escala individual independente: $S_{\text{region}} \in [0.4\times, 3.5\times]$ (padrão: $1.0\times$).
+
+```
+    [ PRISMA COMPACTADO: 0.5x ]                  [ PRISMA EXPANDIDO: 2.5x ]
    ┌───────────────────────────┐         ┌───────────────────────────────────────────────┐
    │         FRONTEND          │         │                    BACKEND                    │
    └─────────────┬─────────────┘         └───────────────────────┬───────────────────────┘
           ┌──────▼──────┐                                        │
          ╱  ○   ○   ○  ╱│                 ┌──────────────────────▼──────────────────────┐
         ┌ - - - - - - ┐ │                ╱  ○        ○         ○        ○              ╱│
-        │  Nível 0    │ │               ┌ - - - - - - - - - - - - - - - - - - - - - - ┐ │
-        ├ - - - - - - ┤ │               │  Nível 0: Rotas & API Controllers           │ │
-        │  Nível 1    │ │               ├ - - - - - - - - - - - - - - - - - - - - - - ┤ │
-        ├ - - - - - - ┤ │               │       ○               ○               ○     │ │
-        │  Nível 2    │ │╱              │  Nível 1: Services & Business Logic         │ │
-        └─────────────┘╱                ├ - - - - - - - - - - - - - - - - - - - - - - ┤ │
-        (Grafos juntinhos,              │            ○                  ○             │ │
-        bloco compacto no canto)        │  Nível 2: Models & Repositories             │ │╱
+        │  Nível Sup  │ │               ┌ - - - - - - - - - - - - - - - - - - - - - - ┐ │
+        ├ - - - - - - ┤ │               │  Nível Superior: Rotas & API Controllers    │ │
+        │  Nível Med  │ │               ├ - - - - - - - - - - - - - - - - - - - - - - ┤ │
+        └─────────────┘╱                │  Nível Médio: Services & Business Logic     │ │
+        (Grafos juntinhos,              ├ - - - - - - - - - - - - - - - - - - - - - - ┤ │
+        mini-bloco no canto)            │  Nível Base: Models & Repositories          │ │╱
                                         └─────────────────────────────────────────────┘╱
                                         (Grafos com amplo respiro, nós bem espaçados)
 ```
 
-### Dinâmica e Física Proporcional ($S_{\text{region}}$):
-* Cada território possui um fator multiplicador independente: $S_{\text{region}} \in [0.4\times, 3.5\times]$ (padrão: $1.0\times$).
-* **Ao Esticar ($S > 1.0$)**:
-  - A caixa cresce nas três dimensões: $\text{Largura } X$, $\text{Profundidade } Z$ e $\text{Altura } Y$.
-  - A força de repulsão entre nós e a distância alvo das arestas internas aumentam proporcionalmente ($\text{linkDistance} \propto S$).
-  - Os nós se afastam suavemente, desobstruindo aglomerações e facilitando a leitura de textos, nomes de métodos e arquivos.
-* **Ao Encolher ($S < 1.0$)**:
-  - A caixa encolhe e os nós se agrupam de forma compacta e densa.
-  - O território atua como um "mini-bloco" referencial no canto do cenário, liberando espaço visual para outras regiões.
-
-### Casos de Uso na Prática:
-1. **Foco no Backend**: O desenvolvedor encolhe o `Frontend` para $0.5\times$ e estica o `Backend` para $2.2\times$. O Backend vira um centro de comando espaçoso, enquanto o Frontend continua visível como um bloco compacto à esquerda.
-2. **Auditoria de Banco**: Encolhe o `Frontend` e `Backend` para $0.6\times$ e estica `Database` para $3.0\times$, permitindo ver todas as tabelas e relações sem sobreposição.
-3. **Visão Geral Panorâmica**: Botão para "Resetar Escalas", trazendo todos os territórios para $1.0\times$.
-
-### Mecanismos de Interação na Interface:
-1. **Mini-Controles na Barra de Territórios (Rodapé)**:
-   - Ao lado de cada botão de território (ex: `Frontend (12)`), botões sutis `[ - ]` e `[ + ]` ou mini-slider de escala de 40% a 300%.
-2. **Atalho Dinâmico com o Mouse (Wheel Gestures)**:
-   - Passar o mouse sobre o prisma e usar `Shift + Scroll` para esticar ou contrair a caixa daquela região em tempo real.
-3. **Alça Interativa de Canto (3D Resize Handle)**:
-   - Um vértice ou alça destacada na quina superior da caixa que pode ser clicada e arrastada para redimensionar o prisma no espaço tridimensional.
+* **Esticar ($S > 1.0$)**: Afasta os nós e expande a caixa, facilitando a inspeção detalhada de arquivos densos.
+* **Encolher ($S < 1.0$)**: Condensa a região no canto da tela, liberando o espaço de foco para outros territórios.
+* **Interação Fluida**: Ajustável via mini-botões `[ - ]` `[ + ]` na barra territorial, atalho `Shift + Scroll` sobre o prisma ou alças de redimensionamento na quina da caixa.
 
 ---
 
-## ⚡ 4. Pontes Inter-Regiões (Cross-Region Bridges)
+## ⚡ 8. Pontes Arquiteturais, Violações e Regras Verificáveis
 
-As conexões que atravessam o espaço vazio entre os territórios são as **Pontes Arquiteturais**. Elas tornam a saúde do software observável a olho nu:
+As conexões que atravessam o espaço vazio entre prismas territoriais são as **Pontes Arquiteturais**:
 
-### Tipos de Pontes Naturais (Esperadas)
-* **Contrato de Rota / API**: Frontend (`routes/web.php` ou `api.ts`) $\xrightarrow{\text{handles}}$ Backend (`DamageController.php`).
-* **Renderização de View**: Backend (`DamageController.php`) $\xrightarrow{\text{renders}}$ Frontend (`index.blade.php`).
-* **Mapeamento Objeto-Relacional (ORM)**: Backend (`InspectionModel.php`) $\xrightarrow{\text{relates_to}}$ Database (`damage_records`).
+1. **Pontes Naturais (Esperadas)**:
+   - Frontend $\xrightarrow{\text{handles}}$ Backend (Requisições HTTP / Chamadas de API).
+   - Backend $\xrightarrow{\text{renders}}$ Frontend (Injeção de DTOs em Views).
+   - Backend $\xrightarrow{\text{relates_to}}$ Database (Mapeamento ORM de entidades).
 
-### Alarmes Visuais (Violações Arquiteturais)
-* Se uma View do Frontend criar uma aresta direta para o banco de dados (`index.blade.php` $\rightarrow$ `damage_records`), essa aresta cortará o espaço 3D de maneira anômala e diagonal, alertando imediatamente:
-  > **Violação de Arquitetura**: A camada de apresentação está ignorando os controllers e acessando a persistência diretamente.
+2. **Prevenção de Falsos Alarmes Arquiteturais**:
+   - **A Geometria Não É Culpa**: Uma aresta direta entre um arquivo em `resources/views` e uma tabela de banco de dados **não constitui, por si só, uma violação arquitetural**. Pode haver apenas uma anotação de tipo ou uma leitura de propriedade de modelo previamente injetado pelo controller (`$inspection->id`).
+   - **Regras Verificáveis com Severidade Configurável**:
+     O alerta vermelho pulsante só deve disparar se houver **evidência sintática explícita** configurada em uma regra verificável:
+
+| Regra Verificável | Padrão Sintático Detectado | Severidade Visual | Comportamento no Grafo |
+| :--- | :--- | :--- | :--- |
+| `DirectDBQueryInView` | Invocação de métodos de query (`DB::table`, `SELECT`, `find()`) dentro de arquivos em `views/` ou templates JSX. | 🛑 **Crítica (Vermelho)** | Aresta vermelha néon pulsante acompanhada de badge com snippet da linha no Details Panel. |
+| `ModelReferenceInView` | Leitura de propriedades de entidade sem chamada de persistência ou escrita (`$item->name`). | ℹ️ **Informativa (Azul/Cinza)** | Ponte natural com renderização padrão, sem gerar alarme falso de infração. |
+| `BypassBusinessLogic` | Controller acessando queries cruas em vez de delegar para classes em `Services/` ou `Repositories/`. | ⚠️ **Aviso (Amarelo)** | Aresta âmbar com indicação de oportunidade de refatoração para desacoplamento. |
 
 ---
 
-## ⏳ 5. Subgrafos de Commits no Espaço Topológico 3D (Fatias Espaço-Temporais)
+## 🔍 9. A Omnibox Inteligente: Ativador Universal de Lentes
 
-Neste modelo de tensores, um commit não é uma lista fria de texto nem um nó flutuante desconexo: é uma **Fatia Espaço-Temporal (Tensor Slice)** que conecta as caixas territoriais através do tempo e do impacto real de linhas modificadas.
+A barra de busca no topo do DNA Graph funciona como a **interface de comando orientada a perguntas**:
+
+| Comando digitado na Omnibox | Ação no Motor Tensorial | Lente Ativada | Resultado Visual |
+| :--- | :--- | :--- | :--- |
+| `InspectionService` | Busca textual/símbolo no SQLite. | **Estrutura** | Câmera viaja até o nó e o destaca dentro do prisma Backend. |
+| `fluxo:InspectionDTO` | Executa `get_tensor_flow(entity='InspectionDTO')`. | **Fluxo de Dados** | Acende em modo Spotlight a rota potencial percorrida pelo DTO. |
+| `origem:processReport` | Executa `get_tensor_provenance(target='processReport')`. | **Fluxo de Dados** | Rastreio reverso: ilumina quem instanciou os dados que chegaram no método. |
+| `impacto:store` | Executa cálculo BFS de Blast Radius. | **Risco & Impacto** | Ilumina em degradê térmico todas as funções e telas afetadas. |
+| `commit:9210747d` | Executa `get_commits_for_files` e diff. | **Evolução Git** | Foca o nó do commit e seus feixes roxos sobre os arquivos modificados. |
 
 ---
 
-### 5.1. Camada de Commits na Topologia Macro (Nós Orbitais e Feixes Inter-Prismas)
+## ⏱️ 10. Requisitos de Desempenho e Metas de Benchmark Mensuráveis
 
-Quando a camada `[ 🌿 Commits ]` é ativada no visualizador 3D:
-1. **Posicionamento Gravitacional Neutro**:
-   - Se o commit tocou apenas arquivos de um território (ex: só `backend`), o nó do commit orbita adjacente à face daquela caixa específica.
-   - Se o commit foi full-stack (tocou múltiplos territórios, como `frontend` e `backend`), ele se posiciona no **espaço aberto central (zona neutra inter-territorial)** equidistante às caixas afetadas.
-2. **Feixes Luminosos Penetrando os Prismas**:
-   - Arestas do tipo `modifica` (em roxo néon `#a855f7` com partículas luminosas em trânsito) saem do nó de commit e **penetram através das paredes translúcidas dos prismas territoriais**, ancorando-se exatamente nos nós de arquivos nos seus respectivos andares/níveis $Y$.
-   - Cada feixe transporta os dados de churn real em etiquetas 3D flutuantes ($+X / -Y$).
+Para assegurar fluidez sem travamentos de tela ou atrasos perceptíveis, o DNA Graph define metas quantitativas mensuráveis por classe de repositório e hardware:
+
+### Classes de Projeto Definidas
+1. **Pequeno**: até 200 arquivos, 1.000 símbolos, 2.000 relações.
+2. **Médio (Referência InspecFlow AI)**: 600 a 1.200 arquivos, 5.000 símbolos, 10.000 relações.
+3. **Grande**: até 3.000 arquivos, 20.000 símbolos, 50.000 relações.
+
+### Metas de Latência no Backend (FastAPI + SQLite WAL)
+*Hardware de Referência: CPU Quad-Core x86_64 / ARM64, SSD NVMe.*
+
+| Operação de Backend | Projeto Pequeno (p95) | Projeto Médio (p95) | Projeto Grande (p95) |
+| :--- | :--- | :--- | :--- |
+| Consulta Topológica Macro (`/topology/macro`) | $\le 15\text{ ms}$ | $\le 40\text{ ms}$ | $\le 90\text{ ms}$ |
+| Fatiamento de Fluxo do Tensor (`/tensor/flow`) | $\le 10\text{ ms}$ | $\le 25\text{ ms}$ | $\le 60\text{ ms}$ |
+| Rastreio Reverso de Proveniência (`/tensor/provenance`) | $\le 12\text{ ms}$ | $\le 30\text{ ms}$ | $\le 75\text{ ms}$ |
+| Cálculo de Blast Radius (BFS $\le 4$ passos) | $\le 15\text{ ms}$ | $\le 35\text{ ms}$ | $\le 80\text{ ms}$ |
+| Recuperação de Diff Unificado Git (`/git/commit-diff`) | $\le 20\text{ ms}$ | $\le 50\text{ ms}$ | $\le 120\text{ ms}$ |
+
+### Metas de Renderização no Frontend (WebGL Three.js / Cytoscape)
+*Hardware de Referência: GPU Integrada Moderna (Intel Iris Xe / AMD Radeon 680M ou superior) e Tela 1080p a 60 Hz.*
+
+| Métrica de Renderização | Meta Nominal | Limite Crítico Aceitável |
+| :--- | :--- | :--- |
+| Taxa de Quadros (Navegação 3D com até 1.000 nós visíveis) | **60 FPS** | $\ge 50\text{ FPS}$ |
+| Taxa de Quadros (Navegação 3D com 1.000 a 2.500 nós visíveis) | $\ge 45\text{ FPS}$ | $\ge 30\text{ FPS}$ |
+| Tempo de Transição do Modo Spotlight (Fade In / Out) | $\le 250\text{ ms}$ | $\le 400\text{ ms}$ |
+| Tempo de Resposta a Duplo-Clique / Drill-Down | $\le 100\text{ ms}$ | $\le 200\text{ ms}$ |
+| Consumo Adicional de Memória de Heap no Browser | $\le 150\text{ MB}$ | $\le 250\text{ MB}$ |
+
+### Estratégia de Degradação Graciosa
+- **Acima de 1.500 nós renderizados simultaneamente**:
+  1. O motor WebGL desativa partículas dinâmicas em trânsito contínuo, preservando as pontes em feixes estáticos.
+  2. Elementos com distância superior a 800 unidades de profundidade recebem simplificação de geometria (*Level of Detail - LOD*).
+  3. O motor de física de repulsão é colocado em repouso (*freeze/cooldown*) imediatamente após a convergência dos centróides territoriais.
+
+---
+
+## 🛠️ 11. Arquitetura de Implementação Técnica
 
 ```
-           ┌─────────────────────────────┐                 ┌─────────────────────────────┐
-           │      PRISMA: FRONTEND       │                 │       PRISMA: BACKEND       │
-           │  ┌ - - - - - - - - - - - ┐  │                 │  ┌ - - - - - - - - - - - ┐  │
-           │  │ 📄 web.php (+7/-0)    │  │                 │  │ 📄 Controller (+97/0) │  │
-           │  └ - - - - - - - - - - - ┘  │                 │  └ - - - - - - - - - - - ┘  │
-           │  ┌ - - - - - - - - - - - ┐  │                 │  ┌ - - - - - - - - - - - ┐  │
-           │  │ 📄 index.blade (+459) │  │                 │  │ 📄 Service (+136/0)   │  │
-           │  └ - - - - - - - - - - - ┘  │                 │  └ - - - - - - - - - - - ┘  │
-           └──────────────▲──────────────┘                 └──────────────▲──────────────┘
-                          │                                               │
-                          │              ┌─────────────────┐              │
-                          └──────────────┤ 🌿 Commit 92107 ├──────────────┘
-                             Feixe       │  "AI Damage..." │      Feixe
-                           Luminoso      └─────────────────┘    Luminoso
-                         (Churn +459)       (Zona Neutra)     (Churn +136)
+┌────────────────────────────────────────────────────────────────────────┐
+│               1. SQLITE INDEX SERVICE (.cache/index.db)                │
+│   Single Source of Truth: files, symbols, data_entities, tensor, git   │
+└───────────────────────────────────┬────────────────────────────────────┘
+                                    │
+                                    ▼
+┌────────────────────────────────────────────────────────────────────────┐
+│                      2. MOTOR TENSORIAL (FastAPI)                      │
+│   Endpoints: /topology/macro, /tensor/flow, /tensor/provenance, /slice │
+│   Governança de Evidências: evidence, resolution, confidence, version  │
+└───────────────────────────────────┬────────────────────────────────────┘
+                                    │
+                                    ▼
+┌────────────────────────────────────────────────────────────────────────┐
+│                   3. LENS CONTROLLER (Frontend React)                  │
+│   Gerencia a Lente Ativa: 'structure' | 'data_flow' | 'git' | 'risk'   │
+└───────────────────────────────────┬────────────────────────────────────┘
+                                    │
+                                    ▼
+┌────────────────────────────────────────────────────────────────────────┐
+│               4. CANVAS 3D (Three.js WebGL) / 2D (Cytoscape)           │
+│   Aplica o Efeito Spotlight: atrofia 85% do grafo em modo fantasma,    │
+│   acende feixes néon e partículas moduladas por certeza de evidência!  │
+└────────────────────────────────────────────────────────────────────────┘
 ```
 
 ---
 
-### 5.2. Drill-Down em Subgrafo Exclusivo do Commit (Isolamento por Duplo-Clique)
+## 🗺️ 12. Roadmap de Evolução e Próximos Passos
 
-Ao dar **duplo-clique no nó de commit** (ou clicar em *"Focar Subgrafo do Commit"* no painel de detalhes), o sistema executa um mergulho imersivo focado unicamente na alteração daquele commit:
-
-1. **Isolamento de Territórios Relevantes**:
-   - Os territórios não afetados pelo commit desaparecem ou ficam em modo fantasma translúcido.
-   - Apenas os prismas que tiveram arquivos alterados permanecem ativos na cena 3D (ex: se o commit tocou `Frontend` e `Backend`, apenas esses dois prismas são gerados; a caixa de `Database` fica oculta).
-2. **Prismas Ajustados ao Escopo Modificado**:
-   - Cada caixa territorial ativa é dimensionada exclusivamente para acomodar os arquivos tocados por aquele commit.
-   - Dentro de cada caixa, os arquivos modificados ocupam seus andares/níveis verticais correspondentes ($Y$).
-3. **Preservação de Relações de Código AST**:
-   - Além das arestas de modificação (`commit -> file`), o motor topológico resolve e renderiza as **conexões de código internas entre os arquivos alterados** (ex: `web.php` $\xrightarrow{\text{handles}}$ `DamageDetectionController.php`).
-   - Isso permite visualizar a cadeia causal exata da mudança: o que foi adicionado no frontend conectando no que foi adicionado no backend!
-4. **Navegação e Breadcrumbs Polimórficos**:
-   - A barra superior exibe: `🏠 Macro > 📁 resources > 📁 views > 🌿 Commit 9210747d`.
-   - O botão `[ ← Voltar ]` e cliques em níveis anteriores restauram a cena macro instantaneamente.
-
----
-
-### 5.3. Interação: Esticar/Encolher no Subgrafo do Commit
-
-Mesmo durante o mergulho em um subgrafo isolado de commit:
-* O usuário pode usar o **Efeito de Esticar/Encolher ($S_{\text{region}}$)**:
-  - Esticar o prisma do `Backend` com `Shift + Scroll` ou `[ + ]` para afastar os controllers e services modificados caso queira ler detalhes ou inspecionar seus métodos.
-  - Encolher a caixa do `Frontend` para $0.5\times$ caso o foco seja apenas debugar o impacto da lógica de negócio.
-* O clique em qualquer arquivo ou commit abre o modal com o **Patch Diff Unificado** colorido (linhas verdes $+$ e vermelhas $-$).
-
----
-
-## 🛠️ 6. Arquitetura de Implementação Técnica
-
-### 6.1. Decisão Arquitetural: Indexação no Banco (SQLite) vs Catalogação em Memória
-
-> **Decisão Aprovada: Indexação e Catalogação Persistida no SQLite (Single Source of Truth).**
-
-```
-┌──────────────────────────────────────┐
-│  1. Code Parser & Auto-Discovery     │ -> Classifica tipo sintático, extensão e escopo
-└──────────────────┬───────────────────┘
-                   │
-                   ▼
-┌──────────────────────────────────────┐
-│  2. SQLite (tabela `files`)          │ -> PERSISTE: `region` e `level` com índice rápido
-│     INDEX idx_files_project_region   │ -> O Motor de busca & GraphRAG consultam nativamente!
-└──────────────────┬───────────────────┘
-                   │
-                   ▼
-┌──────────────────────────────────────┐
-│  3. Topology Engine                  │ -> Calcula Bounding Boxes 3D (Largura X, Altura Y, Profundidade Z)
-│     (Caixas Territoriais)            │ -> Constrói geometria com planos de níveis e pontes inter-caixas
-└──────────────────┬───────────────────┘
-                   │
-                   ▼
-┌──────────────────────────────────────┐
-│  4. Canvas 3D (Three.js WebGL)       │ -> Renderiza Prismas aramados, rótulo no topo,
-│     (Visual do Sketch Arquitetural)  │    planos horizontais tracejados e feixes entre caixas!
-└──────────────────────────────────────┘
-```
-
-#### Vantagens da Indexação Persistida:
-1. **Performance e Busca Instantânea**: Consultas por região (`WHERE project_id = ? AND region = 'frontend'`) rodam em microssegundos no banco, sem recalcular heurísticas para centenas de arquivos a cada request.
-2. **Consciência de Domínio para Agentes e GraphRAG**: O motor de busca da IA pode consultar especificamente arquivos ou símbolos de um território específico.
-3. **Detecção Nativa em SQL de Pontes**:
-   ```sql
-   SELECT r.* FROM relations r
-   JOIN files fs ON r.source_file_id = fs.id
-   JOIN files ft ON r.target_file_id = ft.id
-   WHERE fs.project_id = ? AND fs.region != ft.region;
-   ```
-4. **Desacoplamento Limpo**: O Indexador define a verdade sobre a taxonomia do código; o Topology Engine define apenas o layout matemático e espacial.
-
----
-
-## 🗺️ 7. Roadmap de Entrega
-
-- [x] **Fase 2.1 - 2.3 (Base Topológica & Subgrafos Git Concluídos)**:
-  - SQLite atômico, Edge Lifting, Drill-down recursivo por duplo-clique, subgrafos de commits integrados.
-- [x] **Fase 2.4: Classificador Semântico de Regiões no Backend**:
-  - Implementado `classify_region` determinístico particionando em `frontend`, `backend`, `database`, `infra`, `qa`.
-  - Nós de `/topology/macro`, `/topology/scope` e `/git/subgraph` enriquecidos com `region`, `region_label`, `region_color` e `region_centroid`.
-  - Arestas inter-regiões detectadas automaticamente como `is_cross_region: true` com lista de regiões conectadas (`cross_regions`).
-- [x] **Fase 2.5: Clusterização Espacial por Territórios**:
-  - Centróides espaciais com gravidade para cada território (`Frontend` à esquerda, `Backend` à direita, `Database` ao fundo).
-  - Legenda e filtro interativo de territórios no rodapé adaptativo via `availableRegions.map(...)`.
-- [x] **Fase 2.6: Modo de Visualização 3D WebGL (Three.js + ForceGraph3D)**:
-  - Implementado [Tensor3DCanvas.jsx](file:///c:/Users/leona/ws-antigravity/dna-graph/frontend/src/components/Tensor3DCanvas.jsx) com aceleração gráfica WebGL a 60 FPS.
-  - Alternador de perspectiva no Header: `[ 🗺️ 2D ]` vs `[ 🌐 3D Tensor ]`.
-  - Esferas 3D com halos fluorescentes para nós estruturais e commits.
-  - Pontes inter-regiões renderizadas como feixes luminosos curvos com partículas animadas em trânsito.
-  - Navegação hierárquica por duplo-clique preservada no espaço 3D (drill-down de pastas e commits).
-  - Controles de câmera com órbita cósmica automática (`autoRotate`) e centralização suave.
-- [ ] **Fase 2.7: Schema SQLite (`files.region`, `files.level`) & Indexador Determinístico**:
-  - Adicionar colunas `region TEXT` e `level INTEGER DEFAULT 0` na tabela `files` do SQLite com índice `idx_files_project_region`.
-  - Atualizar o `CodeParserService` / `SQLiteIndexService` para persistir deterministicamente a região e o nível na indexação.
-- [ ] **Fase 2.8: Motor Topológico com Volumes Territoriais 3D (Bounding Boxes & Escala)**:
-  - Calcular limites das caixas $(X_{min}, X_{max}, Y_{base}, Y_{top}, Z_{min}, Z_{max})$ por território.
-  - Mapear nós para as alturas $Y$ exatas de seus níveis arquiteturais (Nível 0, Nível 1, Nível 2).
-  - Suporte a fatores de dilatação de escala territorial $S_{\text{region}} \in [0.4\times, 3.5\times]$.
-- [ ] **Fase 2.9: Renderização dos Prismas no Canvas 3D (Wireframe, Níveis Tracejados, Confinamento e Controles de Escala)**:
-  - Renderizar no Three.js as caixas aramadas translúcidas com os nomes de topo (`frontend`, `backend`, etc.).
-  - Desenhar as grades horizontais tracejadas de cada nível.
-  - Confinar as forças de física $(X, Z)$ dentro de cada caixa para manter o grafo 2D operando estavelmente dentro de seu volume.
-  - Implementar controles de esticar/encolher: botões `[ - ]` `[ + ]` na barra inferior, atalho `Shift + Scroll` sobre a caixa e alças de redimensionamento 3D.
-
+- [x] **Fase 2.1 - 2.6: Topologia Base, Territórios e WebGL 3D**:
+  - Particionamento em regiões, centróides gravitacionais, Canvas 3D a 60 FPS, subgrafos de commits e drill-down por duplo-clique.
+- [x] **Fase 4.1: Modelagem e Persistência SQLite Tensorial**:
+  - Criadas tabelas `data_entities` e `data_flow_tensor` com índices para buscas e fatiamento ultrarrápido.
+  - Implementada vinculação determinística de chamadas em `resolve_and_link_tensor_flows`.
+- [x] **Fase 4.2: Extração Sintática AST Multi-Linguagem**:
+  - Extração de parâmetros, instanciações `new`, chamadas com argumentos e persistência em Python, PHP e JS/TS.
+- [x] **Fase 4.3: Endpoints REST & Serviços de API**:
+  - Endpoints `/databases/tensor/entities`, `/flow`, `/provenance` e `/slice` disponíveis com suporte a evidências.
+- [ ] **Fase 4.4: Seletor de Lentes de Pergunta no Header (UI)**:
+  - Adicionar a barra de lentes unificada: `[ 🏢 Estrutura | 🌊 Fluxo | 🌿 Git | 💥 Impacto ]`.
+- [ ] **Fase 4.5: Shader / Efeito Spotlight no Canvas 3D & 2D**:
+  - Implementar atenuação de opacidade dos nós não ativos (15%) e iluminação neon dos caminhos da consulta ativa.
+  - Animação de feixes e partículas com textura contínua (comprovada) ou tracejada (provável/inferida).
+- [ ] **Fase 4.6: Painel Lateral Adaptativo à Lente**:
+  - Timeline de ciclo de vida com evidências de código na lente de Fluxo; Diff na lente Git; Blast Radius na lente de Impacto.

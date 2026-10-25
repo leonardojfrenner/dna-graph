@@ -224,6 +224,7 @@ class RAGService:
             })
 
         boxes = macro_topo.get("bounding_boxes", [])
-        graph_resp = GraphService.save_cached_graph(proj_id, raw_nodes, raw_edges, bounding_boxes=boxes)
+        levels = macro_topo.get("levels", [])
+        graph_resp = GraphService.save_cached_graph(proj_id, raw_nodes, raw_edges, bounding_boxes=boxes, levels=levels)
         return graph_resp
 

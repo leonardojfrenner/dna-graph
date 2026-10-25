@@ -4,11 +4,12 @@ Este arquivo serve como guia de contexto, regras de desenvolvimento e registro c
 
 ---
 
-## 🎯 Contexto da Branch Atual: `fase003-nova-arquitetura`
+## 🎯 Contexto da Branch Atual: `fase04-motor-tensorial`
 
-* **Objetivo**: Explorar, projetar e implementar uma nova arquitetura para o GraphRAG Project Planner a partir da versão base (v1).
-* **Ponto de Partida**: Commit `fea05ad` (*"iniciando projeto"*).
-* **Data de Início**: 03/10/2026.
+* **Objetivo**: Projetar e implementar o **Motor de Busca Tensorial & Fluxo Profundo de Dados** do DNA Graph (camada quântica: variáveis, parâmetros, instâncias e DTOs fluindo através de classes e funções).
+* **Ponto de Partida**: Branch `fase003-nova-arquitetura` (Commit `f43192d`).
+* **Especificação Arquitetural**: [`plan/motor_tensorial_dados_busca.md`](file:///c:/Users/leona/ws-antigravity/dna-graph/plan/motor_tensorial_dados_busca.md).
+* **Data de Início**: 22/10/2026.
 
 ---
 
@@ -64,6 +65,8 @@ Este arquivo serve como guia de contexto, regras de desenvolvimento e registro c
   - **Observabilidade do Grafo na UI (Como a IA enxerga a renderização)**: [`plan/como_o_agente_enxerga_o_grafo.md`](file:///c:/Users/leona/ws-antigravity/dna-graph/plan/como_o_agente_enxerga_o_grafo.md).
   - **Topologia Espacial 3D & Tensores de Código (Territórios + Pontes Orbitais)**: [`plan/topologia_espacial_3d_tensores.md`](file:///c:/Users/leona/ws-antigravity/dna-graph/plan/topologia_espacial_3d_tensores.md).
   - **Navegação Topológica Multi-Escala 3D & Exploração Espacial Contínua**: [`plan/navegacao_topologica_multiescala_3d.md`](file:///c:/Users/leona/ws-antigravity/dna-graph/plan/navegacao_topologica_multiescala_3d.md).
+  - **O Tensor como Engenheiro da Visualização 3D Real (Estratos, Tubos e Planos de Fatiamento)**: [`plan/tensorial_para_visualizacao_3d.md`](file:///c:/Users/leona/ws-antigravity/dna-graph/plan/tensorial_para_visualizacao_3d.md).
+  - **Estratos Semânticos Adaptativos por Nível de Escopo (Hierarquia Fractal 3D)**: [`plan/estratos_adaptativos_multiescala_3d.md`](file:///c:/Users/leona/ws-antigravity/dna-graph/plan/estratos_adaptativos_multiescala_3d.md).
 
 - [x] **Fase 1: Mapeador Sintático (AST Engine) + Hashes SQLite + Grafo Mínimo + Overview Agent (Piloto)**
   - Implementado indexador estático determinístico ([`code_parser_service.py`](file:///c:/Users/leona/ws-antigravity/dna-graph/api/app/services/code_parser_service.py)) e persistência em SQLite ([`sqlite_index_service.py`](file:///c:/Users/leona/ws-antigravity/dna-graph/api/app/services/sqlite_index_service.py) -> `.cache/index.db`).
@@ -367,10 +370,114 @@ Este arquivo serve como guia de contexto, regras de desenvolvimento e registro c
   - **Redimensionamento Automático Contínuo (`ResizeObserver`)**:
     - Integrado `ResizeObserver` nativo tanto no Cytoscape quanto no Three.js WebGL: ao recolher ou expandir os painéis, o canvas recalcula imediatamente suas dimensões e enquadramento sem cortes ou distorções.
   - **Validação**: Build de produção do Vite aprovado com 100% de sucesso (`✓ built in 20.57s`, 2.241 módulos transformados).
-- [ ] **Fase 3: Agentes Cognitivos & Memória Declarativa (.dna-graph/ Obsidian)**
-  - Implementar agentes LLM incrementais para sintetizar notas `.md` fragmentadas com `frontmatter`, `[[wikilinks]]` e contexto de alteração/risco na pasta `.dna-graph/` do projeto.
-- [ ] **Fase 4: Leitor de Grafo Cognitivo no Backend (Fusão & Métricas de Calor)**
-  - Fazer o merge incremental dos deltas salvos em `.dna-graph/` e das métricas Git para o modelo `GraphResponse` (Nodes, Edges e Heatmaps).
-- [ ] **Fase 5: Interface Interativa, Mapa de Calor & Inspeção de Commits (Frontend React + Cytoscape)**
-  - Ajustar Cytoscape.js para visualização por gradiente de calor (Hotspots), inspeção de commits do Git por nó e simulação de impacto.
+- [x] **Fase 4.1: Modelagem e Persistência SQLite Tensorial**:
+  - Especificação arquitetural documentada em [`plan/motor_tensorial_dados_busca.md`](file:///c:/Users/leona/ws-antigravity/dna-graph/plan/motor_tensorial_dados_busca.md).
+  - Criadas tabelas `data_entities` e `data_flow_tensor` no [sqlite_index_service.py](file:///c:/Users/leona/ws-antigravity/dna-graph/api/app/services/sqlite_index_service.py) com índices compostos de fatiamento.
+  - Implementada atualização atômica de fluxo em `replace_file_analysis` e vinculação determinística entre arquivos via `resolve_and_link_tensor_flows`.
+  - Implementados métodos de consulta: `get_tensor_entities`, `get_tensor_flow`, `get_tensor_provenance` (rastreio reverso de origem) e `slice_tensor`.
+- [x] **Fase 4.2: Expansão do Parser Sintático AST Multi-Linguagem**:
+  - Implementada extração sintática quântica de parâmetros, instanciações (`new Class`), passagem de variáveis como argumentos em chamadas, persistência ORM (`Model::create`) e retornos de função em [code_parser_service.py](file:///c:/Users/leona/ws-antigravity/dna-graph/api/app/services/code_parser_service.py) para Python, PHP e JavaScript/TypeScript.
+  - Integração no ciclo de escaneamento `scan_and_index_project` com resolução determinística de chamadas.
+- [x] **Fase 4.3: Endpoints REST & Serviços de API**:
+  - Criados endpoints em [databases.py](file:///c:/Users/leona/ws-antigravity/dna-graph/api/app/api/routes/databases.py):
+    - `GET /databases/tensor/entities` (catálogo e contagens de eventos)
+    - `GET /databases/tensor/flow` (timeline e trajetória completa de uma variável)
+    - `GET /databases/tensor/provenance` (rastreio reverso de origem dos dados que chegam em um método)
+    - `GET /databases/tensor/slice` (fatiamento multidimensional por ação, profundidade ou entidade)
+  - Criados métodos de consumo no frontend em [api.js](file:///c:/Users/leona/ws-antigravity/dna-graph/frontend/src/services/api.js): `fetchTensorEntities`, `fetchTensorFlow`, `fetchTensorProvenance`, `fetchTensorSlice`.
+- [x] **Fase 4.3b: Refinamento Arquitetural & 5 Correções Críticas de Engenharia ([`plan/topologia_espacial_3d_tensores.md`](file:///c:/Users/leona/ws-antigravity/dna-graph/plan/topologia_espacial_3d_tensores.md))**:
+  - **1. Separação entre Fluxo Potencial e Causalidade Comprovada**:
+    - Reconhecimento formal de que análise estática extrai trajetórias sintáticas potenciais, não execução garantida de runtime.
+    - Quarteto de rastreabilidade em cada relação: `evidence` (linha e snippet), `resolution` (`resolved`, `probable`, `unresolved`), `confidence` (`confirmed`, `high_probability`, `inferred`, `speculative`) e `analysis_version` (commit e parser).
+    - Projeção visual proporcional: feixes contínuos para evidência comprovada e linhas tracejadas/pulsos translúcidos para fluxos inferidos.
+  - **2. Desacoplamento da Posição 3D da Ontologia do Código**:
+    - Coordenadas $(X, Y, Z)$ tratadas exclusivamente como projeção de layout e cache espacial (`spatial_positions`), não propriedades intrínsecas dos arquivos.
+    - Política de estabilidade perceptiva com invalidação e repouso de forças restritos à região afetada por alterações.
+  - **3. Verticalidade Adaptável e Não-Dogmática**:
+    - Superação do MVC fixo. Plano neutro ($Y=0$) para código não categorizado.
+    - Classificador arquitetural heurístico e configurável sugerindo andares por padrões observáveis sem imposição arbitrária.
+  - **4. Prevenção de Falsos Alarmes Arquiteturais**:
+    - Remoção da suposição de que aresta view $\to$ model é violação por geometria.
+    - Motor de regras verificáveis com severidades distintas (informativa para leitura, crítica em vermelho para mutações e queries SQL diretas em templates).
+  - **5. SLA de Desempenho e Metas de Benchmark Mensuráveis**:
+    - Matriz formal com classes de projetos (Pequeno, Médio, Grande), metas p95 de latência de backend ($\le 25$ms a $\le 60$ms no SQLite) e requisitos de renderização WebGL ($\ge 50$ FPS com até 1.000 nós visíveis, degradação graciosa com clusterização e LOD acima de 1.500 nós).
+- [x] **Validação & Testes Automatizados**:
+  - Suite de testes expandida para 32 testes aprovados com 100% de sucesso (`test_14_data_flow_tensor_persistence_and_queries` e `test_15_code_parser_tensor_extraction`).
+  - Build de produção do Vite validado (`✓ 2241 modules transformed`).
+- [x] **Fase 4.4 - 4.6: Seletor Unificado de Lentes, Modo Spotlight no Canvas 3D/2D & Painel de Ciclo de Vida do Dado**:
+  - **Indexação Tensorial Real no InspecFlow AI**:
+    - Parser sintático AST elevado para `v2.3.0`, disparando varredura quântica com extração atômica de **1.541 entidades de dados** (DTOs, parâmetros, variáveis, retornos e persistência ORM/DB).
+  - **Seletor de Lentes de Pergunta no Header ([`Header.jsx`](file:///c:/Users/leona/ws-antigravity/dna-graph/frontend/src/components/Header.jsx))**:
+    - Barra unificada de 4 Lentes: `[ 🏢 Estrutura | 🌊 Fluxo Dados | 🌿 Evolução Git | 💥 Risco & Blast ]`.
+    - Omnibox inteligente com autocompletion de variáveis/DTOs e suporte a comandos sintáticos (`fluxo:Entidade`, `impacto:Símbolo`, `commit:Hash`).
+    - Chip flutuante com status da entidade ativa e botão de desativação do Spotlight.
+  - **Modo Spotlight (Ghosting & Acendimento Néon) no Canvas 3D ([`Tensor3DCanvas.jsx`](file:///c:/Users/leona/ws-antigravity/dna-graph/frontend/src/components/Tensor3DCanvas.jsx))**:
+    - Nós não-participantes recebem **Modo Fantasma (Ghosting)** com opacidade atenuada para 12%, preservando a memória espacial e a orientação cardeal.
+    - Nós participantes acendem em néon ciano (`#22d3ee`) com halos fluorescentes de alta emissividade e anéis orbitais giratórios.
+    - Arestas do fluxo de dados emitem **5 partículas luminosas velozes em trânsito contínuo** (`speed: 0.012`, largura 3.6), ilustrando graficamente o sentido de propagação do dado.
+    - HUD Banner flutuante no topo comunicando o estado ativo do Spotlight e contagem de nós participantes.
+  - **Modo Spotlight no Canvas 2D ([`GraphCanvas.jsx`](file:///c:/Users/leona/ws-antigravity/dna-graph/frontend/src/components/GraphCanvas.jsx))**:
+    - Classes dinâmicas Cytoscape `.tensor-spotlight-node` (borda ciano espessa e sombra neon de 28px) e `.tensor-spotlight-edge` (aresta néon 4px) com `.tensor-dimmed` para nós de fundo.
+  - **Painel de Ciclo de Vida do Dado & Catálogo Tensorial ([`TensorFlowPanel.jsx`](file:///c:/Users/leona/ws-antigravity/dna-graph/frontend/src/components/TensorFlowPanel.jsx) & [`DetailsPanel.jsx`](file:///c:/Users/leona/ws-antigravity/dna-graph/frontend/src/components/DetailsPanel.jsx))**:
+    - Catálogo pesquisável com filtros por tipo (`dto`, `parameter`, `model`, `variable`).
+    - Linha do tempo vertical numerada para a entidade selecionada (Passo 1 $\to$ Passo 2 $\to$ Passo N) com badges de ação (`declare`, `instantiate`, `pass_arg`, `persist`, `return`), snippets de evidência de código, arquivos e botão "Localizar no Grafo".
+- [x] **Fase 4.7: Visualização Espacial 3D Real Governada pelo Tensor ([`plan/tensorial_para_visualizacao_3d.md`](file:///c:/Users/leona/ws-antigravity/dna-graph/plan/tensorial_para_visualizacao_3d.md))**:
+  - **Pisos de Vidro Holográfico com Linhas de Grid Blueprint ([`Tensor3DCanvas.jsx`](file:///c:/Users/leona/ws-antigravity/dna-graph/frontend/src/components/Tensor3DCanvas.jsx))**:
+    - Cada região territorial 3D renderiza andares horizontais como planos de vidro translúcido (`THREE.PlaneGeometry`) com rotação $X = -\pi/2$ e material glassmorphic (`opacity: 0.045`).
+    - Malhas de grid blueprint (`THREE.GridHelper`) translúcidas projetadas sobre a superfície de cada andar, eliminando a sensação de "vazio escuro" e fornecendo referência espacial imediata aos nós.
+    - Contorno de bordas perimetrais nítidas e rótulos de andares flutuantes (`Andar 1: Rotas & Telas`, `Andar 2: Services & Regras`, `Andar 3: Dados & Persistência`).
+  - **Física Confinada e Rigidez Vertical aos Estratos ($Y$)**:
+    - A força d3 `box_confinement` foi aprimorada com atração vertical reforçada para $0.45 \cdot \alpha$, puxando firmemente os nós para repousarem na horizontal exata do seu piso de vidro correspondente ($Y = +110, 0, -110$).
+    - A repulsão atua no plano horizontal $(X, Z)$, organizando os elementos como num mapa técnico ou andar de edifício, sem nós flutuando caoticamente fora de seus andares.
+  - **Túneis Volumétricos de Dados 3D (`TubeGeometry`)**:
+    - Quando a lente `data_flow` está ativa e uma entidade tensorial é inspecionada, as arestas simples de 1px são acompanhadas por **dutos cilíndricos tridimensionais** gerados dinamicamente via `THREE.TubeGeometry` e `THREE.QuadraticBezierCurve3` com elevação arqueada.
+    - Material néon ciano fluorescente (`MeshStandardMaterial` com emissividade 0.95 e aura externa em wireframe) unindo os nós na ordem sequencial da timeline, conferindo corporeidade física à passagem do dado entre os andares.
+  - **Fatiamento de Andares 3D (Floor Slicing)**:
+    - Adicionada barra de controle de estratos no topo direito: `[ 🏢 Todos | ⬆️ Andar 1 (Rotas/UI) | ⚙️ Andar 2 (Regras/Services) | ⬇️ Andar 3 (Dados/Tabelas) ]`.
+    - Ao selecionar um andar específico:
+      - O piso de vidro daquele estrato ganha brilho radiante (`opacity: 0.16` e grid com `opacity: 0.28`).
+      - A câmera 3D voa suavemente com foco angular naquele plano ($Y = targetY + 65, Z = 380$).
+      - Nós pertencentes a outros andares recebem modo fantasma sutil (`opacity: 0.08`), permitindo isolar a fatia do software sem perder os condutos de dados que atravessam andares.
+- [x] **Fase 4.8: Refatoração de Escala Compacta & Delicada dos Nós (2D & 3D)**:
+  - **Redução de Nós 3D ([`Tensor3DCanvas.jsx`](file:///c:/Users/leona/ws-antigravity/dna-graph/frontend/src/components/Tensor3DCanvas.jsx))**:
+    - Raio das esferas 3D reduzido em ~65%: de 5.5–13 para **2.0–4.5** (atômicos: 2.0, arquivos: 2.4, módulos: 3.6, commits: 3.2 a 4.5).
+    - Anéis orbitais, giroscópios e auras de glow redimensionados proporcionalmente (`radius + 0.5` a `+ 1.6`).
+    - Dutos volumétricos de fluxo tensorial (`TubeGeometry`) afinados de 2.4 para **1.0**, conferindo aspecto de fibra óptica luminosa.
+    - Sprites de texto reposicionados para `-radius - 3.5` e escalonados para `(22, 5.5, 1)`.
+    - Largura das arestas 3D suavizada para `0.9` (com partículas de `1.8`), deixando o espaço 3D limpo e desobstruído.
+  - **Redução de Nós 2D ([`GraphCanvas.jsx`](file:///c:/Users/leona/ws-antigravity/dna-graph/frontend/src/components/GraphCanvas.jsx))**:
+    - Diâmetro dos nós reduzido em mais de 60%: de 46–92px para **16–36px** (atômicos: 16px, arquivos: 22px, módulos: 28px, projeto: 36px, commits: 24px).
+    - Rótulos dos nós reposicionados abaixo da bolinha (`text-valign: 'bottom'`, `text-margin-y: '4px'`, `font-size: 8.5–10px`), transformando os nós em pérolas neon precisas com legendas externas legíveis.
+    - Arestas 2D afinadas de 2.5px para **1.6px** com `arrow-scale: 0.85` e `shadow-blur` atenuado para 10px.
+  - **Validação & Testes Automatizados**:
+    - 32/32 testes unitários backend passando com 100% de sucesso no pytest.
+    - Build de produção do Vite 100% aprovado (`✓ built in 32.55s`, 2.242 módulos transformados).
+- [x] **Fase 4.9: Estratos Semânticos Adaptativos por Nível de Escopo (Hierarquia Fractal 3D)**:
+  - **Especificação Arquitetural**: [`plan/estratos_adaptativos_multiescala_3d.md`](file:///c:/Users/leona/ws-antigravity/dna-graph/plan/estratos_adaptativos_multiescala_3d.md).
+  - **Superação da Taxonomia Estática (LOD Fractal)**:
+    - O software opera como estrutura fractal tridimensional: a verticalidade ($Y$) sempre representa abstração, mas o significado semântico dos andares transmuta-se dinamicamente com o escopo de navegação:
+      1. **Macro (Sistema Global)**: $Y=+110$ (Rotas/UI), $Y=0$ (Regras/Services), $Y=-110$ (Dados/Tabelas).
+      2. **Componente (Diretório/Pacote)**: $Y=+110$ (Submódulos/Pacotes), $Y=0$ (Serviços Centrais), $Y=-110$ (Contratos/Helpers/DTOs).
+      3. **Micro (Arquivo/Classe)**: $Y=+110$ (Classe/Contratos/Herança), $Y=0$ (Métodos/Ações/Handlers), $Y=-110$ (Variáveis/DTOs/Parâmetros/Estado).
+      4. **Histórico (Commit)**: $Y=+110$ (Commit Nave-Mãe), $Y=0$ (Arquivos Impactados), $Y=-110$ (Micro-Alterações/Símbolos).
+  - **Motor de Topologia Backend ([`topology_engine_service.py`](file:///c:/Users/leona/ws-antigravity/dna-graph/api/app/services/topology_engine_service.py))**:
+    - Implementados `get_scope_level_definitions(scope_type)`, `classify_component_file_level(rel_path)` e `classify_symbol_level(symbol_type)`.
+    - `compute_territorial_bounding_boxes` agora constrói os andares verticais a partir de `scope_levels` dinâmicos.
+    - Retorno estruturado de `levels` e classificação precisa de `node.level` em `get_macro_topology`, `get_component_scope`, `get_file_scope`, `get_commit_scope` e `get_neighborhood_impact`.
+  - **Schemas Pydantic ([`schemas/graph.py`](file:///c:/Users/leona/ws-antigravity/dna-graph/api/app/schemas/graph.py)) & Cache ([`graph_service.py`](file:///c:/Users/leona/ws-antigravity/dna-graph/api/app/services/graph_service.py))**:
+    - Adicionado schema `LevelDefinition` e campo `levels` em `GraphResponse`, `TopologyMacroResponse`, `TopologyScopeResponse` e `TopologyImpactResponse`.
+    - Persistência e restauração atômica do array `levels` no cache JSON e endpoints REST em [`databases.py`](file:///c:/Users/leona/ws-antigravity/dna-graph/api/app/api/routes/databases.py).
+  - **Frontend WebGL + Three.js ([`Tensor3DCanvas.jsx`](file:///c:/Users/leona/ws-antigravity/dna-graph/frontend/src/components/Tensor3DCanvas.jsx))**:
+    - **Barra de Fatiamento Dinâmica**: Substituídos botões fixos por `activeLevels.map((lvl) => ...)`. Na visão macro exibe `[ 🏢 Todos | ⬆️ Rotas/UI | ⚙️ Regras/Services | ⬇️ Dados/Tabelas ]`; ao dar duplo-clique num arquivo transmuta para `[ 🏢 Todos | ⬆️ Classe/Contratos | ⚙️ Métodos/Ações | ⬇️ Variáveis/DTOs ]`.
+    - **Pisos de Vidro e Etiquetas 3D Adaptativas**: Cada piso de vidro holográfico, malha blueprint e sprite de andar renderiza o rótulo do estrato ativo do escopo.
+    - **Reset Inteligente de Fatia**: Ao navegar entre escopos (drill-down ou voltar via breadcrumbs), o filtro de andar reseta automaticamente para `'all'`, exibindo os 3 andares do novo escopo sem atrito.
+    - **Visualização 3D como Padrão do Sistema**: O estado inicial do `viewMode` foi definido para `'3d'`, tornando a experiência espacial WebGL com estratos adaptativos o modo nativo de abertura da aplicação, com o alternador tático `[ 🗺️ 2D ]` sempre disponível.
+  - **Suite de Testes & Validação**:
+    - Suite de testes backend expandida para **33 testes com 100% de aprovação** (`test_10_adaptive_strata_multi_scale` em [`test_topology_engine.py`](file:///c:/Users/leona/ws-antigravity/dna-graph/api/tests/test_topology_engine.py)).
+    - Build de produção do Vite concluído com sucesso (`dist/assets/index-*.js`, 2.242 módulos transformados).
+
+
+
+
+
 

@@ -61,12 +61,21 @@ class GraphStats(BaseModel):
     regions_list: Optional[List[Dict[str, Any]]] = Field(default_factory=list)
     bounding_boxes_count: Optional[int] = 0
 
+class LevelDefinition(BaseModel):
+    level: int
+    label: str
+    short_label: Optional[str] = None
+    y_offset: float = 0.0
+    color: Optional[str] = None
+    description: Optional[str] = None
+
 class GraphResponse(BaseModel):
     database_id: str
     nodes: List[Node]
     edges: List[Edge]
     stats: GraphStats
     bounding_boxes: Optional[List[Dict[str, Any]]] = Field(default_factory=list)
+    levels: Optional[List[Dict[str, Any]]] = Field(default_factory=list)
 
 class DatabaseInfo(BaseModel):
     id: str
@@ -119,6 +128,7 @@ class TopologyMacroResponse(BaseModel):
     edges: List[Dict[str, Any]]
     stats: Dict[str, Any]
     bounding_boxes: Optional[List[Dict[str, Any]]] = Field(default_factory=list)
+    levels: Optional[List[Dict[str, Any]]] = Field(default_factory=list)
 
 class TopologyExpandResponse(BaseModel):
     expanded_node_id: str
@@ -136,6 +146,7 @@ class TopologyImpactResponse(BaseModel):
     edges: List[Dict[str, Any]]
     stats: Dict[str, Any]
     bounding_boxes: Optional[List[Dict[str, Any]]] = Field(default_factory=list)
+    levels: Optional[List[Dict[str, Any]]] = Field(default_factory=list)
 
 class TopologyScopeResponse(BaseModel):
     project_id: str
@@ -145,6 +156,7 @@ class TopologyScopeResponse(BaseModel):
     edges: List[Dict[str, Any]]
     stats: Dict[str, Any]
     bounding_boxes: Optional[List[Dict[str, Any]]] = Field(default_factory=list)
+    levels: Optional[List[Dict[str, Any]]] = Field(default_factory=list)
 
 class GitSubgraphRequest(BaseModel):
     visible_file_paths: List[str] = Field(default_factory=list)

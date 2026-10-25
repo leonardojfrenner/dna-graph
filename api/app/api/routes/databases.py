@@ -145,6 +145,79 @@ def get_commits(
         return git_analyzer_service.get_file_commits(project_path, path, max_commits=limit)
     return sqlite_index_service.get_project_commits(project_id, limit=limit)
 
+# =============================================================================
+# Endpoints do Motor Tensorial de Busca & Fluxo de Dados (Fase 4)
+# =============================================================================
+
+@router.get("/tensor/entities")
+def get_tensor_entities(
+    database_id: Optional[str] = Query(None),
+    kind: Optional[str] = Query(None, description="Filtro por tipo: variable, parameter, dto, model"),
+    q: Optional[str] = Query(None, description="Termo de busca textual no nome da entidade")
+):
+    project_path = settings.get_target_project_path()
+    project_id = database_id or sqlite_index_service.normalize_project_id(project_path)
+    entities = sqlite_index_service.get_tensor_entities(project_id, kind=kind, query=q)
+    return {
+        "project_id": project_id,
+        "count": len(entities),
+        "entities": entities
+    }
+
+@router.get("/tensor/flow")
+def get_tensor_flow(
+    database_id: Optional[str] = Query(None),
+    variable: Optional[str] = Query(None, description="Nome da variável ou entidade"),
+    entity_id: Optional[int] = Query(None, description="ID numérico da entidade")
+):
+    if not variable and not entity_id:
+        raise HTTPException(status_code=400, detail="Informe variable ou entity_id")
+    project_path = settings.get_target_project_path()
+    project_id = database_id or sqlite_index_service.normalize_project_id(project_path)
+    flow = sqlite_index_service.get_tensor_flow(project_id, entity_name=variable, entity_id=entity_id)
+    return {
+        "project_id": project_id,
+        "variable": variable,
+        "entity_id": entity_id,
+        "steps_count": len(flow),
+        "flow": flow
+    }
+
+@router.get("/tensor/provenance")
+def get_tensor_provenance(
+    target_symbol_id: int = Query(..., description="ID do símbolo receptor"),
+    database_id: Optional[str] = Query(None),
+    param_name: Optional[str] = Query(None)
+):
+    project_path = settings.get_target_project_path()
+    project_id = database_id or sqlite_index_service.normalize_project_id(project_path)
+    provenance = sqlite_index_service.get_tensor_provenance(project_id, target_symbol_id=target_symbol_id, param_name=param_name)
+    return {
+        "project_id": project_id,
+        "target_symbol_id": target_symbol_id,
+        "provenance_count": len(provenance),
+        "provenance": provenance
+    }
+
+@router.get("/tensor/slice")
+def get_tensor_slice(
+    database_id: Optional[str] = Query(None),
+    action: Optional[str] = Query(None, description="Ação: instantiate, pass_arg, receive_param, persist, return"),
+    depth: Optional[int] = Query(None, description="Nível de profundidade (1 a 5)"),
+    entity: Optional[str] = Query(None, description="Nome da entidade"),
+    file_id: Optional[int] = Query(None)
+):
+    project_path = settings.get_target_project_path()
+    project_id = database_id or sqlite_index_service.normalize_project_id(project_path)
+    slices = sqlite_index_service.slice_tensor(
+        project_id, action=action, depth_level=depth, entity_name=entity, file_id=file_id
+    )
+    return {
+        "project_id": project_id,
+        "slice_count": len(slices),
+        "slices": slices
+    }
+
 @router.get("/overview")
 def get_overview_content():
     project_path = settings.get_target_project_path()
@@ -813,7 +886,8 @@ def get_macro_topology(database_id: str):
         nodes=res["nodes"],
         edges=res["edges"],
         stats=res["stats"],
-        bounding_boxes=res.get("bounding_boxes", [])
+        bounding_boxes=res.get("bounding_boxes", []),
+        levels=res.get("levels", [])
     )
 
 @router.post("/{database_id}/topology/expand", response_model=TopologyExpandResponse)
@@ -869,7 +943,8 @@ def get_topology_impact(
         nodes=res["nodes"],
         edges=res["edges"],
         stats=res["stats"],
-        bounding_boxes=res.get("bounding_boxes", [])
+        bounding_boxes=res.get("bounding_boxes", []),
+        levels=res.get("levels", [])
     )
 
 @router.get("/{database_id}/topology/scope", response_model=TopologyScopeResponse)
@@ -892,7 +967,8 @@ def get_component_scope(
         nodes=res["nodes"],
         edges=res["edges"],
         stats=res["stats"],
-        bounding_boxes=res.get("bounding_boxes", [])
+        bounding_boxes=res.get("bounding_boxes", []),
+        levels=res.get("levels", [])
     )
 
 @router.get("/topology/scope", response_model=TopologyScopeResponse)

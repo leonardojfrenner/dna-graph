@@ -367,5 +367,58 @@ class TestTopologyEngine:
             assert "confidence_label" in e
             assert "evidence_text" in e
 
+    def test_10_adaptive_strata_multi_scale(self, temp_topology_env):
+        """
+        Valida que cada escopo (Macro, Componente, Arquivo Micro, Commit)
+        fornece os 3 estratos semânticos adaptativos contextualmente corretos.
+        """
+        topo_svc = temp_topology_env["topology_service"]
+        proj_id = temp_topology_env["project_id"]
+
+        # 1. Escopo Macro (Global)
+        macro = topo_svc.get_macro_topology(proj_id)
+        assert "levels" in macro
+        m_levels = macro["levels"]
+        assert len(m_levels) == 3
+        assert m_levels[0]["short_label"] == "Rotas/UI"
+        assert m_levels[1]["short_label"] == "Regras/Services"
+        assert m_levels[2]["short_label"] == "Dados/Tabelas"
+        assert macro["bounding_boxes"][0]["levels"][0]["label"] == "Andar 1: Rotas & Telas"
+
+        # 2. Escopo Componente (Diretório)
+        comp_scope = topo_svc.get_component_scope(proj_id, "comp:app/Services")
+        assert "levels" in comp_scope
+        c_levels = comp_scope["levels"]
+        assert len(c_levels) == 3
+        assert c_levels[0]["short_label"] == "Submódulos/Pacotes"
+        assert c_levels[1]["short_label"] == "Serviços Centrais"
+        assert c_levels[2]["short_label"] == "Contratos/Helpers"
+        assert comp_scope["bounding_boxes"][0]["levels"][0]["label"] == "Andar 1: Submódulos & Pacotes"
+
+        # 3. Escopo Micro (Arquivo de Código)
+        file_scope = topo_svc.get_component_scope(proj_id, "file:app/Http/Controllers/OrderController.php")
+        assert "levels" in file_scope
+        f_levels = file_scope["levels"]
+        assert len(f_levels) == 3
+        assert f_levels[0]["short_label"] == "Classe/Contratos"
+        assert f_levels[1]["short_label"] == "Métodos/Ações"
+        assert f_levels[2]["short_label"] == "Variáveis/DTOs"
+        assert file_scope["bounding_boxes"][0]["levels"][0]["label"] == "Andar 1: Classe & Contratos"
+
+        # A classe OrderController deve repousar no Andar 1 (level: 0)
+        atomic_nodes = [n for n in file_scope["nodes"] if n.get("is_atomic")]
+        assert len(atomic_nodes) >= 1
+        class_node = next((n for n in atomic_nodes if n["name"] == "OrderController"), None)
+        assert class_node is not None
+        assert class_node["level"] == 0
+
+        # 4. Escopo Histórico (Commit)
+        commit_levels = topo_svc.get_scope_level_definitions("commit")
+        assert len(commit_levels) == 3
+        assert commit_levels[0]["short_label"] == "Commit"
+        assert commit_levels[1]["short_label"] == "Arquivos"
+        assert commit_levels[2]["short_label"] == "Micro-Alterações"
+
+
 
 
