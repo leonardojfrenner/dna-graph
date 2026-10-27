@@ -19,12 +19,17 @@ from app.schemas.graph import (
     TopologyScopeResponse,
     GitSubgraphRequest,
     GitSubgraphResponse,
-    CommitDiffResponse
+    CommitDiffResponse,
+    CognitiveSynthesizeRequest,
+    CognitiveSynthesizeResponse,
+    CognitiveMemoryItem,
+    CognitiveLayerContentResponse
 )
 from app.services.rag_service import RAGService
 from app.services.graph_service import GraphService
 from app.services.topology_engine_service import topology_engine_service
 from app.services.sqlite_index_service import sqlite_index_service
+from app.services.cognitive_orchestrator_service import cognitive_orchestrator
 
 router = APIRouter(prefix="/databases", tags=["databases"])
 
@@ -1099,5 +1104,90 @@ def get_commit_diff_endpoint_default(
     target_path = settings.get_target_project_path()
     project_id = sqlite_index_service.normalize_project_id(target_path)
     return get_commit_diff_endpoint(project_id, commit_hash, relative_path)
+
+# ============================================================================
+# ENDPOINTS DA MENTE COGNITIVA & MEMÓRIA DECLARATIVA .dna-graph/ (FASE 5)
+# ============================================================================
+
+@router.post("/{database_id}/cognitive/synthesize", response_model=CognitiveSynthesizeResponse)
+async def synthesize_cognitive_memory(database_id: str, payload: Optional[CognitiveSynthesizeRequest] = None):
+    """
+    Sintetiza camadas da Mente Cognitiva em .dna-graph/ usando agentes especializados.
+    Se layer for especificado, sintetiza apenas aquela camada ('overview', 'domains', 'architecture', 'components').
+    """
+    target_path = settings.get_target_project_path()
+    project_id = sqlite_index_service.normalize_project_id(target_path) if database_id in ("default", "current", target_path.name) else database_id
+
+    req_layer = payload.layer if payload else None
+    if req_layer:
+        try:
+            res = await cognitive_orchestrator.synthesize_layer(target_path, req_layer, project_id)
+            return CognitiveSynthesizeResponse(
+                project_id=project_id,
+                layers={
+                    req_layer: {
+                        "status": "success",
+                        "file_path": res.get("file_path"),
+                        "relative_path": res.get("relative_path", f".dna-graph/{req_layer}.md"),
+                        "size_bytes": res.get("size_bytes", len(res.get("content", "").encode("utf-8"))),
+                        "generated_at": res.get("generated_at")
+                    }
+                },
+                total_layers=1,
+                successful_layers=1
+            )
+        except Exception as e:
+            raise HTTPException(status_code=500, detail=f"Erro ao sintetizar camada '{req_layer}': {str(e)}")
+
+    full_res = await cognitive_orchestrator.synthesize_all(target_path, project_id)
+    return CognitiveSynthesizeResponse(
+        project_id=full_res["project_id"],
+        layers=full_res["layers"],
+        total_layers=full_res["total_layers"],
+        successful_layers=full_res["successful_layers"]
+    )
+
+@router.post("/cognitive/synthesize", response_model=CognitiveSynthesizeResponse)
+async def synthesize_cognitive_memory_default(payload: Optional[CognitiveSynthesizeRequest] = None):
+    """Alias para synthesize_cognitive_memory no projeto corrente."""
+    target_path = settings.get_target_project_path()
+    project_id = sqlite_index_service.normalize_project_id(target_path)
+    return await synthesize_cognitive_memory(project_id, payload)
+
+@router.get("/{database_id}/cognitive/memory", response_model=List[CognitiveMemoryItem])
+def get_cognitive_memory_status(database_id: str):
+    """
+    Lista o status de todos os documentos da memória declarativa (.dna-graph/) e seus hashes no SQLite.
+    """
+    target_path = settings.get_target_project_path()
+    project_id = sqlite_index_service.normalize_project_id(target_path) if database_id in ("default", "current", target_path.name) else database_id
+    items = cognitive_orchestrator.get_memory_status(target_path, project_id)
+    return [CognitiveMemoryItem(**item) for item in items]
+
+@router.get("/cognitive/memory", response_model=List[CognitiveMemoryItem])
+def get_cognitive_memory_status_default():
+    """Alias para get_cognitive_memory_status no projeto corrente."""
+    target_path = settings.get_target_project_path()
+    project_id = sqlite_index_service.normalize_project_id(target_path)
+    return get_cognitive_memory_status(project_id)
+
+@router.get("/{database_id}/cognitive/memory/{layer}", response_model=CognitiveLayerContentResponse)
+def get_cognitive_layer_content(database_id: str, layer: str):
+    """
+    Retorna o conteúdo completo de um documento cognitivo (.dna-graph/{layer}.md) com frontmatter e wiki-links.
+    """
+    target_path = settings.get_target_project_path()
+    project_id = sqlite_index_service.normalize_project_id(target_path) if database_id in ("default", "current", target_path.name) else database_id
+    content = cognitive_orchestrator.get_layer_content(target_path, layer, project_id)
+    if not content:
+        raise HTTPException(status_code=404, detail=f"Documento de memória para camada '{layer}' não encontrado em .dna-graph/{layer}.md")
+    return CognitiveLayerContentResponse(**content)
+
+@router.get("/cognitive/memory/{layer}", response_model=CognitiveLayerContentResponse)
+def get_cognitive_layer_content_default(layer: str):
+    """Alias para get_cognitive_layer_content no projeto corrente."""
+    target_path = settings.get_target_project_path()
+    project_id = sqlite_index_service.normalize_project_id(target_path)
+    return get_cognitive_layer_content(project_id, layer)
 
 

@@ -1352,8 +1352,8 @@ export const GraphCanvas = ({
             <div className="flex items-center gap-1 text-[11px] overflow-x-auto max-w-[450px]">
               {breadcrumbs.map((crumb, idx) => {
                 const isLast = idx === breadcrumbs.length - 1;
-                const isCommitCrumb = crumb.id?.startsWith('commit:') || crumb.label?.startsWith('🌿');
-                const labelText = idx === 0 ? '🏠 Macro' : (isCommitCrumb ? (crumb.label.startsWith('🌿') ? crumb.label : `🌿 ${crumb.label}`) : `📁 ${crumb.label}`);
+                const isCommitCrumb = crumb.id?.startsWith('commit:');
+                const cleanLabel = crumb.label?.replace(/^[🏠📁🌿]\s*/, '') || (idx === 0 ? 'Macro' : crumb.label);
                 return (
                   <React.Fragment key={crumb.id || idx}>
                     {idx > 0 && <span className="text-slate-500">/</span>}
@@ -1367,7 +1367,7 @@ export const GraphCanvas = ({
                           : 'text-slate-400 hover:text-white hover:bg-white/10'
                       }`}
                     >
-                      {labelText}
+                      {cleanLabel}
                     </button>
                   </React.Fragment>
                 );
@@ -1400,7 +1400,7 @@ export const GraphCanvas = ({
             className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-purple-600/30 hover:bg-purple-600/50 text-purple-200 border border-purple-500/50 shadow-sm shadow-purple-900/40 transition-all cursor-pointer"
             title="Alternar para a perspectiva espacial 3D (Three.js WebGL)"
           >
-            <span>🌐 3D Tensor</span>
+            <span>3D Tensor</span>
           </button>
         )}
 
@@ -1409,7 +1409,7 @@ export const GraphCanvas = ({
           className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 select-none cursor-default"
           title="Camada de Topologia Estrutural (Sempre ativa)"
         >
-          <span>🏢 Topologia</span>
+          <span>Topologia</span>
         </div>
 
         {/* 2D Prisms Segregation Toggle */}
@@ -1422,7 +1422,7 @@ export const GraphCanvas = ({
           }`}
           title="Ativar/Desativar segregação dos nós em Prismas Regionais 2D"
         >
-          <span>📦 Prismas 2D</span>
+          <span>Prismas 2D</span>
         </button>
 
         {/* Churn Heatmap Toggle */}
@@ -1529,7 +1529,7 @@ export const GraphCanvas = ({
             }`}
             title="Ver todos os territórios"
           >
-            🌐 Todos ({graphData?.nodes?.length || 0})
+            Todos ({graphData?.nodes?.length || 0})
           </button>
 
           {availableRegions.map((region) => {
@@ -1619,7 +1619,7 @@ export const GraphCanvas = ({
           className="absolute bottom-4 left-4 z-20 flex items-center gap-2 px-3 py-1.5 rounded-xl bg-dark-950/90 border border-white/15 text-slate-300 hover:text-white backdrop-blur-md font-mono text-xs shadow-2xl hover:bg-dark-900 transition-all cursor-pointer group animate-fade-in"
         >
           <span className="w-2 h-2 rounded-full bg-cyan-400 shadow-[0_0_8px_#22d3ee]" />
-          <span className="text-[11px] font-semibold">🌐 Territórios & Prismas</span>
+          <span className="text-[11px] font-semibold">Territórios & Prismas</span>
           <span className="text-[10px] text-slate-400 font-mono">({availableRegions.length})</span>
           {hasCustomScales && (
             <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse" title="Escalas customizadas ativas" />

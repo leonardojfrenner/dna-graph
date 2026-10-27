@@ -67,6 +67,7 @@ Este arquivo serve como guia de contexto, regras de desenvolvimento e registro c
   - **Navegação Topológica Multi-Escala 3D & Exploração Espacial Contínua**: [`plan/navegacao_topologica_multiescala_3d.md`](file:///c:/Users/leona/ws-antigravity/dna-graph/plan/navegacao_topologica_multiescala_3d.md).
   - **O Tensor como Engenheiro da Visualização 3D Real (Estratos, Tubos e Planos de Fatiamento)**: [`plan/tensorial_para_visualizacao_3d.md`](file:///c:/Users/leona/ws-antigravity/dna-graph/plan/tensorial_para_visualizacao_3d.md).
   - **Estratos Semânticos Adaptativos por Nível de Escopo (Hierarquia Fractal 3D)**: [`plan/estratos_adaptativos_multiescala_3d.md`](file:///c:/Users/leona/ws-antigravity/dna-graph/plan/estratos_adaptativos_multiescala_3d.md).
+  - **Mente Cognitiva Universal & Memória Declarativa .dna-graph/ (Fase 5 - Alinhada com ideia.md)**: [`plan/plano_fase05_mente_cognitiva_universal.md`](file:///c:/Users/leona/ws-antigravity/dna-graph/plan/plano_fase05_mente_cognitiva_universal.md).
 
 - [x] **Fase 1: Mapeador Sintático (AST Engine) + Hashes SQLite + Grafo Mínimo + Overview Agent (Piloto)**
   - Implementado indexador estático determinístico ([`code_parser_service.py`](file:///c:/Users/leona/ws-antigravity/dna-graph/api/app/services/code_parser_service.py)) e persistência em SQLite ([`sqlite_index_service.py`](file:///c:/Users/leona/ws-antigravity/dna-graph/api/app/services/sqlite_index_service.py) -> `.cache/index.db`).
@@ -475,6 +476,51 @@ Este arquivo serve como guia de contexto, regras de desenvolvimento e registro c
   - **Suite de Testes & Validação**:
     - Suite de testes backend expandida para **33 testes com 100% de aprovação** (`test_10_adaptive_strata_multi_scale` em [`test_topology_engine.py`](file:///c:/Users/leona/ws-antigravity/dna-graph/api/tests/test_topology_engine.py)).
     - Build de produção do Vite concluído com sucesso (`dist/assets/index-*.js`, 2.242 módulos transformados).
+
+- [ ] **Fase 5: Mente Cognitiva Universal, Memória Declarativa .dna-graph/ & GraphRAG Híbrido**:
+  - **Especificação Arquitetural**: [`plan/plano_fase05_mente_cognitiva_universal.md`](file:///c:/Users/leona/ws-antigravity/dna-graph/plan/plano_fase05_mente_cognitiva_universal.md) (Derivada de [`ideia.md`](file:///c:/Users/leona/ws-antigravity/dna-graph/ideia.md)).
+  - **Princípio Central**: Sistema 100% agnóstico e genérico para qualquer tecnologia (Go, Rust, Python, PHP, Java, C#, TypeScript), operando sobre o metamodelo universal (entidades, relações, tensores de dados e manifestos de projeto).
+  - [x] **Sprint 5.1 — Suíte de Agentes Cognitivos Universais**:
+    - Criada a classe base [`BaseCognitiveAgent`](file:///c:/Users/leona/ws-antigravity/dna-graph/api/app/services/base_cognitive_agent.py) com injeção agnóstica de evidências do SQLite, parser de markdown, gestão de links bidirecionais (`[[wiki-links]]`) e rastreabilidade estrita (`[Fato observável]`, `[Documentado]`, `[Inferência IA]`).
+    - [`DomainsAgent`](file:///c:/Users/leona/ws-antigravity/dna-graph/api/app/services/domains_agent.py): sintetiza Bounded Contexts, regras de negócio e persistência em `.dna-graph/domains.md`.
+    - [`ArchitectureAgent`](file:///c:/Users/leona/ws-antigravity/dna-graph/api/app/services/architecture_agent.py): documenta estilos arquiteturais, territórios e fronteiras de camadas em `.dna-graph/architecture.md`.
+    - [`ComponentsAgent`](file:///c:/Users/leona/ws-antigravity/dna-graph/api/app/services/components_agent.py): cataloga módulos, acoplamento temporal (co-commits) e hotspots térmicos em `.dna-graph/components.md`.
+    - Refatorado [`OverviewAgent`](file:///c:/Users/leona/ws-antigravity/dna-graph/api/app/services/overview_agent.py) conectando visão de produto aos demais documentos cognitivos.
+    - [`CognitiveOrchestratorService`](file:///c:/Users/leona/ws-antigravity/dna-graph/api/app/services/cognitive_orchestrator_service.py): orquestra síntese unificada e seletiva via `POST /databases/{id}/cognitive/synthesize`.
+  - [x] **Sprint 5.2 — Memória Declarativa .dna-graph/ (Obsidian-Ready) & Navegação de Conhecimento**:
+    - Formato Markdown enriquecido com frontmatter YAML, tags de procedência e `[[wiki-links]]` navegáveis.
+    - Endpoints REST em [`databases.py`](file:///c:/Users/leona/ws-antigravity/dna-graph/api/app/api/routes/databases.py): `GET /databases/{id}/cognitive/memory` e `GET /databases/{id}/cognitive/memory/{layer}`.
+    - Frontend: Criado componente [`CognitiveMemoryPanel.jsx`](file:///c:/Users/leona/ws-antigravity/dna-graph/frontend/src/components/CognitiveMemoryPanel.jsx) integrado ao [`DetailsPanel.jsx`](file:///c:/Users/leona/ws-antigravity/dna-graph/frontend/src/components/DetailsPanel.jsx) com seletor de abas (`Topologia & Git` vs `Mente .dna-graph`), síntese sob demanda e navegação interativa por wiki-links diretamente conectada ao Canvas 3D.
+    - Testes unitários com 100% de aprovação (34/34 testes passando no pytest em [`test_cognitive_agents.py`](file:///c:/Users/leona/ws-antigravity/dna-graph/api/tests/test_cognitive_agents.py)).
+    - Build de produção do Vite validado com 0 erros (`✓ built in 24.25s`).
+  - [ ] **Sprint 5.3 — Motor de Invalidação Incremental e Diff Cognitivo**:
+    - `CognitiveChangePropagationService`: mapeamento de hashes modificados para camadas afetadas via Blast Radius (evita reconstrução global desnecessária).
+    - Prompting de Patch Cirúrgico: preserva 90%+ do conhecimento anterior consolidado e atualiza apenas as seções invalidadas.
+    - Conexão do `POST /databases/scan-index` com gatilho seletivo de re-análise.
+  - [ ] **Sprint 5.4 — GraphRAG Híbrido & Investigação Inteligente no Canvas 3D**:
+    - Mecanismo de recuperação híbrida (BM25/texto em `.dna-graph/*.md` + subgrafos estruturais e tensores no SQLite).
+    - Endpoint `POST /databases/{id}/query`: perguntas em linguagem natural respondidas com fundamentação técnica e retorno de subgrafo ativo.
+    - Frontend: Omnibox do `Header.jsx` integrada ao GraphRAG, ativando automaticamente o Modo Spotlight 3D com voo de câmera e feixes de dados nos nós recuperados.
+
+- [x] **Sprint UI & Design Overhaul: Hierarquia Visual, Minimalismo Sci-Fi & Centralidade do Grafo 3D**:
+  - **Problemas Resolvidos**:
+    1. *Hierarquia Visual e Sobreposição*: Eliminadas faixas de controle empilhadas e duplicadas. A `TopologyLegend` foi movida para `bottom-right` acima da doca da câmera, eliminando a colisão ("Le..." cortado por trás do título "VISÃO GERAL DO PROJETO").
+    2. *Centralidade do Grafo*: Grafo 3D ocupa 100% do canvas com auto-fit refinado (`zoomToFit(800, 35)` preenchendo 75-80% do viewport) e ângulo isométrico limpo (`{ x: 340, y: 220, z: 360 }`).
+    3. *Sistema Estrito de Cores*: Fundo preto cósmico (`#030712`), acento ciano único (`#38bdf8`) para UI, cores desaturadas com emissão suave apenas dentro do grafo 3D, e vermelho reservado exclusivamente para risco (`#ef4444`).
+    4. *Eliminação de Emojis Coloridos*: Removidos todos os emojis dos controles (`🏢`, `🌊`, `🌿`, `💥`, `🗺️`, `🌐`, `⬆️`, `⚙️`, `⬇️`). Substituídos por ícones de linha monocromáticos do Lucide (`Layers`, `Activity`, `GitCommit`, `ShieldAlert`, `Flame`, `Zap`).
+    5. *Prismas 3D Mais Elegantes*: Removidos os 40 cubos maciços de canto (`BoxGeometry` 16-26). Adicionado volume translúcido de vidro com renderização interna (`THREE.BackSide`, opacidade `0.025`), bordas finas com luminescência suave (`LineSegments`, opacidade `0.22`) e névoa atmosférica de profundidade (`THREE.FogExp2('#030712', 0.00065)`).
+    6. *Tipografia Legível no 3D*: Restritos os sprites de texto persistentes em 3D apenas para entidades estruturais/focais (módulos, commits de foco, hotspots e nós selecionados). Todos os nós atômicos possuem tooltip escuro de alta definição sob demanda via `.nodeLabel(...)`.
+    7. *Consolidação de Controles*:
+       - Header superior: Lentes de perguntas unificadas em segmented control e seletor `2D | 3D Tensor`.
+       - Top-center: Pílula flutuante de fatiamento de andares (`Todos`, `Rotas`, `Services`, `Dados`), sem quebras de linha (`whitespace-nowrap`).
+       - Top-right: Camadas limpas (`Calor Churn`, `Commits`, `Co-commits`) sem botões duplicados de 2D/Topologia.
+       - Bottom-left: Barra de territórios minimalista sem sliders de alcance poluindo a interface inline.
+       - Bottom-right: Doca unificada com recentralização, rotação lenta por padrão (`Orbitando`, 0.35 rad/s) e feixes luminosos.
+  - **Validação Automatizada & Visual**:
+    - Build de produção do Vite 100% verde (`✓ 2243 modules transformed`, 24.94s).
+    - 34/34 testes unitários do backend passando com 100% de sucesso.
+    - Inspeção visual no navegador (Chromium subagent) com captura de screenshot confirmando zero sobreposições e estética de alto nível (Linear/Vercel/Obsidian).
+
 
 
 

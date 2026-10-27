@@ -176,4 +176,33 @@ class CommitDiffResponse(BaseModel):
     date: Optional[str] = None
     message: Optional[str] = None
 
+class CognitiveSynthesizeRequest(BaseModel):
+    layer: Optional[str] = None  # Se None, sintetiza todas ('overview', 'domains', 'architecture', 'components')
+
+class CognitiveMemoryItem(BaseModel):
+    layer: str
+    relative_path: str
+    file_path: Optional[str] = None
+    exists: bool = False
+    lines_count: int = 0
+    size_bytes: int = 0
+    wiki_links_count: int = 0
+    content_hash: Optional[str] = None
+    last_updated: Optional[str] = None
+    error: Optional[str] = None
+
+class CognitiveSynthesizeResponse(BaseModel):
+    project_id: str
+    layers: Dict[str, Any]
+    total_layers: int
+    successful_layers: int
+
+class CognitiveLayerContentResponse(BaseModel):
+    layer: str
+    relative_path: str
+    frontmatter: Dict[str, Any] = Field(default_factory=dict)
+    body: str
+    full_content: str
+    wiki_links: List[str] = Field(default_factory=list)
+
 

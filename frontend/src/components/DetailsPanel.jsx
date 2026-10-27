@@ -1,6 +1,7 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { StatusBadge } from './StatusBadge';
 import { TensorFlowPanel } from './TensorFlowPanel';
+import { CognitiveMemoryPanel } from './CognitiveMemoryPanel';
 import {
   X,
   Layers,
@@ -21,7 +22,8 @@ import {
   FileCode,
   PanelRightClose,
   Activity,
-  Sparkles
+  Sparkles,
+  Brain
 } from 'lucide-react';
 
 export const DetailsPanel = ({
@@ -32,6 +34,7 @@ export const DetailsPanel = ({
   isExpanded = false,
   isImpactView = false,
   currentScope = null,
+  activeDatabaseId = null,
   onEnterScope,
   onGoBackScope,
   onExpandNode,
@@ -51,6 +54,7 @@ export const DetailsPanel = ({
   onSelectEntity,
   onClearActiveEntity
 }) => {
+  const [overviewTab, setOverviewTab] = useState('metrics');
   if (!selectedNode) {
     // Project Level Overview Panel or Tensor Flow Panel
     if (!graphStats) return null;
@@ -82,6 +86,33 @@ export const DetailsPanel = ({
           )}
         </div>
 
+        {/* Segmented Control: Topologia & Git vs Mente Cognitiva */}
+        {activeLens !== 'data_flow' && (
+          <div className="flex bg-white/5 p-0.5 rounded-lg border border-white/10 mt-3 mb-1 flex-shrink-0">
+            <button
+              onClick={() => setOverviewTab('metrics')}
+              className={`flex-1 py-1 text-[11px] font-mono font-medium rounded-md transition-all cursor-pointer ${
+                overviewTab === 'metrics'
+                  ? 'bg-cyan-500/20 text-cyan-300 shadow-sm border border-cyan-500/30'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              Topologia & Git
+            </button>
+            <button
+              onClick={() => setOverviewTab('cognitive')}
+              className={`flex-1 py-1 text-[11px] font-mono font-medium rounded-md transition-all flex items-center justify-center gap-1 cursor-pointer ${
+                overviewTab === 'cognitive'
+                  ? 'bg-purple-500/20 text-purple-300 shadow-sm border border-purple-500/30'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <Brain className="w-3 h-3 text-purple-400" />
+              Mente .dna-graph
+            </button>
+          </div>
+        )}
+
         {/* If Data Flow Lens is active, show the Tensor Flow Panel */}
         {activeLens === 'data_flow' ? (
           <div className="mt-3">
@@ -92,6 +123,14 @@ export const DetailsPanel = ({
               isLoadingFlow={isLoadingFlow}
               onSelectEntity={onSelectEntity}
               onClearActiveEntity={onClearActiveEntity}
+              onSelectNode={onSelectNode}
+              onInspectNode={onInspectNode}
+            />
+          </div>
+        ) : overviewTab === 'cognitive' ? (
+          <div className="mt-2 flex-1">
+            <CognitiveMemoryPanel
+              activeDatabaseId={activeDatabaseId}
               onSelectNode={onSelectNode}
               onInspectNode={onInspectNode}
             />

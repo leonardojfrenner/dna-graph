@@ -699,6 +699,7 @@ export default function App() {
               isLoadingFlow={isLoadingTensorFlow}
               onSelectEntity={handleSelectEntity}
               onClearActiveEntity={handleClearActiveEntity}
+              activeDatabaseId={selectedDbId}
             />
           )}
         </div>

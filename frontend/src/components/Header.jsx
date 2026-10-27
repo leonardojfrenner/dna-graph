@@ -15,10 +15,10 @@ import {
 } from 'lucide-react';
 
 export const QUESTION_LENSES = [
-  { id: 'structure', label: 'Estrutura', icon: '🏢', title: 'Topologia física de componentes e código' },
-  { id: 'data_flow', label: 'Fluxo Dados', icon: '🌊', title: 'Trajetória profunda de variáveis, parâmetros e DTOs' },
-  { id: 'git', label: 'Evolução Git', icon: '🌿', title: 'Hotspots, churn de commits e acoplamento temporal' },
-  { id: 'risk', label: 'Risco & Blast', icon: '💥', title: 'Raio de impacto potencial de alterações' }
+  { id: 'structure', label: 'Estrutura', Icon: Layers, title: 'Topologia física de componentes e código' },
+  { id: 'data_flow', label: 'Fluxo Dados', Icon: Activity, title: 'Trajetória profunda de variáveis, parâmetros e DTOs' },
+  { id: 'git', label: 'Evolução Git', Icon: GitCommit, title: 'Hotspots, churn de commits e acoplamento temporal' },
+  { id: 'risk', label: 'Risco & Blast', Icon: ShieldAlert, title: 'Raio de impacto potencial de alterações' }
 ];
 
 export const Header = ({
@@ -62,14 +62,14 @@ export const Header = ({
   };
 
   return (
-    <header className="h-16 bg-dark-950 border-b border-white/10 px-5 flex items-center justify-between gap-3 glass-panel z-10 box-border">
+    <header className="h-14 bg-dark-950/95 border-b border-white/10 px-4 flex items-center justify-between gap-3 backdrop-blur-xl z-20 box-border">
       {/* Left side: Sidebar Toggle & Active Base Title */}
       <div className="flex items-center gap-2.5 flex-shrink-0">
         {isSidebarCollapsed && (
           <button
             onClick={onToggleSidebar}
             title="Expandir Sidebar"
-            className="p-1.5 rounded-lg bg-white/5 border border-white/15 text-slate-300 hover:text-white hover:border-white/30 transition-colors cursor-pointer"
+            className="p-1.5 rounded-lg bg-white/5 border border-white/10 text-slate-300 hover:text-white hover:border-white/25 transition-colors cursor-pointer"
           >
             <PanelLeftOpen className="w-4 h-4" />
           </button>
@@ -79,7 +79,7 @@ export const Header = ({
           <span>{currentDb ? currentDb.title : 'Selecione uma base'}</span>
         </h2>
         {currentDb && (
-          <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-white/5 border border-white/10 text-slate-400">
+          <span className="text-[10px] font-mono px-2 py-0.5 rounded-md bg-white/5 border border-white/10 text-slate-400">
             {currentDb.filename}
           </span>
         )}
@@ -87,27 +87,24 @@ export const Header = ({
 
       {/* Center: Question-Driven Lenses Selector & 2D/3D Perspective Toggle */}
       <div className="flex items-center gap-2 flex-shrink-0">
-        <div className="flex items-center gap-1 p-0.5 rounded-xl bg-dark-900 border border-white/10 shadow-inner">
+        <div className="flex items-center gap-0.5 p-1 rounded-xl bg-white/[0.03] border border-white/10">
           {QUESTION_LENSES.map((lens) => {
             const isActive = activeLens === lens.id;
+            const Icon = lens.Icon;
             return (
               <button
                 key={lens.id}
                 onClick={() => onActiveLensChange && onActiveLensChange(lens.id)}
                 title={lens.title}
-                className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-mono font-medium transition-all cursor-pointer ${
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-mono font-medium transition-all cursor-pointer ${
                   isActive
-                    ? lens.id === 'data_flow'
-                      ? 'bg-cyan-500/25 text-cyan-300 border border-cyan-500/50 shadow-sm shadow-cyan-500/20'
-                      : lens.id === 'git'
-                      ? 'bg-purple-500/25 text-purple-300 border border-purple-500/50 shadow-sm shadow-purple-500/20'
-                      : lens.id === 'risk'
-                      ? 'bg-rose-500/25 text-rose-300 border border-rose-500/50 shadow-sm shadow-rose-500/20'
-                      : 'bg-emerald-500/25 text-emerald-300 border border-emerald-500/50 shadow-sm shadow-emerald-500/20'
+                    ? lens.id === 'risk'
+                      ? 'bg-rose-500/15 text-rose-300 border border-rose-500/35 shadow-sm shadow-rose-950/50'
+                      : 'bg-white/10 text-white border border-white/20 shadow-sm'
                     : 'text-slate-400 hover:text-slate-200 hover:bg-white/5 border border-transparent'
                 }`}
               >
-                <span>{lens.icon}</span>
+                <Icon className={`w-3.5 h-3.5 ${isActive ? (lens.id === 'risk' ? 'text-rose-400' : 'text-cyan-400') : 'text-slate-500'}`} />
                 <span className="text-[11px] uppercase tracking-wider">{lens.label}</span>
               </button>
             );
@@ -115,30 +112,28 @@ export const Header = ({
         </div>
 
         {/* View Mode Toggle: 2D Tático vs 3D Tensor */}
-        <div className="flex items-center p-0.5 rounded-xl bg-dark-900 border border-white/15 shadow-inner">
+        <div className="flex items-center p-1 rounded-xl bg-white/[0.03] border border-white/10">
           <button
             onClick={() => onViewModeChange && onViewModeChange('2d')}
-            className={`flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-mono font-semibold transition-all cursor-pointer ${
+            className={`px-3 py-1.5 rounded-lg text-xs font-mono font-medium transition-all cursor-pointer ${
               viewMode === '2d'
-                ? 'bg-cyan-500/25 text-cyan-300 border border-cyan-500/50 shadow-sm shadow-cyan-500/20'
+                ? 'bg-white/15 text-white border border-white/25 shadow-sm'
                 : 'text-slate-400 hover:text-white border border-transparent'
             }`}
             title="Alternar para visualização 2D plana tática (Cytoscape)"
           >
-            <span>🗺️</span>
-            <span>2D</span>
+            2D
           </button>
           <button
             onClick={() => onViewModeChange && onViewModeChange('3d')}
-            className={`flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-mono font-semibold transition-all cursor-pointer ${
+            className={`px-3 py-1.5 rounded-lg text-xs font-mono font-medium transition-all cursor-pointer ${
               viewMode === '3d'
-                ? 'bg-purple-500/30 text-purple-200 border border-purple-500/60 shadow-sm shadow-purple-500/30'
+                ? 'bg-cyan-500/15 text-cyan-300 border border-cyan-500/30 shadow-sm shadow-cyan-950/40'
                 : 'text-slate-400 hover:text-white border border-transparent'
             }`}
             title="Alternar para visualização 3D espacial de tensores e territórios (Three.js WebGL)"
           >
-            <span>🌐</span>
-            <span>3D Tensor</span>
+            3D Tensor
           </button>
         </div>
       </div>

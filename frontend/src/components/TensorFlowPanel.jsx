@@ -72,7 +72,8 @@ export const TensorFlowPanel = ({
           </div>
 
           <h3 className="text-sm font-bold text-white break-all flex items-center gap-2">
-            <span className="text-cyan-300">🌊</span> {activeEntity}
+            <Activity className="w-4 h-4 text-cyan-400" />
+            <span>{activeEntity}</span>
           </h3>
 
           <div className="mt-2 flex items-center justify-between text-[11px] text-slate-400 pt-2 border-t border-cyan-500/20">

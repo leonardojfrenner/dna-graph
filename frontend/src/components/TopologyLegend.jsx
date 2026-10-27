@@ -21,24 +21,24 @@ export const TopologyLegend = ({
   const isMicroScope = currentScope?.startsWith('file:') || currentScope?.startsWith('symbol:');
   const isCommitScope = currentScope?.startsWith('commit:');
 
-  // Position classes
+  // Position classes - default to bottom-right above camera dock so it never collides with DetailsPanel
   const posClasses =
     position === 'bottom-left'
-      ? 'absolute bottom-4 left-4 z-20'
-      : position === 'bottom-right'
-      ? 'absolute bottom-16 right-4 z-20'
-      : 'absolute top-16 right-4 z-20';
+      ? 'absolute bottom-16 left-4 z-20'
+      : position === 'top-left'
+      ? 'absolute top-16 left-4 z-20'
+      : 'absolute bottom-16 right-4 z-20';
 
   if (!isOpen) {
     return (
       <div className={posClasses}>
         <button
           onClick={() => setIsOpen(true)}
-          className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-dark-950/90 hover:bg-dark-900 border border-white/20 text-white font-mono text-xs shadow-2xl backdrop-blur-md transition-all hover:border-cyan-400/50 cursor-pointer active:scale-95 group"
+          className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-dark-950/90 hover:bg-dark-900 border border-white/10 text-slate-300 hover:text-white font-mono text-xs shadow-xl backdrop-blur-md transition-all hover:border-cyan-500/40 cursor-pointer active:scale-95 group"
           title="Abrir Legenda de Cores, Símbolos e Níveis Arquiteturais"
         >
           <Palette className="w-3.5 h-3.5 text-cyan-400 group-hover:rotate-12 transition-transform" />
-          <span className="font-semibold text-[11px] text-slate-200 group-hover:text-white">Legenda & Níveis</span>
+          <span className="font-medium text-[11px] text-slate-300 group-hover:text-white">Legenda</span>
           <ChevronDown className="w-3 h-3 text-slate-400 group-hover:text-white" />
         </button>
       </div>
@@ -46,12 +46,12 @@ export const TopologyLegend = ({
   }
 
   return (
-    <div className={`${posClasses} w-72 max-h-[82vh] flex flex-col rounded-2xl bg-dark-950/95 border border-white/15 backdrop-blur-lg shadow-2xl font-mono text-xs overflow-hidden z-30 animate-fadeIn`}>
+    <div className={`${posClasses} w-72 max-h-[70vh] flex flex-col rounded-2xl bg-dark-950/95 border border-white/10 backdrop-blur-xl shadow-2xl font-mono text-xs overflow-hidden z-30 animate-fadeIn`}>
       {/* Header */}
-      <div className="p-3 border-b border-white/10 flex items-center justify-between bg-dark-900/60 flex-shrink-0">
+      <div className="p-2.5 border-b border-white/10 flex items-center justify-between bg-white/[0.02] flex-shrink-0">
         <div className="flex items-center gap-2">
-          <Palette className="w-4 h-4 text-cyan-400" />
-          <span className="font-bold text-[11px] text-white tracking-wider uppercase">Guia de Cores & Níveis</span>
+          <Palette className="w-3.5 h-3.5 text-cyan-400" />
+          <span className="font-semibold text-[11px] text-white tracking-wider uppercase">Cores & Níveis</span>
         </div>
         <button
           onClick={() => setIsOpen(false)}
@@ -63,16 +63,16 @@ export const TopologyLegend = ({
       </div>
 
       {/* Scrollable Content */}
-      <div className="p-3 space-y-3.5 overflow-y-auto max-h-[calc(82vh-50px)] pr-2">
+      <div className="p-3 space-y-3 overflow-y-auto max-h-[calc(70vh-45px)] pr-2">
         {/* 1. Símbolos Atômicos (Micro Scope) */}
-        <div className={`p-2.5 rounded-xl border transition-all ${
+        <div className={`p-2 rounded-xl border transition-all ${
           isMicroScope
             ? 'bg-blue-950/30 border-blue-500/40 shadow-sm shadow-blue-500/20'
-            : 'bg-white/5 border-white/5'
+            : 'bg-white/[0.02] border-white/5'
         }`}>
           <div className="flex items-center justify-between mb-2">
-            <span className="text-[10px] font-bold text-slate-300 uppercase tracking-wider flex items-center gap-1.5">
-              <span>🔬 Símbolos no Prisma (Micro)</span>
+            <span className="text-[10px] font-semibold text-slate-300 uppercase tracking-wider flex items-center gap-1.5">
+              <span>Símbolos no Prisma</span>
             </span>
             {isMicroScope && (
               <span className="text-[9px] bg-blue-500/20 text-blue-300 px-1.5 py-0.2 rounded border border-blue-500/30">
@@ -122,7 +122,7 @@ export const TopologyLegend = ({
         {/* 2. Andares Verticais do Prisma (Níveis Y) */}
         <div className="p-2.5 rounded-xl bg-white/5 border border-white/5">
           <span className="text-[10px] font-bold text-slate-300 uppercase tracking-wider block mb-2">
-            🏢 Andares Verticais do Prisma (Y)
+            Andares Verticais do Prisma (Y)
           </span>
           <div className="space-y-1.5 text-[10px]">
             <div className="flex items-start gap-2 text-slate-300">
@@ -207,7 +207,7 @@ export const TopologyLegend = ({
         {/* 4. Evidência & Confiança das Conexões */}
         <div className="p-2.5 rounded-xl bg-white/5 border border-white/5">
           <span className="text-[10px] font-bold text-slate-300 uppercase tracking-wider block mb-2">
-            ⚡ Níveis de Confiança das Arestas
+            Níveis de Confiança das Arestas
           </span>
           <div className="space-y-1.5 text-[10px]">
             <div className="flex items-center justify-between">

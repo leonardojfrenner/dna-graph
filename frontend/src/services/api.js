@@ -208,6 +208,31 @@ export const fetchTensorSlice = async (databaseId = null, { action = null, depth
   return res.data;
 };
 
+// ============================================================================
+// SERVIÇOS DA MENTE COGNITIVA & MEMÓRIA DECLARATIVA .dna-graph/ (FASE 5)
+// ============================================================================
+
+export const synthesizeCognitiveMemory = async (databaseId = null, layer = null) => {
+  const url = databaseId ? `/databases/${encodeURIComponent(databaseId)}/cognitive/synthesize` : '/databases/cognitive/synthesize';
+  const payload = layer ? { layer } : {};
+  const res = await api.post(url, payload);
+  return res.data;
+};
+
+export const fetchCognitiveMemoryStatus = async (databaseId = null) => {
+  const url = databaseId ? `/databases/${encodeURIComponent(databaseId)}/cognitive/memory` : '/databases/cognitive/memory';
+  const res = await api.get(url);
+  return res.data;
+};
+
+export const fetchCognitiveLayerContent = async (layer, databaseId = null) => {
+  const url = databaseId
+    ? `/databases/${encodeURIComponent(databaseId)}/cognitive/memory/${encodeURIComponent(layer)}`
+    : `/databases/cognitive/memory/${encodeURIComponent(layer)}`;
+  const res = await api.get(url);
+  return res.data;
+};
+
 
 
 

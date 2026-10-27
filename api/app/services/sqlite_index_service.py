@@ -728,6 +728,14 @@ class SQLiteIndexService:
             ).fetchone()
             return dict(row) if row else None
 
+    def get_all_cognitive_memories(self, project_id: str) -> List[Dict[str, Any]]:
+        with self.get_connection() as conn:
+            rows = conn.execute(
+                "SELECT * FROM cognitive_memory WHERE project_id = ? ORDER BY id ASC",
+                (project_id,)
+            ).fetchall()
+            return [dict(r) for r in rows]
+
     def get_index_summary(self, project_id: Optional[str] = None) -> Dict[str, Any]:
         with self.get_connection() as conn:
             if project_id:

@@ -122,7 +122,7 @@ export const Tensor3DCanvas = ({
   const [commitsData, setCommitsData] = useState({ commits: [], edges: [], co_commit_edges: [] });
 
   // 3D Controls & Physics
-  const [autoRotate, setAutoRotate] = useState(false);
+  const [autoRotate, setAutoRotate] = useState(true);
   const [showParticles, setShowParticles] = useState(true);
   const [selectedRegionFilter, setSelectedRegionFilter] = useState('all');
   const [selectedFloorFilter, setSelectedFloorFilter] = useState('all'); // 'all' | 0 | 1 | 2
@@ -491,15 +491,16 @@ export const Tensor3DCanvas = ({
     const aura = new THREE.Mesh(auraGeo, auraMat);
     group.add(aura);
 
-    // Label Sprite - 100% Data-Driven
+    // Label Sprite - Only rendered for focal/structural entities to keep canvas clean and legible
     const labelText = node.label || node.name || node.id;
+    const isSelected = selectedNode && (node.id === selectedNode.id || node.id === selectedNode);
 
     if (isTensorActive && isInTensorFlow) {
       const sprite = createTextSprite(
         labelText,
         '#22d3ee',
         14,
-        `🌊 DADO: ${tensorHighlight.activeEntity}`
+        `DADO: ${tensorHighlight.activeEntity}`
       );
       sprite.position.set(0, -radius - 3.5, 0);
       group.add(sprite);
@@ -513,43 +514,34 @@ export const Tensor3DCanvas = ({
       const subline = [author, date, filesCount ? `${filesCount} arqs` : ''].filter(Boolean).join(' • ');
 
       const sprite = createTextSprite(
-        `🌿 COMMIT ${shortH}`,
+        `COMMIT ${shortH}`,
         '#c084fc',
-        16,
+        15,
         cleanMsg ? `${cleanMsg} (${subline})` : subline
       );
       sprite.scale.set(30, 7.5, 1);
       sprite.position.set(0, -radius - 4.5, 0);
       group.add(sprite);
-    } else {
-      const typeLabel = node.type_label || (
-        isStructural
-          ? (node.region_label || 'Módulo')
-          : isCommit
-          ? `Commit ${node.metadata?.short_hash || ''}`
-          : isAtomic
-          ? `[${node.symbol_type || node.type || 'símbolo'}]`
-          : isBridge
-          ? 'Ponte Externa'
-          : node.type === 'file'
-          ? (node.region_label || 'Arquivo')
-          : (node.region_label || node.type || '')
-      );
-      const subLabel = isStructural && node.metrics?.files_count
-        ? `${typeLabel} • ${node.metrics.files_count} arquivos`
-        : isAtomic && node.signature
-        ? (node.signature.length > 24 ? node.signature.slice(0, 22) + '...' : node.signature)
-        : isCommit && node.metadata?.message
-        ? (node.metadata.message.length > 20 ? node.metadata.message.slice(0, 18) + '...' : node.metadata.message)
-        : typeLabel;
-
-      const sprite = createTextSprite(labelText, baseColor, isStructural ? 15 : isCommit ? 14 : isAtomic ? 12 : 13, subLabel);
+    } else if (isStructural) {
+      const subLabel = node.metrics?.files_count
+        ? `${node.region_label || 'Módulo'} • ${node.metrics.files_count} arqs`
+        : (node.region_label || 'Módulo');
+      const sprite = createTextSprite(labelText, baseColor, 15, subLabel);
+      sprite.position.set(0, -radius - 3.5, 0);
+      group.add(sprite);
+    } else if (isHotspot) {
+      const sprite = createTextSprite(labelText, '#ef4444', 13, 'HOTSPOT CRÍTICO');
+      sprite.position.set(0, -radius - 3.5, 0);
+      group.add(sprite);
+    } else if (isSelected) {
+      const typeLabel = node.type_label || node.symbol_type || node.type || '';
+      const sprite = createTextSprite(labelText, '#38bdf8', 14, typeLabel);
       sprite.position.set(0, -radius - 3.5, 0);
       group.add(sprite);
     }
 
     return group;
-  }, [showHeatmap, currentScope, activeLens, tensorHighlight, selectedFloorFilter]);
+  }, [showHeatmap, currentScope, activeLens, tensorHighlight, selectedFloorFilter, selectedNode]);
 
   // Toggle Commits Layer
   const toggleCommitsLayer = async () => {
@@ -648,60 +640,29 @@ export const Tensor3DCanvas = ({
 
       const territoryGroup = new THREE.Group();
 
-      // 1. Wireframe Box (Bounding Box do Prisma)
+      // 1. Sleek Translucent Glass Prism Volume (BackSide gives depth without occluding inner nodes)
       const boxGeo = new THREE.BoxGeometry(W, H, D);
+      const glassMat = new THREE.MeshBasicMaterial({
+        color: boxColor,
+        transparent: true,
+        opacity: isGhost ? 0.005 : 0.025,
+        depthWrite: false,
+        side: THREE.BackSide
+      });
+      const glassVolume = new THREE.Mesh(boxGeo, glassMat);
+      glassVolume.position.set(C.x, C.y, C.z);
+      territoryGroup.add(glassVolume);
+
+      // 2. Refined Wireframe Edge Outline with Soft Luminescence
       const edgesGeo = new THREE.EdgesGeometry(boxGeo);
       const boxLineMat = new THREE.LineBasicMaterial({
         color: boxColor,
         transparent: true,
-        opacity: isGhost ? 0.05 : 0.35
+        opacity: isGhost ? 0.04 : 0.22
       });
       const boxWireframe = new THREE.LineSegments(edgesGeo, boxLineMat);
       boxWireframe.position.set(C.x, C.y, C.z);
       territoryGroup.add(boxWireframe);
-
-      // 2. Interactive Corner Handles (Apenas para caixas ativas, não ghost)
-      if (!isGhost) {
-        const cornerSize = Math.max(16, Math.min(26, W * 0.055));
-        [
-          [-hw, -hh, -hd], [hw, -hh, -hd], [-hw, hh, -hd], [hw, hh, -hd],
-          [-hw, -hh, hd], [hw, -hh, hd], [-hw, hh, hd], [hw, hh, hd]
-        ].forEach(([cx, cy, cz], cIdx) => {
-          const cornerGeo = new THREE.BoxGeometry(cornerSize, cornerSize, cornerSize);
-          const cornerMat = new THREE.MeshStandardMaterial({
-            color: boxColor,
-            emissive: boxColor,
-            emissiveIntensity: 0.65,
-            roughness: 0.2,
-            metalness: 0.7,
-            transparent: true,
-            opacity: 0.95
-          });
-          const cornerMesh = new THREE.Mesh(cornerGeo, cornerMat);
-          cornerMesh.position.set(C.x + cx, C.y + cy, C.z + cz);
-
-          cornerMesh.name = `corner_handle_${box.id}_${cIdx}`;
-          cornerMesh.userData = {
-            isCornerHandle: true,
-            regionId: box.id,
-            regionLabel: box.label,
-            cornerIndex: cIdx,
-            centroid: C,
-            currentScale: regScale,
-            defaultMatColor: boxColor,
-            cornerOffset: { x: cx, y: cy, z: cz }
-          };
-
-          const cornerEdge = new THREE.LineSegments(
-            new THREE.EdgesGeometry(cornerGeo),
-            new THREE.LineBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.85 })
-          );
-          cornerMesh.add(cornerEdge);
-
-          territoryGroup.add(cornerMesh);
-          cornerHandlesRef.current.push(cornerMesh);
-        });
-      }
 
       // 3. Top Header Label (Apenas texto suave, acompanhando a superfície do prisma)
       const headerTitle = box.label || 'Módulo';
@@ -1135,6 +1096,32 @@ export const Tensor3DCanvas = ({
       .graphData({ nodes: nodes3D, links: links3D })
       .nodeId('id')
       .nodeThreeObject(createNodeObject)
+      .nodeLabel((node) => {
+        const isCommit = node.type === 'commit' || node.isCommit;
+        const color = node.region_color || resolveColor(node.region || node.type);
+        const typeLabel = node.type_label || (
+          node.type === 'structural_component'
+            ? (node.region_label || 'Módulo Estrutural')
+            : isCommit
+            ? `Commit ${node.metadata?.short_hash || ''}`
+            : node.type === 'file'
+            ? (node.region_label || 'Arquivo')
+            : (node.symbol_type || node.type || 'Símbolo')
+        );
+
+        return `
+          <div style="background: rgba(3, 7, 18, 0.94); border: 1px solid rgba(255, 255, 255, 0.12); border-left: 3px solid ${color}; padding: 7px 11px; border-radius: 8px; font-family: monospace; font-size: 11px; color: #f8fafc; backdrop-filter: blur(12px); box-shadow: 0 8px 24px rgba(0,0,0,0.7); max-width: 290px;">
+            <div style="font-weight: 600; color: #fff; margin-bottom: 2px; word-break: break-all;">${node.name || node.label || node.id}</div>
+            <div style="color: ${color}; font-size: 10px; text-transform: uppercase; font-weight: 600; letter-spacing: 0.5px;">${typeLabel}</div>
+            ${node.metrics?.files_count ? `<div style="color: #94a3b8; font-size: 10px; margin-top: 3px;">${node.metrics.files_count} arquivos no módulo</div>` : ''}
+            ${node.signature ? `<div style="color: #94a3b8; font-size: 10px; margin-top: 3px; word-break: break-all;">${node.signature}</div>` : ''}
+            ${node.metadata?.message ? `<div style="color: #c084fc; font-size: 10px; margin-top: 3px;">${node.metadata.message}</div>` : ''}
+            <div style="color: #64748b; font-size: 9px; margin-top: 5px; border-top: 1px solid rgba(255,255,255,0.08); padding-top: 3px;">
+              Clique para selecionar • Duplo-clique para focar
+            </div>
+          </div>
+        `;
+      })
       // Link properties with 4-level Evidence Confidence & Tensor Spotlight
       .linkColor((link) => {
         const isTensorActive = activeLens === 'data_flow' && Boolean(tensorHighlight?.activeEntity);
@@ -1216,12 +1203,12 @@ export const Tensor3DCanvas = ({
       .linkLabel((link) => {
         if (link.type === 'modifica') {
           return `<div style="background: rgba(15, 23, 42, 0.95); border: 1px solid #a855f7; padding: 4px 8px; border-radius: 8px; font-family: monospace; font-size: 11px; color: #e9d5ff;">
-            <span style="color: #c084fc; font-weight: bold;">🌿 Modificação Git:</span> ${link.label || ''}
+            <span style="color: #c084fc; font-weight: bold;">Modificação Git:</span> ${link.label || ''}
           </div>`;
         }
         if (link.type === 'comitado_junto') {
           return `<div style="background: rgba(15, 23, 42, 0.95); border: 1px solid #818cf8; padding: 4px 8px; border-radius: 8px; font-family: monospace; font-size: 11px; color: #c7d2fe;">
-            ⚡ Co-commit frequente
+            Co-commit frequente
           </div>`;
         }
 
@@ -1404,7 +1391,7 @@ export const Tensor3DCanvas = ({
     let onControlsChange = null;
     if (controls) {
       controls.autoRotate = autoRotate;
-      controls.autoRotateSpeed = 0.8;
+      controls.autoRotateSpeed = 0.35;
       controls.enableDamping = true;
       controls.dampingFactor = 0.1;
 
@@ -1414,11 +1401,25 @@ export const Tensor3DCanvas = ({
       controls.addEventListener('change', onControlsChange);
     }
 
+    // Add subtle depth Fog to fade distant structures gracefully
+    const scene = graph.scene();
+    if (scene) {
+      scene.fog = new THREE.FogExp2('#030712', 0.00065);
+    }
+
     graphInstanceRef.current = graph;
 
     // Render Bounding Boxes & Flow Tubes in Three.js Scene
     renderBoundingBoxesInScene();
     renderFlowTubesInScene();
+
+    // Initial isometric camera framing (fills screen nicely)
+    graph.cameraPosition({ x: 340, y: 220, z: 360 }, { x: 0, y: 0, z: 0 }, 900);
+    setTimeout(() => {
+      if (graphInstanceRef.current) {
+        graphInstanceRef.current.zoomToFit(800, 35);
+      }
+    }, 450);
 
     // Re-render volumetric tubes when physics stabilizes
     graph.onEngineStop(() => {
@@ -1506,13 +1507,13 @@ export const Tensor3DCanvas = ({
   // Sync zoom reset trigger
   useEffect(() => {
     if (graphInstanceRef.current) {
-      graphInstanceRef.current.zoomToFit(1000, 80);
+      graphInstanceRef.current.zoomToFit(800, 35);
     }
   }, [zoomResetTrigger]);
 
   const handleResetCamera = () => {
     if (graphInstanceRef.current) {
-      graphInstanceRef.current.zoomToFit(1200, 90);
+      graphInstanceRef.current.zoomToFit(800, 35);
     }
   };
 
@@ -1768,55 +1769,48 @@ export const Tensor3DCanvas = ({
       {/* 3D Force Graph WebGL Canvas Host */}
       <div ref={containerRef} className="w-full h-full" />
 
-      {/* Top Floating Controls: Breadcrumbs & Selection Reset */}
-      <div className="absolute top-4 left-4 z-20 flex flex-wrap items-center gap-2 max-w-[calc(100%-2rem)]">
+      {/* Top Left Floating Controls: Breadcrumbs & Selection Reset */}
+      <div className="absolute top-3.5 left-4 z-20 flex items-center gap-2 max-w-[calc(50%-180px)]">
         {currentScope && (
           <div
-            className={`flex items-center gap-2 p-1.5 px-3 rounded-xl bg-dark-950/90 text-white font-mono text-xs shadow-2xl backdrop-blur-md transition-all ${
+            className={`flex items-center gap-2 p-1.5 px-3 rounded-xl bg-dark-950/80 text-white font-mono text-xs shadow-xl backdrop-blur-md transition-all ${
               currentScope.startsWith('commit:')
-                ? 'border border-purple-500/50 shadow-purple-950/50'
-                : 'border border-cyan-500/40 shadow-cyan-950/50'
+                ? 'border border-purple-500/40 shadow-purple-950/40'
+                : 'border border-white/10 shadow-black/40'
             }`}
           >
             <button
               onClick={onGoBackScope}
-              className={`flex items-center gap-1 px-2.5 py-1 rounded-lg font-semibold text-[11px] transition-all cursor-pointer active:scale-95 ${
+              className={`flex items-center gap-1 px-2 py-0.5 rounded-lg font-medium text-[11px] transition-all cursor-pointer active:scale-95 ${
                 currentScope.startsWith('commit:')
-                  ? 'bg-purple-600/30 hover:bg-purple-600/50 text-purple-200 border border-purple-500/40'
-                  : 'bg-cyan-600/30 hover:bg-cyan-600/50 text-cyan-200 border border-cyan-500/40'
+                  ? 'bg-purple-600/30 hover:bg-purple-600/50 text-purple-200 border border-purple-500/30'
+                  : 'bg-white/10 hover:bg-white/20 text-slate-200 border border-white/15'
               }`}
               title="Subir um nível na hierarquia"
             >
               ← Voltar
             </button>
-            <div className="h-4 w-px bg-white/20 mx-1" />
-            <div className="flex items-center gap-1 text-[11px] overflow-x-auto max-w-[420px]">
+            <div className="h-3.5 w-px bg-white/15 mx-0.5" />
+            <div className="flex items-center gap-1 text-[11px] overflow-x-auto max-w-[280px]">
               {breadcrumbs.map((crumb, idx) => {
                 const isLast = idx === breadcrumbs.length - 1;
-                const isCommitCrumb = crumb.id?.startsWith('commit:') || crumb.label?.startsWith('🌿');
-                const labelText =
-                  idx === 0
-                    ? '🏠 Macro'
-                    : isCommitCrumb
-                    ? crumb.label.startsWith('🌿')
-                      ? crumb.label
-                      : `🌿 ${crumb.label}`
-                    : `📁 ${crumb.label}`;
+                const isCommitCrumb = crumb.id?.startsWith('commit:');
+                const cleanLabel = crumb.label?.replace(/^[🏠📁🌿]\s*/, '') || (idx === 0 ? 'Macro' : crumb.label);
 
                 return (
                   <React.Fragment key={crumb.id || idx}>
-                    {idx > 0 && <span className="text-slate-500">/</span>}
+                    {idx > 0 && <span className="text-slate-600">/</span>}
                     <button
                       onClick={() => onNavigateBreadcrumb && onNavigateBreadcrumb(crumb)}
-                      className={`px-1.5 py-0.5 rounded transition-colors cursor-pointer truncate max-w-[130px] ${
+                      className={`px-1.5 py-0.5 rounded transition-colors cursor-pointer truncate max-w-[120px] ${
                         isLast
                           ? isCommitCrumb
-                            ? 'text-purple-300 font-bold bg-purple-500/20 border border-purple-500/40'
-                            : 'text-cyan-300 font-bold bg-cyan-500/20 border border-cyan-500/30'
+                            ? 'text-purple-300 font-semibold bg-purple-500/15 border border-purple-500/30'
+                            : 'text-cyan-300 font-semibold bg-cyan-500/15 border border-cyan-500/30'
                           : 'text-slate-400 hover:text-white hover:bg-white/10'
                       }`}
                     >
-                      {labelText}
+                      {cleanLabel}
                     </button>
                   </React.Fragment>
                 );
@@ -1832,10 +1826,10 @@ export const Tensor3DCanvas = ({
               if (onResetAllFilters) onResetAllFilters();
               onSelectNode(null);
             }}
-            className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-dark-950/90 border border-white/25 text-white text-xs font-mono font-medium shadow-2xl hover:bg-white/15 hover:border-white/40 transition-all backdrop-blur-md cursor-pointer"
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-dark-950/80 border border-white/15 text-slate-200 hover:text-white text-xs font-mono font-medium shadow-xl hover:bg-white/10 transition-all backdrop-blur-md cursor-pointer"
           >
-            <X className="w-4 h-4 text-slate-300" />
-            <span>Desmarcar Nó</span>
+            <X className="w-3.5 h-3.5 text-slate-400" />
+            <span>Desmarcar</span>
           </button>
         )}
 
@@ -1843,128 +1837,110 @@ export const Tensor3DCanvas = ({
         <button
           onClick={handleUnpinAllNodes}
           title="Soltar todas as posições fixadas manualmente por arraste"
-          className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-dark-950/90 border border-white/20 text-slate-300 hover:text-white text-xs font-mono shadow-2xl hover:bg-white/10 transition-all backdrop-blur-md cursor-pointer"
+          className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-dark-950/80 border border-white/10 text-slate-400 hover:text-slate-200 text-xs font-mono shadow-xl hover:bg-white/10 transition-all backdrop-blur-md cursor-pointer"
         >
-          <Move className="w-3.5 h-3.5 text-cyan-400" />
-          <span>Soltar Fixações</span>
+          <Move className="w-3 h-3 text-cyan-400" />
+          <span className="hidden xl:inline text-[11px]">Soltar Fixações</span>
         </button>
       </div>
 
-      {/* Floating Layer & Stratum Floor Controls (Top Right) */}
-      <div className="absolute top-4 right-4 z-20 flex flex-wrap items-center gap-2 max-w-[calc(100%-240px)] justify-end">
-        {/* Floor Slicing Controls (Estratos Arquiteturais 3D Adaptativos) */}
-        <div className="flex items-center gap-1 p-1 rounded-xl bg-dark-950/90 border border-white/15 text-white font-mono text-xs shadow-2xl backdrop-blur-md">
-          <span className="text-[10px] text-slate-400 font-semibold px-2 uppercase tracking-wider flex items-center gap-1">
-            <Layers className="w-3 h-3 text-cyan-400" />
-            <span>Andares:</span>
-          </span>
-          <button
-            onClick={() => handleSelectFloor('all')}
-            className={`px-2 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-              selectedFloorFilter === 'all'
-                ? 'bg-cyan-500/25 text-cyan-300 border border-cyan-500/40 shadow-sm'
-                : 'text-slate-400 hover:text-white border border-transparent hover:bg-white/10'
-            }`}
-            title="Exibir todos os andares arquiteturais simultaneamente"
-          >
-            🏢 Todos
-          </button>
-          {activeLevels.map((lvl) => {
-            const isSelected = selectedFloorFilter === lvl.level;
-            const icon = lvl.level === 0 ? '⬆️' : lvl.level === 1 ? '⚙️' : '⬇️';
-            const displayLabel = lvl.short_label || lvl.label.replace(/^Andar \d+:\s*/, '');
-            const colorClass = lvl.level === 0
-              ? (isSelected ? 'bg-sky-500/30 text-sky-200 border-sky-500/50 shadow-sm' : 'text-slate-400 hover:text-white border-transparent hover:bg-white/10')
-              : lvl.level === 1
-              ? (isSelected ? 'bg-emerald-500/30 text-emerald-200 border-emerald-500/50 shadow-sm' : 'text-slate-400 hover:text-white border-transparent hover:bg-white/10')
-              : (isSelected ? 'bg-amber-500/30 text-amber-200 border-amber-500/50 shadow-sm' : 'text-slate-400 hover:text-white border-transparent hover:bg-white/10');
+      {/* Centered Floor Slicing Controls (Estratos Arquiteturais 3D) */}
+      <div className="absolute top-3.5 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1 p-1 rounded-xl bg-dark-950/80 border border-white/10 text-white font-mono text-xs shadow-2xl backdrop-blur-md">
+        <span className="text-[10px] text-slate-500 font-medium px-2 uppercase tracking-wider flex items-center gap-1">
+          <Layers className="w-3 h-3 text-cyan-400" />
+          <span>Andares:</span>
+        </span>
+        <button
+          onClick={() => handleSelectFloor('all')}
+          className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-all cursor-pointer ${
+            selectedFloorFilter === 'all'
+              ? 'bg-white/15 text-white border border-white/20 shadow-sm'
+              : 'text-slate-400 hover:text-white border border-transparent hover:bg-white/5'
+          }`}
+          title="Exibir todos os andares arquiteturais simultaneamente"
+        >
+          Todos
+        </button>
+        {activeLevels.map((lvl) => {
+          const isSelected = selectedFloorFilter === lvl.level;
+          const rawClean = lvl.label ? lvl.label.replace(/^(?:N[íi]vel|Andar)\s*\d+:\s*/i, '').trim() : '';
+          const displayLabel = lvl.short_label || (
+            lvl.level === 0 ? (rawClean.split('&')[0].trim() || 'Rotas') :
+            lvl.level === 1 ? (rawClean.split('&')[0].trim() || 'Services') :
+            lvl.level === 2 ? (rawClean.split('&')[0].trim() || 'Dados') :
+            rawClean || `Andar ${lvl.level + 1}`
+          );
 
-            return (
-              <button
-                key={lvl.level}
-                onClick={() => handleSelectFloor(lvl.level)}
-                className={`px-2 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer border ${colorClass}`}
-                title={`${lvl.label} (Y = ${lvl.level === 0 ? '+110' : lvl.level === 1 ? '0' : '-110'})${lvl.description ? ` - ${lvl.description}` : ''}`}
-              >
-                {icon} {displayLabel}
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Floating Layer Controls */}
-        <div className="flex items-center gap-1.5 p-1 rounded-xl bg-dark-950/90 border border-white/15 text-white font-mono text-xs shadow-2xl backdrop-blur-md">
-          {/* Switch to 2D Tactical Perspective */}
-          {onViewModeChange && (
+          return (
             <button
-              onClick={() => onViewModeChange('2d')}
-              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-cyan-600/30 hover:bg-cyan-600/50 text-cyan-200 border border-cyan-500/50 shadow-sm shadow-cyan-900/40 transition-all cursor-pointer"
-              title="Alternar para a perspectiva tática 2D (Cytoscape)"
+              key={lvl.level}
+              onClick={() => handleSelectFloor(lvl.level)}
+              className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-all whitespace-nowrap cursor-pointer border ${
+                isSelected
+                  ? 'bg-cyan-500/20 text-cyan-300 border-cyan-500/40 shadow-sm'
+                  : 'text-slate-400 hover:text-white border-transparent hover:bg-white/5'
+              }`}
+              title={`${lvl.label} (Y = ${lvl.level === 0 ? '+110' : lvl.level === 1 ? '0' : '-110'})${lvl.description ? ` - ${lvl.description}` : ''}`}
             >
-              <span>🗺️ 2D Tático</span>
+              {displayLabel}
             </button>
-          )}
-
-          {/* Topologia Base */}
-          <div
-            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 select-none cursor-default"
-            title="Camada de Topologia Estrutural 3D (Sempre ativa)"
-          >
-            <span>🏢 Topologia</span>
-          </div>
-
-          {/* Churn Heatmap Toggle */}
-          <button
-            onClick={() => setShowHeatmap((prev) => !prev)}
-            className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-all cursor-pointer ${
-              showHeatmap
-                ? 'bg-orange-500/30 text-orange-200 border-orange-500/50 shadow-sm shadow-orange-500/30'
-                : 'text-slate-400 hover:text-white border-transparent hover:bg-white/10'
-            }`}
-            title="Ativar/Desativar anéis térmicos e auras de Churn em nós de risco"
-          >
-            <Flame className="w-3.5 h-3.5" />
-            <span>Calor Churn</span>
-          </button>
-
-          {/* Commits Orbitais Toggle */}
-          <button
-            onClick={toggleCommitsLayer}
-            disabled={loadingCommits}
-            className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-all cursor-pointer ${
-              showCommits
-                ? 'bg-purple-600/40 text-purple-200 border-purple-500/60 shadow-sm shadow-purple-500/30'
-                : 'text-slate-400 hover:text-white border-transparent hover:bg-white/10'
-            }`}
-            title="Exibir nós orbitais de commits históricos conectados aos nós do prisma 3D"
-          >
-            <GitBranch className="w-3.5 h-3.5" />
-            <span>Commits</span>
-            {loadingCommits && <span className="animate-spin text-[10px]">⏳</span>}
-          </button>
-
-          {/* Co-commits Toggle */}
-          <button
-            onClick={toggleCoCommitsLayer}
-            className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-all cursor-pointer ${
-              showCoCommits
-                ? 'bg-indigo-600/40 text-indigo-200 border-indigo-500/60 shadow-sm shadow-indigo-500/30'
-                : 'text-slate-400 hover:text-white border-transparent hover:bg-white/10'
-            }`}
-            title="Exibir arestas de arquivos frequentemente comitados juntos"
-          >
-            <Zap className="w-3.5 h-3.5" />
-            <span>Co-commits</span>
-          </button>
-        </div>
+          );
+        })}
       </div>
 
-      {/* Guia de Cores, Níveis & Símbolos no Prisma (3D Corner Legend) */}
+      {/* Floating Layer Controls (Top Right) */}
+      <div className="absolute top-3.5 right-4 z-20 flex items-center gap-1 p-1 rounded-xl bg-dark-950/80 border border-white/10 text-white font-mono text-xs shadow-2xl backdrop-blur-md">
+        {/* Churn Heatmap Toggle */}
+        <button
+          onClick={() => setShowHeatmap((prev) => !prev)}
+          className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium border transition-all cursor-pointer ${
+            showHeatmap
+              ? 'bg-orange-500/20 text-orange-300 border-orange-500/40 shadow-sm shadow-orange-950/40'
+              : 'text-slate-400 hover:text-white border-transparent hover:bg-white/5'
+          }`}
+          title="Ativar/Desativar anéis térmicos e auras de Churn em nós de risco"
+        >
+          <Flame className="w-3.5 h-3.5" />
+          <span className="text-[11px]">Calor Churn</span>
+        </button>
+
+        {/* Commits Orbitais Toggle */}
+        <button
+          onClick={toggleCommitsLayer}
+          disabled={loadingCommits}
+          className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium border transition-all cursor-pointer ${
+            showCommits
+              ? 'bg-purple-600/25 text-purple-200 border-purple-500/40 shadow-sm shadow-purple-950/40'
+              : 'text-slate-400 hover:text-white border-transparent hover:bg-white/5'
+          }`}
+          title="Exibir nós orbitais de commits históricos conectados aos nós do prisma 3D"
+        >
+          <GitCommit className="w-3.5 h-3.5" />
+          <span className="text-[11px]">Commits</span>
+          {loadingCommits && <span className="animate-spin text-[10px]">⏳</span>}
+        </button>
+
+        {/* Co-commits Toggle */}
+        <button
+          onClick={toggleCoCommitsLayer}
+          className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium border transition-all cursor-pointer ${
+            showCoCommits
+              ? 'bg-indigo-600/25 text-indigo-200 border-indigo-500/40 shadow-sm shadow-indigo-950/40'
+              : 'text-slate-400 hover:text-white border-transparent hover:bg-white/5'
+          }`}
+          title="Exibir arestas de arquivos frequentemente comitados juntos"
+        >
+          <Zap className="w-3.5 h-3.5" />
+          <span className="text-[11px]">Co-commits</span>
+        </button>
+      </div>
+
+      {/* Guia de Cores, Níveis & Símbolos no Prisma - Positioned at bottom-right above camera dock */}
       <TopologyLegend
         currentScope={currentScope}
         graphData={graphData}
         showHeatmap={showHeatmap}
-        position="top-right"
+        position="bottom-right"
       />
 
       {/* Active Tensor Spotlight HUD Banner */}
@@ -2007,36 +1983,37 @@ export const Tensor3DCanvas = ({
 
       {/* Territorial Legend & Region Filters (Bottom Left) - 100% Dynamic */}
       {!isTerritoriesCollapsed ? (
-        <div className="absolute bottom-4 left-4 z-20 flex flex-wrap items-center gap-1.5 p-2 rounded-2xl bg-dark-950/90 border border-white/15 backdrop-blur-md font-mono text-xs shadow-2xl max-w-[calc(100%-220px)] animate-fade-in">
+        <div className="absolute bottom-4 left-4 z-20 flex flex-wrap items-center gap-1.5 p-1.5 rounded-2xl bg-dark-950/80 border border-white/10 backdrop-blur-md font-mono text-xs shadow-xl max-w-[calc(100%-240px)] animate-fade-in">
           {/* Collapse Button */}
           <button
             onClick={() => setIsTerritoriesCollapsed(true)}
             title="Minimizar barra de territórios"
-            className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 transition-colors mr-0.5 cursor-pointer"
+            className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-white/5 transition-colors mr-0.5 cursor-pointer"
           >
             <ChevronDown className="w-3.5 h-3.5" />
           </button>
 
           <button
             onClick={() => setSelectedRegionFilter('all')}
-            className={`px-2.5 py-1 rounded-lg transition-all text-[11px] font-semibold cursor-pointer ${
+            className={`px-2.5 py-1 rounded-xl transition-all text-[11px] font-medium cursor-pointer ${
               selectedRegionFilter === 'all'
-                ? 'bg-white/20 text-white border border-white/30 shadow'
-                : 'text-slate-400 hover:text-white'
+                ? 'bg-white/15 text-white border border-white/20 shadow-sm'
+                : 'text-slate-400 hover:text-white hover:bg-white/5'
             }`}
           >
-            🌐 Todos ({graphData?.nodes?.length || 0})
+            Todos ({graphData?.nodes?.length || 0})
           </button>
 
           {availableRegions.map((region) => {
             const isSelected = selectedRegionFilter === region.id;
             const currentScale = regionScales[region.id] ?? 1.0;
             return (
-              <div
+              <button
                 key={region.id}
+                onClick={() => setSelectedRegionFilter(isSelected ? 'all' : region.id)}
                 onMouseEnter={() => setHoveredRegion(region.id)}
                 onMouseLeave={() => setHoveredRegion(null)}
-                className={`flex items-center gap-1.5 px-2 py-1 rounded-xl transition-all text-[11px] font-semibold border ${
+                className={`flex items-center gap-1.5 px-2.5 py-1 rounded-xl transition-all text-[11px] font-medium border cursor-pointer ${
                   isSelected
                     ? 'bg-white/15 text-white shadow-sm'
                     : 'text-slate-400 hover:text-white border-transparent hover:bg-white/5'
@@ -2045,54 +2022,28 @@ export const Tensor3DCanvas = ({
                   borderColor: isSelected ? region.color : undefined
                 }}
               >
-                <button
-                  onClick={() => setSelectedRegionFilter(isSelected ? 'all' : region.id)}
-                  className="flex items-center gap-1.5 cursor-pointer"
-                >
-                  <span
-                    className="w-2.5 h-2.5 rounded-full inline-block shadow-sm"
-                    style={{
-                      backgroundColor: region.color,
-                      boxShadow: `0 0 8px ${region.color}80`
-                    }}
-                  />
-                  <span>{region.label}</span>
-                  <span className="text-[10px] opacity-75 font-normal">({region.count})</span>
-                </button>
-
-                {/* Smooth Continuous Prism Scaling Scrubber & Indicator */}
-                <div
-                  onClick={(e) => e.stopPropagation()}
-                  className="flex items-center gap-1.5 bg-black/60 rounded-xl px-2 py-0.5 border border-white/10 ml-1 shadow-inner"
-                >
-                  <input
-                    type="range"
-                    min="0.4"
-                    max="3.0"
-                    step="0.02"
-                    value={currentScale}
-                    onChange={(e) => {
-                      const val = parseFloat(e.target.value);
-                      handleContinuousScale(region.id, val);
-                    }}
-                    onPointerUp={handleScaleCommit}
-                    className="w-14 h-1 bg-white/20 accent-cyan-400 rounded-lg cursor-pointer transition-all hover:accent-cyan-300"
-                    title="Deslize continuamente para esticar ou diminuir o prisma"
-                  />
+                <span
+                  className="w-2 h-2 rounded-full inline-block"
+                  style={{
+                    backgroundColor: region.color,
+                    boxShadow: `0 0 6px ${region.color}90`
+                  }}
+                />
+                <span>{region.label}</span>
+                <span className="text-[10px] opacity-60 font-normal">({region.count})</span>
+                {currentScale !== 1.0 && (
                   <span
                     onClick={(e) => {
                       e.stopPropagation();
                       handleResetScale(region.id);
                     }}
-                    title="Clique para resetar para 1.00x"
-                    className={`text-[9px] font-mono px-1 py-0.5 rounded cursor-pointer hover:bg-white/15 transition-colors ${
-                      currentScale !== 1.0 ? 'text-amber-300 font-bold bg-amber-500/15 border border-amber-500/30' : 'text-slate-400'
-                    }`}
+                    title="Escala customizada. Clique para resetar para 1.0x"
+                    className="text-[9px] font-mono px-1 py-0.2 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40 ml-0.5"
                   >
-                    {currentScale.toFixed(2)}x
+                    {currentScale.toFixed(1)}x
                   </span>
-                </div>
-              </div>
+                )}
+              </button>
             );
           })}
 
@@ -2100,9 +2051,9 @@ export const Tensor3DCanvas = ({
             <button
               onClick={handleResetAllScales}
               title="Resetar escala de todas as caixas territoriais para 1.0x"
-              className="px-2 py-1 rounded-lg bg-amber-500/20 text-amber-300 border border-amber-500/40 hover:bg-amber-500/30 transition-all text-[10px] font-semibold cursor-pointer"
+              className="px-2 py-0.5 rounded-lg bg-amber-500/15 text-amber-300 border border-amber-500/30 hover:bg-amber-500/25 transition-all text-[10px] font-medium cursor-pointer"
             >
-              ↺ Resetar Escalas
+              ↺ Resetar
             </button>
           )}
         </div>
@@ -2110,51 +2061,51 @@ export const Tensor3DCanvas = ({
         <button
           onClick={() => setIsTerritoriesCollapsed(false)}
           title="Expandir barra de territórios e controle de prismas 3D"
-          className="absolute bottom-4 left-4 z-20 flex items-center gap-2 px-3 py-1.5 rounded-xl bg-dark-950/90 border border-white/15 text-slate-300 hover:text-white backdrop-blur-md font-mono text-xs shadow-2xl hover:bg-dark-900 transition-all cursor-pointer group animate-fade-in"
+          className="absolute bottom-4 left-4 z-20 flex items-center gap-2 px-3 py-1.5 rounded-xl bg-dark-950/80 border border-white/10 text-slate-300 hover:text-white backdrop-blur-md font-mono text-xs shadow-xl hover:bg-dark-900 transition-all cursor-pointer group animate-fade-in"
         >
-          <span className="w-2 h-2 rounded-full bg-purple-400 shadow-[0_0_8px_#c084fc]" />
-          <span className="text-[11px] font-semibold">🌐 Territórios & Prismas 3D</span>
-          <span className="text-[10px] text-slate-400 font-mono">({availableRegions.length})</span>
+          <span className="w-2 h-2 rounded-full bg-cyan-400 shadow-[0_0_8px_#38bdf8]" />
+          <span className="text-[11px] font-medium">Territórios</span>
+          <span className="text-[10px] text-slate-500 font-mono">({availableRegions.length})</span>
           {hasCustomScales && (
             <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse" title="Escalas customizadas ativas" />
           )}
-          <ChevronUp className="w-3.5 h-3.5 text-slate-400 group-hover:text-white transition-colors ml-0.5" />
+          <ChevronUp className="w-3.5 h-3.5 text-slate-500 group-hover:text-white transition-colors ml-0.5" />
         </button>
       )}
 
       {/* Floating 3D Camera Controls (Bottom Right) */}
-      <div className="absolute bottom-4 right-4 z-20 flex items-center gap-2 p-1.5 rounded-2xl bg-dark-950/90 border border-white/15 backdrop-blur-md font-mono text-xs shadow-2xl">
+      <div className="absolute bottom-4 right-4 z-20 flex items-center gap-1.5 p-1 rounded-xl bg-dark-950/80 border border-white/10 backdrop-blur-md font-mono text-xs shadow-xl">
         <button
           onClick={handleResetCamera}
           title="Recentralizar Câmera 3D"
-          className="p-2 rounded-xl bg-white/5 hover:bg-white/15 border border-white/10 text-slate-300 hover:text-white transition-all cursor-pointer"
+          className="p-1.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-slate-400 hover:text-white transition-all cursor-pointer"
         >
-          <Maximize2 className="w-4 h-4" />
+          <Maximize2 className="w-3.5 h-3.5" />
         </button>
 
         <button
           onClick={() => setAutoRotate(!autoRotate)}
           title="Alternar Rotação Cósmica Automática"
-          className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border transition-all cursor-pointer text-[11px] font-semibold ${
+          className={`flex items-center gap-1 px-2 py-1 rounded-lg border transition-all cursor-pointer text-[11px] font-medium ${
             autoRotate
-              ? 'bg-purple-600/30 text-purple-200 border-purple-500/50 shadow-sm'
+              ? 'bg-cyan-500/15 text-cyan-300 border-cyan-500/30 shadow-sm'
               : 'bg-white/5 text-slate-400 border-white/10 hover:text-white'
           }`}
         >
-          <RotateCw className={`w-3.5 h-3.5 ${autoRotate ? 'animate-spin' : ''}`} />
+          <RotateCw className={`w-3 h-3 ${autoRotate ? 'animate-spin' : ''}`} />
           <span>{autoRotate ? 'Orbitando' : 'Órbita'}</span>
         </button>
 
         <button
           onClick={() => setShowParticles(!showParticles)}
           title="Ativar/Desativar Feixes Luminosos de Pontes"
-          className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border transition-all cursor-pointer text-[11px] font-semibold ${
+          className={`flex items-center gap-1 px-2 py-1 rounded-lg border transition-all cursor-pointer text-[11px] font-medium ${
             showParticles
-              ? 'bg-cyan-600/30 text-cyan-200 border-cyan-500/50 shadow-sm'
+              ? 'bg-cyan-500/15 text-cyan-300 border-cyan-500/30 shadow-sm'
               : 'bg-white/5 text-slate-400 border-white/10 hover:text-white'
           }`}
         >
-          <Sparkles className="w-3.5 h-3.5 text-cyan-400" />
+          <Sparkles className="w-3 h-3 text-cyan-400" />
           <span>Feixes</span>
         </button>
       </div>
