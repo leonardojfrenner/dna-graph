@@ -1,0 +1,68 @@
+{
+  "capacities": {
+    "ia_generative": [
+      "openai",
+      "google.generativeai",
+      "google/generative-ai",
+      "google/generativeai",
+      "generativeai",
+      "gemini",
+      "anthropic",
+      "langchain",
+      "llama_index",
+      "mistralai",
+      "groq",
+      "ollama"
+    ],
+    "computer_vision": [
+      "cv2",
+      "opencv",
+      "ultralytics",
+      "torchvision",
+      "mediapipe",
+      "tensorflow",
+      "pytorch",
+      "imageai",
+      "yolo"
+    ],
+    "audio_speech": [
+      "openai/whisper",
+      "openai-whisper",
+      "whisper",
+      "deepgram",
+      "speech_recognition",
+      "assemblyai",
+      "elevenlabs",
+      "soundfile",
+      "pydub"
+    ],
+    "document_generation": [
+      "dompdf",
+      "barryvdh/laravel-dompdf",
+      "browsershot",
+      "spatie/browsershot",
+      "weasyprint",
+      "reportlab",
+      "wkhtmltopdf",
+      "pdfkit",
+      "jspdf"
+    ],
+    "messaging_communication": [
+      "twilio",
+      "whatsapp",
+      "pusher",
+      "socket.io",
+      "mailer",
+      "sendgrid",
+      "resend"
+    ],
+    "payment_billing": [
+      "stripe",
+      "mercadopago",
+      "asaas",
+      "braintree",
+      "paypal",
+      "pagarme"
+    ]
+  }
+}

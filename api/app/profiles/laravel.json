@@ -1,0 +1,31 @@
+{
+  "id": "laravel",
+  "name": "Laravel",
+  "manifests": ["composer.json"],
+  "detection_packages": ["laravel/framework", "illuminate/support"],
+  "routes": [
+    {
+      "pattern": "Route::(get|post|put|patch|delete|any|resource|apiResource)\\s*\\(\\s*['\"]([^'\"]+)['\"]",
+      "verb_group": 1,
+      "path_group": 2,
+      "handler_patterns": [
+        "\\[\\s*([A-Za-z0-9_]+)::class\\s*(?:,\\s*['\"]([A-Za-z0-9_]+)['\"])?\\s*\\]",
+        ",\\s*([A-Za-z0-9_]+)::class",
+        "['\"]([A-Za-z0-9_]+)@([A-Za-z0-9_]+)['\"]"
+      ]
+    }
+  ],
+  "orm_relations": [
+    {
+      "pattern": "\\b(?:return\\s+\\$this->|\\$this->)(hasMany|belongsTo|belongsToMany|hasOne|morphTo|morphMany)\\s*\\(\\s*([A-Za-z0-9_]+)::class",
+      "relation_type_group": 1,
+      "target_group": 2
+    }
+  ],
+  "migrations": [
+    {
+      "pattern": "Schema::create\\s*\\(\\s*['\"]([^'\"]+)['\"]",
+      "table_group": 1
+    }
+  ]
+}

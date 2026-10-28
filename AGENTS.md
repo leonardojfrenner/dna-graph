@@ -733,4 +733,34 @@ Este arquivo serve como guia de contexto, regras de desenvolvimento e registro c
     - **Arquitetura em 3 Camadas**:
       1. *Sensor AST Neutro*: Extrai apenas relações gramaticais puras (`inherits`, `implements`, `uses_trait`, `imports`, `calls`, morfologia).
       2. *Perfis Declarativos de Framework (`profiles/*.json`)*: Desacopla regex de rotas e migrações para arquivos externos orientados a manifestos.
-      3. *Semântica Emergente*: Papéis por morfologia/centralidade, Bounded Contexts por Community Detection (Louvain) no grafo relacional SQLite, Late Naming via LLM/TF-IDF e catálogo declarativo de capacidades (`capabilities.json`).
+      3. *Semântica Emergente*: Papéis por morfologia/centralidade, Bounded Contexts por Community Detection (Louvain/Modularity) no grafo relacional SQLite, Late Naming via LLM/TF-IDF e catálogo declarativo de capacidades (`capabilities.json`).
+
+- [x] **Sprint: Implementação da Arquitetura Universal de Reparo Cognitivo (Sprints 1 a 4 Concluídos)**:
+  - **Camada 1: Sensor AST Neutro e Agnóstico (`v2.4.0`) ([`code_parser_service.py`](file:///c:/Users/leona/ws-antigravity/dna-graph/api/app/services/code_parser_service.py))**:
+    - Parser elevado para `v2.4.0`, operando como sensor gramatical puro sem pré-julgamentos semânticos.
+    - Extração nativa de contratos `implements InterfaceA, InterfaceB` como relação explícita `implements`.
+    - Diferenciação precisa de escopo em PHP: `use` no corpo da classe gera `uses_trait`, enquanto `use` no topo do arquivo gera `import`.
+    - Detecção morfológica agnóstica de DTOs e Schemas de Transporte (propriedades puras com construtor promovido ou classes sem métodos de regra de negócio, `TypedDict`, `BaseModel`, `dataclass` em Python, e `interface`/`type` em TypeScript).
+  - **Camada 2: Perfis Declarativos Externos & Catálogo de Capacidades**:
+    - Criados perfis desacoplados em JSON: [`laravel.json`](file:///c:/Users/leona/ws-antigravity/dna-graph/api/app/profiles/laravel.json), [`fastapi.json`](file:///c:/Users/leona/ws-antigravity/dna-graph/api/app/profiles/fastapi.json) e [`express.json`](file:///c:/Users/leona/ws-antigravity/dna-graph/api/app/profiles/express.json).
+    - Criado catálogo universal em [`capabilities.json`](file:///c:/Users/leona/ws-antigravity/dna-graph/api/app/config/capabilities.json) e serviço [`framework_profile_service.py`](file:///c:/Users/leona/ws-antigravity/dna-graph/api/app/services/framework_profile_service.py) para detecção de capacidades funcionais (`ia_generative`, `computer_vision`, `audio_speech`, `document_generation`, `messaging_communication`, `payment_billing`).
+    - Algoritmo de correspondência ordenado por especificidade (maior comprimento de pattern tem precedência).
+  - **Camada 3: Bounded Contexts por Detecção de Comunidades em Grafos (NetworkX) ([`domains_agent.py`](file:///c:/Users/leona/ws-antigravity/dna-graph/api/app/services/domains_agent.py))**:
+    - Substituição total do particionamento ingênuo por regex de prefixos por clusterização matemática relacional (`networkx.algorithms.community.greedy_modularity_communities`).
+    - Grafo não direcionado ponderado com base nas relações reais do SQLite (`references`, `relates_to`, `uses_trait`, `implements`, coesão de pastas).
+    - Fusão orgânica dinâmica de comunidades garantindo de 3 a 7 Bounded Contexts altamente coesos.
+    - Batismo Tardio (Late Naming) dos domínios com base na saliência léxica dos símbolos membros.
+  - **Detecção Dinâmica de Padrões Arquiteturais e Multi-Tenancy ([`sqlite_index_service.py`](file:///c:/Users/leona/ws-antigravity/dna-graph/api/app/services/sqlite_index_service.py))**:
+    - Adicionada coluna `capabilities TEXT` na tabela `files` para rastreamento atômico de capacidades por arquivo.
+    - Algoritmo `get_multi_tenant_pattern`: identifica isolamento multi-inquilino de forma puramente matemática quando uma entidade é referenciada em $\ge 30\%$ das tabelas e traits compartilhados por $\ge 3$ classes de modelo.
+    - Injeção contextual de capacidades e multi-tenancy nos prompts e markdowns determinísticos de [`overview_agent.py`](file:///c:/Users/leona/ws-antigravity/dna-graph/api/app/services/overview_agent.py) e [`domains_agent.py`](file:///c:/Users/leona/ws-antigravity/dna-graph/api/app/services/domains_agent.py).
+  - **Validação e Benchmark Automatizados**:
+    - Suite de testes dedicada em [`test_cognitive_repair_universal.py`](file:///c:/Users/leona/ws-antigravity/dna-graph/api/tests/test_cognitive_repair_universal.py) com 5 testes automatizados cobrindo todas as novas capacidades.
+    - Suite completa do backend passando com **44 testes aprovados (100% de sucesso)**.
+    - **Validação Cega no InspecFlow AI Real**:
+      - Domínios convergiram de 51 micro-domínios fragmentados para exatamente 7 Bounded Contexts coerentes.
+      - Detecção de Multi-Tenancy identificou `companies` presente em 36.8% das tabelas e traits compartilhados `BelongsToCompany` e `ValidatesCpfCnpjUniquePerCompany`.
+      - Detecção de capacidades identificou `ia_generative`, `document_generation` e `messaging_communication`.
+      - DTOs identificados com precisão (`LlmResponse`, `FruitCountResult`, etc.).
+      - Contratos de serviço identificados (`LlmProviderInterface`, `TranscriberInterface`).
+

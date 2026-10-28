@@ -5,6 +5,7 @@ import subprocess
 from pathlib import Path
 from typing import Dict, List, Any, Tuple, Set, Optional
 from app.services.sqlite_index_service import sqlite_index_service
+from app.services.framework_profile_service import framework_profile_service
 
 IGNORE_DIRS = {
     ".git", ".cache", ".dna-graph", "node_modules", "vendor", "storage",
@@ -73,7 +74,7 @@ CODE_EXT_MAP = {
     ".dart": "dart"
 }
 
-PARSER_VERSION = "v2.3.0"
+PARSER_VERSION = "v2.4.0"
 
 class CodeParserService:
     def __init__(self, index_service=None):
@@ -195,6 +196,7 @@ class CodeParserService:
             elif not has_files and not allow_empty:
                 return self.index_service.get_index_summary(proj_id)
 
+        active_profiles = framework_profile_service.detect_active_profiles(project_path)
         changed_count = 0
         unchanged_count = 0
 
@@ -235,18 +237,27 @@ class CodeParserService:
 
             if file_type == "code":
                 try:
-                    res = self.parse_code_file(full_path, lang)
+                    res = self.parse_code_file(full_path, lang, active_profiles=active_profiles)
                     if len(res) == 4:
                         symbols, relations, data_entities, data_flows = res
                     else:
                         symbols, relations = res[:2]
                         data_entities, data_flows = [], []
 
+                    # Extrai capacidades funcionais a partir dos imports e traits
+                    file_caps = set()
+                    for r in relations:
+                        if r.get("relation_type") in ("import", "uses_trait", "implements", "relates_to"):
+                            c = framework_profile_service.match_capability(r.get("target_name", ""))
+                            if c:
+                                file_caps.add(c)
+
                     self.index_service.replace_file_analysis(
                         file_id, symbols, relations,
                         analysis_status="parsed",
                         data_entities=data_entities,
-                        data_flows=data_flows
+                        data_flows=data_flows,
+                        capabilities=list(file_caps)
                     )
                 except Exception as e:
                     self.index_service.record_parsing_error(file_id, error_message=str(e))
@@ -277,13 +288,18 @@ class CodeParserService:
         })
         return summary
 
-    def parse_code_file(self, file_path: Path, language: str) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], List[Dict[str, Any]], List[Dict[str, Any]]]:
+    def parse_code_file(
+        self,
+        file_path: Path,
+        language: str,
+        active_profiles: Optional[List[Dict[str, Any]]] = None
+    ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], List[Dict[str, Any]], List[Dict[str, Any]]]:
         if language == "py":
-            return self._parse_python(file_path)
+            return self._parse_python(file_path, active_profiles=active_profiles)
         elif language == "php":
-            return self._parse_php(file_path)
+            return self._parse_php(file_path, active_profiles=active_profiles)
         elif language in ("js", "jsx", "ts", "tsx"):
-            return self._parse_javascript(file_path)
+            return self._parse_javascript(file_path, active_profiles=active_profiles)
         elif language in ("blade", "vue", "svelte", "html", "jinja", "twig"):
             return self._parse_template(file_path, language)
         elif language == "sql":
@@ -291,7 +307,11 @@ class CodeParserService:
         else:
             return self._parse_universal(file_path)
 
-    def _parse_python(self, file_path: Path) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], List[Dict[str, Any]], List[Dict[str, Any]]]:
+    def _parse_python(
+        self,
+        file_path: Path,
+        active_profiles: Optional[List[Dict[str, Any]]] = None
+    ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], List[Dict[str, Any]], List[Dict[str, Any]]]:
         symbols: List[Dict[str, Any]] = []
         relations: List[Dict[str, Any]] = []
         data_entities: List[Dict[str, Any]] = []
@@ -318,6 +338,24 @@ class CodeParserService:
                             "target_name": base.id,
                             "relation_type": "inherits"
                         })
+
+                # Inferência morfológica de DTO/Schema/Data-Holder (sem acoplamento de framework)
+                is_dto = any(getattr(b, "id", "") in ("BaseModel", "TypedDict", "NamedTuple", "Schema") for b in node.bases)
+                if not is_dto and ("dto" in node.name.lower() or "schema" in node.name.lower() or "payload" in node.name.lower()):
+                    is_dto = True
+                if not is_dto:
+                    body_methods = [item for item in node.body if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef))]
+                    body_fields = [item for item in node.body if isinstance(item, (ast.Assign, ast.AnnAssign))]
+                    if len(body_fields) > 0 and len(body_methods) <= 1:
+                        if not body_methods or body_methods[0].name in ("__init__", "__repr__", "__str__"):
+                            is_dto = True
+                if is_dto:
+                    data_entities.append({
+                        "name": node.name,
+                        "entity_kind": "dto",
+                        "data_type": node.name,
+                        "origin_symbol_name": node.name
+                    })
                 # Check for table names or ORM relationships in class body
                 for item in node.body:
                     if isinstance(item, ast.Assign):
@@ -496,7 +534,11 @@ class CodeParserService:
 
         return symbols, relations, data_entities, data_flows
 
-    def _parse_php(self, file_path: Path) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], List[Dict[str, Any]], List[Dict[str, Any]]]:
+    def _parse_php(
+        self,
+        file_path: Path,
+        active_profiles: Optional[List[Dict[str, Any]]] = None
+    ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], List[Dict[str, Any]], List[Dict[str, Any]]]:
         symbols: List[Dict[str, Any]] = []
         relations: List[Dict[str, Any]] = []
         data_entities: List[Dict[str, Any]] = []
@@ -508,18 +550,45 @@ class CodeParserService:
             return symbols, relations, data_entities, data_flows
 
         current_func: Optional[str] = None
+        current_class: Optional[str] = None
+        class_props: List[str] = []
+        class_methods: List[str] = []
+        brace_depth: int = 0
+        in_class: bool = False
+
         lines = content.splitlines()
         for idx, line in enumerate(lines, 1):
             line_str = line.strip()
             if not line_str or line_str.startswith("//") or line_str.startswith("#") or line_str.startswith("/*") or line_str.startswith("*"):
                 continue
 
-            # 1. Class / Interface / Trait
-            class_match = re.search(r'\b(class|interface|trait)\s+([A-Za-z0-9_]+)(?:\s+extends\s+([A-Za-z0-9_]+))?', line_str)
+            # Track brace depth for class body scope
+            brace_delta = line_str.count("{") - line_str.count("}")
+
+            # 1. Class / Interface / Trait com captura de implements universal
+            class_match = re.search(r'\b(class|interface|trait)\s+([A-Za-z0-9_]+)(?:\s+extends\s+([A-Za-z0-9_\\]+))?(?:\s+implements\s+([A-Za-z0-9_,\s\\]+))?', line_str)
             if class_match:
+                # Se fechou uma classe anterior sem reset
+                if current_class:
+                    non_accessor = [m for m in class_methods if not (m.startswith("get") or m.startswith("set") or m in ("__construct", "toArray", "fromArray", "toJson", "jsonSerialize"))]
+                    if (len(class_props) > 0 and len(non_accessor) == 0) or ("dto" in current_class.lower() or "dto" in str(file_path).lower()):
+                        data_entities.append({
+                            "name": current_class,
+                            "entity_kind": "dto",
+                            "data_type": current_class,
+                            "origin_symbol_name": current_class
+                        })
+
                 c_type = class_match.group(1)
                 c_name = class_match.group(2)
                 c_parent = class_match.group(3)
+                c_implements = class_match.group(4)
+
+                current_class = c_name
+                class_props = []
+                class_methods = []
+                in_class = True
+
                 symbols.append({
                     "name": c_name,
                     "symbol_type": "class",
@@ -529,9 +598,23 @@ class CodeParserService:
                 })
                 if c_parent:
                     relations.append({
-                        "target_name": c_parent,
+                        "target_name": c_parent.split("\\")[-1],
                         "relation_type": "inherits"
                     })
+                if c_implements:
+                    for iface in [x.strip().split("\\")[-1] for x in c_implements.split(",") if x.strip()]:
+                        clean_iface = re.sub(r'[\s{].*$', '', iface)
+                        if clean_iface and re.match(r'^[A-Za-z0-9_]+$', clean_iface):
+                            relations.append({
+                                "target_name": clean_iface,
+                                "relation_type": "implements"
+                            })
+
+            # Detecta propriedades de classe para inferência morfológica de DTO
+            if in_class:
+                prop_m = re.search(r'\b(?:public|protected|private|readonly)\s+(?:readonly\s+)?(?:\??[A-Za-z0-9_\\]+\s+)?(\$[A-Za-z0-9_]+)', line_str)
+                if prop_m:
+                    class_props.append(prop_m.group(1))
 
             # 2. Function / Method com extração de parâmetros (Fase 4: Tensor de Dados)
             func_match = re.search(r'\b(?:(?:public|protected|private|static|final|abstract)\s+)*function\s+([A-Za-z0-9_]+)\s*\(([^)]*)\)', line_str)
@@ -539,6 +622,9 @@ class CodeParserService:
                 f_name = func_match.group(1)
                 params_str = func_match.group(2).strip()
                 current_func = f_name
+                if in_class:
+                    class_methods.append(f_name)
+
                 symbols.append({
                     "name": f_name,
                     "symbol_type": "function",
@@ -550,6 +636,12 @@ class CodeParserService:
                 if params_str:
                     raw_params = [p.strip() for p in params_str.split(",") if p.strip()]
                     for p in raw_params:
+                        # Checa se é constructor property promotion (public readonly string $foo)
+                        if f_name == "__construct" and in_class and re.search(r'\b(?:public|protected|private|readonly)\b', p):
+                            prom_m = re.search(r'(\$[A-Za-z0-9_]+)', p)
+                            if prom_m:
+                                class_props.append(prom_m.group(1))
+
                         p_var_match = re.search(r'(\$[A-Za-z0-9_]+)', p)
                         if p_var_match:
                             p_var = p_var_match.group(1)
@@ -569,55 +661,86 @@ class CodeParserService:
                                 "data_type": p_type
                             })
 
-            # 3. HTTP Routes (Laravel / Symfony) with Route Quality Gate & Handler Resolution
-            route_match = re.search(r'Route::(get|post|put|patch|delete|any|resource|apiResource)\s*\(\s*[\'"]([^\'"]+)[\'"]', line_str, re.IGNORECASE)
-            if route_match:
-                r_verb = route_match.group(1).upper()
-                raw_path = route_match.group(2).strip()
-                # Quality gate: filter dynamic interpolation ruins like "{$name}/" or unclosed braces
-                is_valid = True
-                if "{$" in raw_path or "${" in raw_path:
-                    is_valid = False
-                elif raw_path.count("{") != raw_path.count("}"):
-                    is_valid = False
-                elif raw_path.startswith("{") and not raw_path.startswith("{id}") and not raw_path.startswith("{uuid}") and "/" not in raw_path:
-                    is_valid = False
+            # Atualiza profundidade de chaves e verifica se classe fechou
+            brace_depth += brace_delta
+            if in_class and brace_depth <= 0 and brace_delta < 0:
+                in_class = False
+                if current_class:
+                    non_accessor = [m for m in class_methods if not (m.startswith("get") or m.startswith("set") or m in ("__construct", "toArray", "fromArray", "toJson", "jsonSerialize"))]
+                    if (len(class_props) > 0 and len(non_accessor) == 0) or ("dto" in current_class.lower() or "dto" in str(file_path).lower()):
+                        data_entities.append({
+                            "name": current_class,
+                            "entity_kind": "dto",
+                            "data_type": current_class,
+                            "origin_symbol_name": current_class
+                        })
+                    current_class = None
 
-                if is_valid:
-                    clean_path = "/" + raw_path.lstrip("/")
-                    route_name = f"{r_verb} {clean_path}"
+            # 3. HTTP Routes (Desacopladas via FrameworkProfileService com fallback)
+            profile_routes = framework_profile_service.extract_routes(line_str, active_profiles or []) if active_profiles else []
+            if profile_routes:
+                for pr in profile_routes:
                     symbols.append({
-                        "name": route_name,
+                        "name": pr["name"],
                         "symbol_type": "route",
-                        "signature": route_name,
+                        "signature": pr["name"],
                         "line_start": idx,
                         "line_end": idx
                     })
-
-                    # Handler extraction: [Controller::class, 'method'] or Controller::class or 'Controller@method'
-                    handler_match = re.search(r'\[\s*([A-Za-z0-9_]+)::class\s*(?:,\s*[\'"]([A-Za-z0-9_]+)[\'"])?\s*\]', line_str) or \
-                                    re.search(r',\s*([A-Za-z0-9_]+)::class', line_str) or \
-                                    re.search(r'[\'"]([A-Za-z0-9_]+)@([A-Za-z0-9_]+)[\'"]', line_str)
-                    if handler_match:
-                        h_class = handler_match.group(1)
-                        h_method = handler_match.group(2) if len(handler_match.groups()) >= 2 and handler_match.group(2) else ""
-                        target_handler = f"{h_class}@{h_method}" if h_method else h_class
+                    if pr.get("handler"):
                         relations.append({
-                            "target_name": target_handler,
+                            "target_name": pr["handler"],
                             "relation_type": "handles"
                         })
+            else:
+                route_match = re.search(r'Route::(get|post|put|patch|delete|any|resource|apiResource)\s*\(\s*[\'"]([^\'"]+)[\'"]', line_str, re.IGNORECASE)
+                if route_match:
+                    r_verb = route_match.group(1).upper()
+                    raw_path = route_match.group(2).strip()
+                    if not ("{$" in raw_path or "${" in raw_path or raw_path.count("{") != raw_path.count("}") or (raw_path.startswith("{") and not raw_path.startswith("{id}") and not raw_path.startswith("{uuid}") and "/" not in raw_path)):
+                        clean_path = "/" + raw_path.lstrip("/")
+                        route_name = f"{r_verb} {clean_path}"
+                        symbols.append({
+                            "name": route_name,
+                            "symbol_type": "route",
+                            "signature": route_name,
+                            "line_start": idx,
+                            "line_end": idx
+                        })
+                        handler_match = re.search(r'\[\s*([A-Za-z0-9_]+)::class\s*(?:,\s*[\'"]([A-Za-z0-9_]+)[\'"])?\s*\]', line_str) or \
+                                        re.search(r',\s*([A-Za-z0-9_]+)::class', line_str) or \
+                                        re.search(r'[\'"]([A-Za-z0-9_]+)@([A-Za-z0-9_]+)[\'"]', line_str)
+                        if handler_match:
+                            h_class = handler_match.group(1)
+                            h_method = handler_match.group(2) if len(handler_match.groups()) >= 2 and handler_match.group(2) else ""
+                            target_handler = f"{h_class}@{h_method}" if h_method else h_class
+                            relations.append({
+                                "target_name": target_handler,
+                                "relation_type": "handles"
+                            })
 
-            # 4. Table creation in Migrations
-            schema_match = re.search(r'Schema::create\s*\(\s*[\'"]([^\'"]+)[\'"]', line_str)
-            if schema_match:
-                table_name = schema_match.group(1).strip()
-                symbols.append({
-                    "name": table_name,
-                    "symbol_type": "table",
-                    "signature": f"table {table_name}",
-                    "line_start": idx,
-                    "line_end": idx
-                })
+            # 4. Table creation in Migrations (Desacopladas com fallback)
+            profile_migs = framework_profile_service.extract_migrations(line_str, active_profiles or []) if active_profiles else []
+            if profile_migs:
+                for t_name in profile_migs:
+                    symbols.append({
+                        "name": t_name,
+                        "symbol_type": "table",
+                        "signature": f"table {t_name}",
+                        "line_start": idx,
+                        "line_end": idx
+                    })
+            else:
+                schema_match = re.search(r'Schema::create\s*\(\s*[\'"]([^\'"]+)[\'"]', line_str)
+                if schema_match:
+                    table_name = schema_match.group(1).strip()
+                    symbols.append({
+                        "name": table_name,
+                        "symbol_type": "table",
+                        "signature": f"table {table_name}",
+                        "line_start": idx,
+                        "line_end": idx
+                    })
 
             # 5. Model table property: protected $table = 'tablename';
             model_tbl_match = re.search(r'protected\s+\$table\s*=\s*[\'"]([^\'"]+)[\'"]', line_str)
@@ -631,14 +754,22 @@ class CodeParserService:
                     "line_end": idx
                 })
 
-            # 6. ORM Relationships: belongsTo, hasMany, hasOne, belongsToMany, morphTo, morphMany
-            orm_match = re.search(r'\$this->(belongsTo|hasMany|hasOne|belongsToMany|morphTo|morphMany)\s*\(\s*([A-Za-z0-9_]+)::class', line_str)
-            if orm_match:
-                target_model = orm_match.group(2)
-                relations.append({
-                    "target_name": target_model,
-                    "relation_type": "relates_to"
-                })
+            # 6. ORM Relationships (Desacopladas com fallback)
+            profile_orm = framework_profile_service.extract_orm_relations(line_str, active_profiles or []) if active_profiles else []
+            if profile_orm:
+                for po in profile_orm:
+                    relations.append({
+                        "target_name": po["target_name"],
+                        "relation_type": po.get("relation_type", "relates_to")
+                    })
+            else:
+                orm_match = re.search(r'\$this->(belongsTo|hasMany|hasOne|belongsToMany|morphTo|morphMany)\s*\(\s*([A-Za-z0-9_]+)::class', line_str)
+                if orm_match:
+                    target_model = orm_match.group(2)
+                    relations.append({
+                        "target_name": target_model,
+                        "relation_type": "relates_to"
+                    })
 
             # 7. Migration foreign keys / references
             fk_match = re.search(r'->constrained\s*\(\s*[\'"]([^\'"]+)[\'"]', line_str) or \
@@ -650,16 +781,28 @@ class CodeParserService:
                     "relation_type": "references"
                 })
 
-            # 8. Imports / Uses
+            # 8. Imports vs Traits (Diferenciação precisa pelo escopo de classe)
             use_match = re.search(r'^\s*use\s+([^;]+);', line_str)
             if use_match:
-                imported = use_match.group(1).strip()
-                if " as " in imported:
-                    imported = imported.split(" as ")[0].strip()
-                relations.append({
-                    "target_name": imported,
-                    "relation_type": "import"
-                })
+                use_content = use_match.group(1).strip()
+                if in_class:
+                    # Trait dentro de corpo de classe (ex: use BelongsToCompany, SoftDeletes;)
+                    for trait_raw in use_content.split(","):
+                        t_clean = trait_raw.strip().split("\\")[-1]
+                        if t_clean and re.match(r'^[A-Za-z0-9_]+$', t_clean):
+                            relations.append({
+                                "target_name": t_clean,
+                                "relation_type": "uses_trait"
+                            })
+                else:
+                    # Top-level import de namespace
+                    imported = use_content
+                    if " as " in imported:
+                        imported = imported.split(" as ")[0].strip()
+                    relations.append({
+                        "target_name": imported,
+                        "relation_type": "import"
+                    })
 
             # 9. Instanciação de objetos: $dto = new DamageReportDTO(...) (Fase 4: Tensor de Dados)
             inst_match = re.search(r'(\$[A-Za-z0-9_]+)\s*=\s*new\s+([A-Za-z0-9_\\]+)', line_str)
@@ -723,9 +866,23 @@ class CodeParserService:
                     "source_line": idx
                 })
 
+        if current_class:
+            non_accessor = [m for m in class_methods if not (m.startswith("get") or m.startswith("set") or m in ("__construct", "toArray", "fromArray", "toJson", "jsonSerialize"))]
+            if (len(class_props) > 0 and len(non_accessor) == 0) or ("dto" in current_class.lower() or "dto" in str(file_path).lower()):
+                data_entities.append({
+                    "name": current_class,
+                    "entity_kind": "dto",
+                    "data_type": current_class,
+                    "origin_symbol_name": current_class
+                })
+
         return symbols, relations, data_entities, data_flows
 
-    def _parse_javascript(self, file_path: Path) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], List[Dict[str, Any]], List[Dict[str, Any]]]:
+    def _parse_javascript(
+        self,
+        file_path: Path,
+        active_profiles: Optional[List[Dict[str, Any]]] = None
+    ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], List[Dict[str, Any]], List[Dict[str, Any]]]:
         symbols: List[Dict[str, Any]] = []
         relations: List[Dict[str, Any]] = []
         data_entities: List[Dict[str, Any]] = []
@@ -743,11 +900,23 @@ class CodeParserService:
             if not line_str or line_str.startswith("//") or line_str.startswith("/*") or line_str.startswith("*"):
                 continue
 
-            # 1. Class
-            class_match = re.search(r'\bclass\s+([A-Za-z0-9_$]+)(?:\s+extends\s+([A-Za-z0-9_$]+))?', line_str)
+            # 1. TypeScript Interface / Type como DTO
+            iface_match = re.search(r'\b(?:export\s+)?(?:interface|type)\s+([A-Za-z0-9_$]+)', line_str)
+            if iface_match:
+                if_name = iface_match.group(1)
+                data_entities.append({
+                    "name": if_name,
+                    "entity_kind": "dto",
+                    "data_type": if_name,
+                    "origin_symbol_name": if_name
+                })
+
+            # 2. Class com suporte a implements
+            class_match = re.search(r'\bclass\s+([A-Za-z0-9_$]+)(?:\s+extends\s+([A-Za-z0-9_$]+))?(?:\s+implements\s+([A-Za-z0-9_$,\s]+))?', line_str)
             if class_match:
                 c_name = class_match.group(1)
                 c_parent = class_match.group(2)
+                c_implements = class_match.group(3)
                 symbols.append({
                     "name": c_name,
                     "symbol_type": "class",
@@ -760,6 +929,14 @@ class CodeParserService:
                         "target_name": c_parent,
                         "relation_type": "inherits"
                     })
+                if c_implements:
+                    for iface in [x.strip() for x in c_implements.split(",") if x.strip()]:
+                        clean_iface = re.sub(r'[\s{].*$', '', iface)
+                        if clean_iface and re.match(r'^[A-Za-z0-9_$]+$', clean_iface):
+                            relations.append({
+                                "target_name": clean_iface,
+                                "relation_type": "implements"
+                            })
 
             # 2. Function / Component com extração de parâmetros (Fase 4: Tensor de Dados)
             func_match = re.search(r'\b(?:export\s+)?(?:default\s+)?(?:async\s+)?function\s+([A-Za-z0-9_$]+)\s*\(([^)]*)\)', line_str) or \

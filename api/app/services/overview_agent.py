@@ -47,6 +47,9 @@ class OverviewAgent(BaseCognitiveAgent):
             reg = f.get("region") or "backend"
             region_counts[reg] = region_counts.get(reg, 0) + 1
 
+        capabilities = sqlite_index_service.get_project_capabilities(proj_id)
+        multi_tenant = sqlite_index_service.get_multi_tenant_pattern(proj_id)
+
         # Compor evidências factuais
         facts_summary = f"""
 TOTAL DE ARQUIVOS: {summary['total_files']} (Código: {summary['code_files']}, Docs: {summary['doc_files']}, Configs: {summary['config_files']})
@@ -56,6 +59,13 @@ DISTRIBUIÇÃO REGIONAL (TERRITÓRIOS TOPOLÓGICOS):
 - Database: {region_counts.get('database', 0)} arquivos
 - Infra: {region_counts.get('infra', 0)} arquivos
 - QA: {region_counts.get('qa', 0)} arquivos
+
+CAPACIDADES FUNCIONAIS DETECTADAS VIA CATÁLOGO:
+{", ".join(capabilities) if capabilities else "Nenhuma biblioteca especializada de catálogo externo observada."}
+
+PADRÕES DE ARQUITETURA DETECTADOS:
+{f"- [Fato observável] Isolamento Multi-Tenant por '{multi_tenant['tenant_entity']}' ({multi_tenant['coverage_pct']}% das tabelas)" if multi_tenant.get("tenant_entity") else "- [Fato observável] Sem padrão multi-tenant hegemônico detectado."}
+{f"- [Fato observável] Traits/Mixins compartilhadas: {', '.join(multi_tenant['shared_traits'])}" if multi_tenant.get("shared_traits") else ""}
 
 SÍMBOLOS EXTRAÍDOS: {summary['total_symbols']} (Classes: {len(classes)}, Funções: {len(functions)}, Rotas: {len(clean_routes)}, Tabelas: {len(tables)}, Componentes: {len(components)})
 RELAÇÕES DETECTADAS: {summary['total_relations']}
@@ -151,6 +161,8 @@ CONTEÚDO DOS ARQUIVOS DE DOCUMENTAÇÃO/CONFIG:
 - [Fato observável] Repositório possui {summary['code_files']} arquivos de código, {summary['doc_files']} de documentação e {summary['config_files']} de configuração.
 - [Fato observável] Territórios Topológicos: Frontend ({region_counts.get('frontend', 0)} arquivos), Backend ({region_counts.get('backend', 0)} arquivos), Database ({region_counts.get('database', 0)} arquivos), Infra ({region_counts.get('infra', 0)} arquivos), QA ({region_counts.get('qa', 0)} arquivos).
 - [Fato observável] Foram extraídas {len(classes)} classes, {len(functions)} funções, {len(clean_routes)} rotas de API, {len(tables)} tabelas de banco e {len(components)} componentes de UI.
+{f"- [Fato observável] Capacidades funcionais detectadas via bibliotecas externas: {', '.join(capabilities)}." if capabilities else ""}
+{f"- [Fato observável] Isolamento Multi-Tenant por `{multi_tenant['tenant_entity']}` cobrindo {multi_tenant['coverage_pct']}% das tabelas do banco." if multi_tenant.get("tenant_entity") else ""}
 - [Documentado] Arquivos de contexto presentes: {', '.join(entry_docs.keys()) if entry_docs else 'Nenhum README/config padrão encontrado'}.
 
 ## 4. Principais Módulos Identificados

@@ -1,0 +1,21 @@
+{
+  "id": "express",
+  "name": "Express / Node API",
+  "manifests": ["package.json"],
+  "detection_packages": ["express", "fastify", "koa"],
+  "routes": [
+    {
+      "pattern": "\\b(?:app|router|fastify)\\.(get|post|put|patch|delete|all)\\s*\\(\\s*['\"]([^'\"]+)['\"](?::\\s*,\\s*(.*?))?\\)",
+      "verb_group": 1,
+      "path_group": 2,
+      "handlers_group": 3
+    }
+  ],
+  "orm_relations": [
+    {
+      "pattern": "\\b(?:hasMany|belongsTo|belongsToMany|hasOne)\\s*\\(\\s*([A-Za-z0-9_]+)",
+      "relation_type_group": 1,
+      "target_group": 1
+    }
+  ]
+}

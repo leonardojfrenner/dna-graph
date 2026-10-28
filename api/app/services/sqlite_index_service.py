@@ -80,6 +80,7 @@ class SQLiteIndexService:
                     error_message TEXT,
                     region TEXT DEFAULT 'backend',
                     level INTEGER DEFAULT 0,
+                    capabilities TEXT,
                     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                     UNIQUE(project_id, relative_path)
                 );
@@ -376,6 +377,8 @@ class SQLiteIndexService:
                 conn.execute("ALTER TABLE files ADD COLUMN region TEXT DEFAULT 'backend';")
             if "level" not in file_cols:
                 conn.execute("ALTER TABLE files ADD COLUMN level INTEGER DEFAULT 0;")
+            if "capabilities" not in file_cols:
+                conn.execute("ALTER TABLE files ADD COLUMN capabilities TEXT;")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_files_project_region ON files(project_id, region);")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_files_project_level ON files(project_id, level);")
 
@@ -605,7 +608,8 @@ class SQLiteIndexService:
         analysis_status: str = "parsed",
         error_message: Optional[str] = None,
         data_entities: Optional[List[Dict[str, Any]]] = None,
-        data_flows: Optional[List[Dict[str, Any]]] = None
+        data_flows: Optional[List[Dict[str, Any]]] = None,
+        capabilities: Optional[List[str]] = None
     ):
         """
         Atualização atômica dos símbolos, relações e registros tensoriais extraídos de um arquivo.
@@ -717,6 +721,11 @@ class SQLiteIndexService:
                 UPDATE files SET analysis_status = ?, error_message = ?, updated_at = CURRENT_TIMESTAMP
                 WHERE id = ?;
             """, (analysis_status, error_message, file_id))
+
+            if capabilities is not None:
+                cap_str = ",".join(sorted(set(capabilities))) if capabilities else None
+                cursor.execute("UPDATE files SET capabilities = ? WHERE id = ?;", (cap_str, file_id))
+
             conn.commit()
 
     def record_parsing_error(self, file_id: int, error_message: str):
@@ -1990,6 +1999,76 @@ class SQLiteIndexService:
                 d["open_questions"] = json.loads(d.get("open_questions_json") or "[]")
                 result.append(d)
             return result
+
+    def get_project_capabilities(self, project_id: str) -> List[str]:
+        """Recupera lista de capacidades funcionais detectadas nos arquivos do projeto."""
+        with self.get_connection() as conn:
+            rows = conn.execute(
+                "SELECT capabilities FROM files WHERE project_id = ? AND capabilities IS NOT NULL AND capabilities != '';",
+                (project_id,)
+            ).fetchall()
+            caps = set()
+            for r in rows:
+                for c in (r["capabilities"] or "").split(","):
+                    c_clean = c.strip()
+                    if c_clean:
+                        caps.add(c_clean)
+            return sorted(list(caps))
+
+    def get_multi_tenant_pattern(self, project_id: str) -> Dict[str, Any]:
+        """
+        Detecta padrão multi-tenant emergente examinando relações SQLite:
+        1. Se uma entidade é referenciada (references / relates_to) por >= 30% das tabelas.
+        2. Se múltiplas classes usam a mesma trait (uses_trait) indicando isolamento compartilhado.
+        """
+        with self.get_connection() as conn:
+            # 1. Total de tabelas no projeto
+            total_tables_row = conn.execute(
+                "SELECT COUNT(DISTINCT s.name) FROM symbols s JOIN files f ON s.file_id = f.id WHERE f.project_id = ? AND s.symbol_type = 'table';",
+                (project_id,)
+            ).fetchone()
+            total_tables = total_tables_row[0] if total_tables_row else 0
+
+            # 2. Relações references / relates_to agrupadas por target_name
+            target_counts = conn.execute("""
+                SELECT r.target_name, COUNT(DISTINCT r.source_file_id) as count
+                FROM relations r
+                WHERE r.project_id = ? AND r.relation_type IN ('references', 'relates_to')
+                GROUP BY r.target_name
+                ORDER BY count DESC
+                LIMIT 5;
+            """, (project_id,)).fetchall()
+
+            # 3. Traits compartilhadas por múltiplas classes
+            shared_traits = conn.execute("""
+                SELECT r.target_name, COUNT(DISTINCT r.source_file_id) as count
+                FROM relations r
+                WHERE r.project_id = ? AND r.relation_type = 'uses_trait'
+                GROUP BY r.target_name
+                HAVING count >= 2
+                ORDER BY count DESC
+                LIMIT 5;
+            """, (project_id,)).fetchall()
+
+            tenant_entity = None
+            max_coverage = 0.0
+            if total_tables > 0:
+                for row in target_counts:
+                    target_name = row["target_name"]
+                    cov = (row["count"] / total_tables) * 100.0
+                    if cov >= 30.0 and cov > max_coverage:
+                        max_coverage = cov
+                        tenant_entity = target_name
+
+            traits_list = [f"{t['target_name']} ({t['count']} classes)" for t in shared_traits]
+
+            return {
+                "detected": bool(tenant_entity or shared_traits),
+                "tenant_entity": tenant_entity,
+                "coverage_pct": round(max_coverage, 1),
+                "total_tables": total_tables,
+                "shared_traits": traits_list
+            }
 
 sqlite_index_service = SQLiteIndexService()
 
