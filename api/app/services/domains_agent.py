@@ -1,6 +1,6 @@
 import re
 from pathlib import Path
-from typing import Dict, Any, Optional, List
+from typing import Dict, Any, Optional, List, Set
 from collections import defaultdict
 from app.services.base_cognitive_agent import BaseCognitiveAgent
 from app.services.sqlite_index_service import sqlite_index_service
