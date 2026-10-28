@@ -24,9 +24,12 @@ class Settings(BaseModel):
                     return saved
             except Exception:
                 pass
+        if not self.TARGET_PROJECT_PATH.exists() or not self.TARGET_PROJECT_PATH.is_dir():
+            self.TARGET_PROJECT_PATH = self.PROJECT_ROOT
+            self.DATABASES_DIR = self.PROJECT_ROOT
         return self.TARGET_PROJECT_PATH
 
-    def set_target_project_path(self, new_path: str) -> Path:
+    def set_target_project_path(self, new_path: str, persist: bool = True) -> Path:
         p = Path(new_path)
         if not p.is_absolute():
             candidate = (self.PROJECT_ROOT / p).resolve()
@@ -42,11 +45,12 @@ class Settings(BaseModel):
         self.TARGET_PROJECT_PATH = p
         self.DATABASES_DIR = p
         os.environ["PROJECT_PATH"] = str(p)
-        try:
-            self.CACHE_DIR.mkdir(parents=True, exist_ok=True)
-            (self.CACHE_DIR / "target_project.txt").write_text(str(p), encoding="utf-8")
-        except Exception:
-            pass
+        if persist:
+            try:
+                self.CACHE_DIR.mkdir(parents=True, exist_ok=True)
+                (self.CACHE_DIR / "target_project.txt").write_text(str(p), encoding="utf-8")
+            except Exception:
+                pass
         return p
 
     def get_model_name(self) -> str:

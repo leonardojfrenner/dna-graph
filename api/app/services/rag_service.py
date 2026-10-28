@@ -12,36 +12,72 @@ logger = logging.getLogger(__name__)
 class RAGService:
     @staticmethod
     def list_databases() -> List[DatabaseInfo]:
+        from app.services.sqlite_index_service import sqlite_index_service
         results: List[DatabaseInfo] = []
         target_dir = settings.get_target_project_path()
-        if not target_dir.exists():
-            return results
+        seen_ids = set()
 
-        proj_id = GraphService.slugify(target_dir.name)
-        is_cached = GraphService.is_cached(proj_id)
-        status = "processed" if is_cached else "unprocessed"
+        if target_dir.exists():
+            proj_id = GraphService.slugify(target_dir.name)
+            seen_ids.add(proj_id)
+            is_cached = GraphService.is_cached(proj_id)
+            status = "processed" if is_cached else "unprocessed"
 
-        node_count = 0
-        rel_count = 0
-        pct = 0.0
+            node_count = 0
+            rel_count = 0
+            pct = 0.0
 
-        if is_cached:
-            cached_graph = GraphService.load_cached_graph(proj_id)
-            if cached_graph:
-                node_count = cached_graph.stats.nodes_count
-                rel_count = cached_graph.stats.relationships_count
-                pct = cached_graph.stats.completion_percentage
+            if is_cached:
+                cached_graph = GraphService.load_cached_graph(proj_id)
+                if cached_graph:
+                    node_count = cached_graph.stats.nodes_count
+                    rel_count = cached_graph.stats.relationships_count
+                    pct = cached_graph.stats.completion_percentage
 
-        results.append(DatabaseInfo(
-            id=proj_id,
-            filename=f"Projeto: {target_dir.name}",
-            title=target_dir.name,
-            status=status,
-            node_count=node_count,
-            relationship_count=rel_count,
-            completion_percentage=pct,
-            file_size_bytes=0
-        ))
+            results.append(DatabaseInfo(
+                id=proj_id,
+                filename=f"Projeto: {target_dir.name}",
+                title=target_dir.name,
+                status=status,
+                node_count=node_count,
+                relationship_count=rel_count,
+                completion_percentage=pct,
+                file_size_bytes=0
+            ))
+
+        try:
+            with sqlite_index_service.get_connection() as conn:
+                rows = conn.execute("SELECT id, name, root_path FROM projects ORDER BY updated_at DESC").fetchall()
+                for r in rows:
+                    p_id = r["id"]
+                    if p_id in seen_ids or "mock" in p_id or "test" in p_id:
+                        continue
+                    root = Path(r["root_path"])
+                    if not root.exists() or not root.is_dir():
+                        continue
+                    seen_ids.add(p_id)
+                    is_cached = GraphService.is_cached(p_id)
+                    node_count = 0
+                    rel_count = 0
+                    pct = 0.0
+                    if is_cached:
+                        cached_graph = GraphService.load_cached_graph(p_id)
+                        if cached_graph:
+                            node_count = cached_graph.stats.nodes_count
+                            rel_count = cached_graph.stats.relationships_count
+                            pct = cached_graph.stats.completion_percentage
+                    results.append(DatabaseInfo(
+                        id=p_id,
+                        filename=f"Projeto: {r['name']}",
+                        title=r["name"],
+                        status="processed" if is_cached else "unprocessed",
+                        node_count=node_count,
+                        relationship_count=rel_count,
+                        completion_percentage=pct,
+                        file_size_bytes=0
+                    ))
+        except Exception:
+            pass
 
         return results
 

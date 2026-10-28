@@ -68,6 +68,7 @@ Este arquivo serve como guia de contexto, regras de desenvolvimento e registro c
   - **O Tensor como Engenheiro da Visualização 3D Real (Estratos, Tubos e Planos de Fatiamento)**: [`plan/tensorial_para_visualizacao_3d.md`](file:///c:/Users/leona/ws-antigravity/dna-graph/plan/tensorial_para_visualizacao_3d.md).
   - **Estratos Semânticos Adaptativos por Nível de Escopo (Hierarquia Fractal 3D)**: [`plan/estratos_adaptativos_multiescala_3d.md`](file:///c:/Users/leona/ws-antigravity/dna-graph/plan/estratos_adaptativos_multiescala_3d.md).
   - **Mente Cognitiva Universal & Memória Declarativa .dna-graph/ (Fase 5 - Alinhada com ideia.md)**: [`plan/plano_fase05_mente_cognitiva_universal.md`](file:///c:/Users/leona/ws-antigravity/dna-graph/plan/plano_fase05_mente_cognitiva_universal.md).
+  - **Ciclo Cognitivo Iterativo & Aprendizado Progressivo por Regiões Topológicas**: [`plan/ciclo_cognitivo_iterativo.md`](file:///c:/Users/leona/ws-antigravity/dna-graph/plan/ciclo_cognitivo_iterativo.md).
 
 - [x] **Fase 1: Mapeador Sintático (AST Engine) + Hashes SQLite + Grafo Mínimo + Overview Agent (Piloto)**
   - Implementado indexador estático determinístico ([`code_parser_service.py`](file:///c:/Users/leona/ws-antigravity/dna-graph/api/app/services/code_parser_service.py)) e persistência em SQLite ([`sqlite_index_service.py`](file:///c:/Users/leona/ws-antigravity/dna-graph/api/app/services/sqlite_index_service.py) -> `.cache/index.db`).
@@ -521,9 +522,215 @@ Este arquivo serve como guia de contexto, regras de desenvolvimento e registro c
     - 34/34 testes unitários do backend passando com 100% de sucesso.
     - Inspeção visual no navegador (Chromium subagent) com captura de screenshot confirmando zero sobreposições e estética de alto nível (Linear/Vercel/Obsidian).
 
+- [x] **Sprint Andares dos Prismas: Organização Visual da Topologia & Eliminação de Filtros Artificiais**:
+  - **Premissa Central Atendida**: Os andares agora fazem parte da própria estrutura tridimensional dos prismas por padrão, eliminando a dependência de filtros manuais para serem revelados ou explorados.
+  - **Eliminação de Controles Desnecessários**: Removida a barra/filtro flutuante de andares (`Andares: Todos | Entradas | Controllers | Dados`) do topo do canvas. A exploração passa a ser 100% natural via zoom, rotação, órbita e navegação espacial 3D.
+  - **Classificação Arquitetural Determinística com Confiança (Backend - [`topology_engine_service.py`](file:///c:/Users/leona/ws-antigravity/dna-graph/api/app/services/topology_engine_service.py))**:
+    - Implementados métodos `_with_confidence`: `classify_level_with_confidence`, `classify_component_file_level_with_confidence` e `classify_symbol_level_with_confidence`.
+    - **Proteção contra Forçamento Arbitrário**: Entidades sem evidência semântica segura são categorizadas com `is_unclassified: true`, `architectural_role: "Não classificado"` e posicionadas de forma neutra no plano central ($Y = 0$), sem categorizações artificiais forçadas.
+    - **Distribuição Macro Corrigida**: Os componentes estruturais na visão macro agora distribuem-se dinamicamente pelos 3 andares (L1 Entrada/Controllers/Rotas no topo $+110$, L2 Serviços/Regras no centro $0$, L3 Modelos/Persistência na base $-110$).
+    - Adicionado metadado semântico `role_description` nas regiões territoriais (ex: `Backend & Regras` -> `"Domínio, Serviços e Regras de Negócio"`).
+  - **Identificação Visual Rica & Dynamic Zoom LOD (Frontend - [`Tensor3DCanvas.jsx`](file:///c:/Users/leona/ws-antigravity/dna-graph/frontend/src/components/Tensor3DCanvas.jsx))**:
+    - **Pisos Holográficos Permanentes**: Os 3 andares (L1, L2, L3) e seus grids blueprint permanecem sempre renderizados com sutileza e sem obstruir a visão interna.
+    - **Badges Arquiteturais nos Andares (`createLevelSprite`)**: Cada nível possui um indicador estilizado com tag `[ L1 ]`, título da camada e descrição do papel arquitetural.
+    - **Identificação nos Prismas (`createHeaderSprite`)**: Rótulos billboard exibem título do prisma acompanhado de sua função arquitetural (`role_description`).
+    - **LOD Baseado em Distância (`updateSpritesLOD`)**: Quando a câmera está distante na visão global, os badges são discretos e compactos (opacidade ~0.35); conforme o usuário aproxima a câmera de um prisma ou andar, a tipografia ganha nitidez, tamanho e brilho (opacidade ~0.95), contextualizando a exploração sem sobrecarregar a cena.
+    - **Tooltips Contextuais (`nodeLabel`)**: Identificação explícita do papel arquitetural (`Andar: ...`) ou badge `Andar: Não classificado (Plano Neutro)` para nós não classificados.
+  - **Legenda Visual Integrada ([`TopologyLegend.jsx`](file:///c:/Users/leona/ws-antigravity/dna-graph/frontend/src/components/TopologyLegend.jsx))**:
+    - Seção de Andares Verticais (Y) atualizada com tags mono (`L1 Topo`, `L2 Meio`, `L3 Base`) e explicação explícita do `Plano Neutro` para entidades não classificadas.
+  - **Validação Automatizada**:
+    - Backend: **34/34 testes passando no pytest com 100% de sucesso**.
+    - Frontend: Build de produção do Vite compilado com 0 erros (`✓ built in 37.56s`).
 
+- [x] **Sprint Melhorias de UX: Seleção, Foco de Câmera e Navegação 3D**:
+  - **Diagnóstico & Resolução da Causa Raiz do Recarregamento de Cena**:
+    - Identificada a causa da recriação destrutiva da cena 3D: `createNodeObject` possuía `selectedNode` em seu array de dependências e estava presente nas dependências do `useEffect` principal. Qualquer clique disparava `_destructor()` e limpava o DOM, reinicializando o `ForceGraph3D`, resetando a câmera e quebrando o timer do duplo clique.
+    - **Desacoplamento Completo com Refs**: O estado reativo volátil (`selectedNode`, `showHeatmap`, `showParticles`, `activeLens`, `tensorHighlight`, `currentScope`) foi desacoplado em `useRef`s dedicados.
+    - `createNodeObject` tornou-se 100% estável (`useCallback(..., [])`), eliminando qualquer gatilho indevido de recriação do grafo.
+  - **Cursor de Seleção 3D em Cena (Instantâneo a 60 FPS)**:
+    - Implementado `selectionGroupRef` diretamente na cena Three.js: anel interno luminoso ciano (`RingGeometry`), anel externo com retículo e cilindro de feixe vertical translúcido.
+    - Quando o usuário clica em qualquer nó, um `useEffect([selectedNode])` ultraleve atualiza a posição do cursor em 0ms (`selGroup.position.set(x, y, z)`) e adiciona a etiqueta ciano de alta definição, **sem tocar no canvas nem reconstruir a geometria**.
+  - **Separação Clara de Clique Simples, Foco de Câmera e Duplo-Clique**:
+    - **Clique Simples**: Aciona imediatamente `onSelectNode(node)` abrindo o painel de detalhes no milissegundo zero; inicia um debounce suave de 220ms antes de disparar `focusOnNode(node)`.
+    - **Duplo-Clique**: Se um segundo clique for registrado no mesmo nó em menos de 450ms, cancela a transição de câmera pendente e executa imediatamente `onEnterScope(node.id)`, garantindo drill-down confiável em diretórios, arquivos e commits.
+  - **Ponto de Foco e Órbita nos Prismas (`focusOnPrism`)**:
+    - Implementado cálculo dinâmico do centróide geométrico $C = (C_x, C_y, C_z)$ e dimensões $W, H, D$ (com suporte às escalas do usuário).
+    - Distância de enquadramento calibrada proporcionalmente ao volume do prisma: $D_{frame} = \max(W, H, D) \times 1.38$, preservando a orientação orbital do usuário e garantindo elevação adequada para visualização dos andares.
+    - **OrbitControls Target travado no Prisma**: Ao focar no prisma, `controls.target = C`, garantindo que o zoom com scroll do mouse e a rotação ocorram naturalmente em torno do centro do prisma, sem desvios para o centro do mundo.
+  - **Seleção e Enquadramento de Regiões Arquiteturais**:
+    - Substituído o filtro destrutivo de nós (`selectedRegionFilter`) pelo conceito espacial contínuo `focusedRegion`. Todos os nós e regiões permanecem presentes na cena 3D para preservar a continuidade espacial.
+    - O prisma focado recebe realce luminoso com bordas destacadas (`opacity: 0.75`), enquanto os prismas secundários suavizam discretamente (`opacity: 0.08`).
+    - Clicar nos botões de território na barra inferior agora enquadra a câmera diretamente no prisma correspondente (`handleTerritoryClick`).
+    - **Raycaster em Sprites de Cabeçalho**: Clicar no rótulo billboard 3D de qualquer prisma na cena reconhece o clique e enquadra o prisma imediatamente.
+    - **Visão Geral Macro (`focusOnMacro`)**: Ação para restaurar suavemente a câmera para o enquadramento isométrico geral, redefinindo `controls.target = (0, 0, 0)` e acionando `zoomToFit`.
+  - **Validação**:
+    - Frontend: Compilação de produção Vite (`npm run build`) concluída com 0 erros em 19.16s.
+    - Backend: Suite completa de testes aprovada (**34/34 testes passando no pytest em 10.22s**).
 
+- [x] **Sprint Visão Macro 3D — Camadas Internas e Navegação Global dos Prismas**:
+  - **Representação Visual das Camadas Arquiteturais nos Prismas**:
+    - **Colunas Estruturais Verticais (Neon Struts)**: Cada prisma agora possui 4 colunas verticais luminosas nos cantos $(x \pm hw, z \pm hd)$ estendendo-se do piso ao teto do volume, transformando as caixas em autênticos "arranha-céus de dados".
+    - **Esferas de Junção Estrutural**: Nós esféricos adicionados nos 4 cantos de cada andar nas interseções com os pilares verticais, com iluminação dinâmica sincronizada com o nível ativo.
+    - **Planos Horizontais Estratificados**: Pisos de vidro holográfico 3D (`PlaneGeometry`) com malha blueprint (`GridHelper`) e contornos perimetrais com opacidade seletiva, comunicando profundidade física real.
+    - **Halo Radiante do Nível Ativo**: Ao ativar uma camada, o piso correspondente recebe um anel perimetral ciano brilhante (`#38bdf8`) e os nós do nível ganham halos circulares de base na cor da entidade.
+  - **Navegação Global Sincronizada entre Camadas (Global Strata Stepper HUD)**:
+    - Adicionado HUD flutuante cyber-glass no topo central da tela (`top-3.5 left-1/2 -translate-x-1/2`):
+      - **Botão Subir / Anterior (`↑`)**: Percorre as camadas em direção ao topo (Nível 0: Rotas/UI) ou alterna para o Panorama Global.
+      - **Seletor Segmentado Rápido**: Botões táteis `[ Todos ]`, `[ L1: Rotas ]`, `[ L2: Services ]`, `[ L3: Dados ]` para salto instantâneo para qualquer andar.
+      - **Botão Descer / Próxima (`↓`)**: Percorre as camadas em direção à base (Nível 2: Dados/Tabelas).
+      - **Sub-barra Contextual & Lookahead de Vizinhança**: Exibe título e papel arquitetural do nível ativo, acompanhado de indicadores explícitos de lookahead: `↑ Acima: [Nome] • ↓ Abaixo: [Nome]`.
+  - **Comunicação Visual das Camadas Adjacentes & Conduítes Verticais**:
+    - **Transparência Seletiva (Ghosting Sem Oclusão)**:
+      - Camada ativa: nós com intensidade emissiva máxima (`1.65`), opacidade total (`1.0`) e halo de base.
+      - Camadas vizinhas (imediatamente acima e abaixo): preservadas visíveis com opacidade reduzida (`0.28`), comunicando continuidade espacial sem poluir a cena.
+      - Camadas distantes: silhuetas translúcidas discretas (`0.10`).
+    - **Arestas de Conduíte Inter-Camadas**: Conexões que cruzam entre a camada ativa e suas camadas vizinhas (ex: rotas chamando controllers, services chamando models) são estilizadas como conduítes de dados índigo (`#818cf8`, largura 1.3) com partículas luminosas fotônicas em trânsito vertical.
+    - **Badges Dinâmicos nos Pisos**: Os sprites 3D dos andares exibem automaticamente `[ ● ATIVO ]` na camada selecionada, `[ ↑ ACIMA ]` na camada superior e `[ ↓ ABAIXO ]` na camada inferior.
+  - **Transição de Elevador Espacial Suave (`focusOnLayer`)**:
+    - Ao avançar ou retroceder entre as camadas, uma transição vertical curta da câmera ($Y_{\text{target}} = y_{\text{offset}} \times 0.40$) proporciona a sensação física de viajar entre os andares dos prismas sem deslocar os nós ou perder a orientação global.
+  - **Integração Fluida entre Visão Macro e Exploração Interna**:
+    - A camada selecionada na visão macro é armazenada em `macroLayerIndexRef`. Ao dar duplo clique e mergulhar em um nó/componente, o escopo local abre em visão completa. Ao retornar via breadcrumbs ou botão `← Voltar`, a camada previamente selecionada na visão macro é restaurada automaticamente.
+  - **Validação Automatizada**:
+    - Frontend: Compilação de produção Vite (`npm run build`) concluída com 0 erros em 27.27s (`✓ 2243 modules transformed`).
+    - Backend: Suite completa de testes aprovada (**34/34 testes passando no pytest em 12.62s**).
 
+- [x] **Sprint DNA Graph — Revelação das Camadas Internas na Visão Macro 3D (Hierarquia Real & Transição Espacial)**:
+  - **Correção Conceitual & Eliminação de Andares / Filtros Artificiais**:
+    - Removidos os filtros de andares fixos ("andares de estacionamento") e o stepper HUD global do topo (`[ Subir ] [ Todos | L1 | L2 | L3 ] [ Descer ]`).
+    - Eliminadas as prateleiras horizontais internas que fatiaram os prismas em andares arbitrários.
+    - Cada prisma territorial voltou a ser um volume 3D translúcido contínuo, límpido e futurista (`opacity: 0.025` a `0.05`), com 4 pilares verticais nos cantos e uma malha blueprint única de fundação na base ($Y = C.y - hh$), proporcionando enraizamento físico sem obstruir os grafos.
+  - **Profundidade Hierárquica Real Derivada da Estrutura do Repositório**:
+    - Backend ([`topology_engine_service.py`](file:///c:/Users/leona/ws-antigravity/dna-graph/api/app/services/topology_engine_service.py)) calcula para cada nó contêiner:
+      - `hierarchy: { has_descendants, total_files, direct_files, subdirs_count, subdirs_sample, depth_levels, symbols_count }`
+      - `is_container: True` e `metrics: { files_count, subdirs_count }`.
+    - **Nós Contêineres com Estratos Holográficos Concentricos ([`Tensor3DCanvas.jsx`](file:///c:/Users/leona/ws-antigravity/dna-graph/frontend/src/components/Tensor3DCanvas.jsx))**:
+      - **Nível 1 de Estrato**: Disco/anel wafer holográfico horizontal primário na base da esfera (`RingGeometry(radius + 0.8, radius + 1.6, 32)`).
+      - **Nível 2 de Estrato**: Anel giroscópico inclinado néon ciano (`rotation.x = Math.PI / 2.8, rotation.y = Math.PI / 5`) aceso quando o módulo contém subdiretórios ou $\ge 2$ níveis de profundidade na árvore de diretórios.
+      - **Nível 3 de Estrato**: Jaula esférica holográfica em wireframe translúcido envolvendo o nó quando há estrutura profunda ($\ge 3$ níveis de aninhamento).
+      - **Rótulo 3D Billboard Informativo**: Exibe `📁 [Nome]` com subtítulo enriquecido: `[Região] • X arqs • Y subpastas`.
+    - **Nós Folhas Limpos**: Elementos unitários ou arquivos sem filhos permanecem como esferas simples e elegantes, mantendo a visão macro desobstruída e sem ruído visual.
+  - **Pílula de Revelação Contextual na Seleção**:
+    - Ao clicar em qualquer nó, um painel contextual flutuante ultra-elegante surge no topo central da tela (`top-3.5 left-1/2 -translate-x-1/2`):
+      - Exibe ícone de pasta ou arquivo, nome do nó e contador detalhado: `📁 [Nome] • X arquivos em Y subdiretórios`.
+      - Exibe instrução direta: `Duplo-clique no nó para entrar`.
+      - Fornece botão de ação direta: `[ Mergulhar ↗ ]` que aciona `onEnterScope(node.id)`.
+  - **Transição de Profundidade Cinemática no Duplo-Clique (Dive-in Espacial)**:
+    - Ao dar duplo-clique no nó (ou clicar no botão "Mergulhar"), a câmera 3D realiza um mergulho acelerado e contínuo (~360ms) deslizando 72% em direção ao centro físico do nó selecionado antes de invocar a transição de escopo.
+    - Essa transição transmite a experiência física de mergulhar e penetrar na estrutura do grafo, substituindo a troca abrupta por um mergulho espacial contínuo.
+  - **Preservação Total da Navegação Hierárquica Recursiva**:
+    - Visão Macro $\to$ Duplo-Clique / Mergulhar $\to$ Escopo de Componente (subdiretórios/arquivos) $\to$ Duplo-Clique em Arquivo (símbolos atômicos) $\to$ Breadcrumbs (`🏠 Topologia Macro > 📁 Componente > 📄 Arquivo`) $\to$ Retorno (`Voltar`).
+    - Todos os fluxos testados e validados no navegador com 100% de estabilidade.
+  - **Validação Automatizada Completa**:
+    - Backend: **34/34 testes passando no pytest com 100% de sucesso** em 6.99s.
+    - Frontend: Compilação de produção Vite (`npm run build`) concluída com 0 erros em 21.22s (`✓ 2243 modules transformed`).
+    - Teste E2E Visual no Navegador via Browser Subagent: Gravação e 4 screenshots capturados atestando a remoção do HUD de andares, os prismas limpos, os anéis de profundidade nos nós, a pílula de seleção e a transição de mergulho/retorno.
 
+- [x] **Sprint: Revelação Raio-X Matryoshka com Movimento Orbital 60 FPS & Limpeza Visual no Ponto 0**:
+  - **Problema Abordado**: Na visão macro (Ponto 0), o usuário desejava ver que há camadas internas vivas dentro dos grafos sem entrar neles, mas sem poluição textual (como rótulos repetitivos `camada_1`, `camada_2`, `camada_3`) e com dinamismo visual orgânico (micro-grafos internos em movimento orbital contínuo).
+  - **Solução Implementada**:
+    1. **Eliminação Completa de Ruído Textual Interno**:
+       - Removidos todos os micro-sprites textuais (`camada_1`, `camada_2`, etc.) de dentro das esferas.
+       - A informação de identidade permanece limpa onde deve estar: no rótulo billboard principal abaixo do nó (`app/Livewire • 18 arqs`) e no tooltip/painel de inspeção sob demanda.
+    2. **Casca Raio-X Matryoshka Translúcida**:
+       - Cúpula de vidro suave (`SphereGeometry`, raio 4.4, `opacity: 0.24`, `DoubleSide`, `roughness: 0.15`, `depthWrite: false`) com sutil aura wireframe envolvente.
+       - Núcleo central luminoso sólido no centro `(0, 0, 0)`.
+    3. **Movimento Orbital Contínuo a 60 FPS (Micro-Universo em Rotação)**:
+       - Cada nó contêiner possui velocidades de rotação orbitais individuais e determinísticas ($V_y, V_x, V_z$) derivadas do hash do nó, evitando que todos os núcleos girem de forma mecânica idêntica.
+       - Um loop contínuo via `requestAnimationFrame` atualiza `.rotation.y` e `.rotation.x` da constelação interna a 60 FPS.
+       - Os micro-nós e os filamentos de fibra óptica laser giram em 3D ao redor do núcleo central fixo, transmitindo o efeito visual de um átomo ou sistema planetário com partículas de dados em órbita ativa dentro do domo de vidro.
+    4. **Proximidade LOD Suave**:
+       - Ao aproximar a câmera (< 390 unidades) ou selecionar o nó, a casca e o raio da órbita interna expandem suavemente (até 1.35x), ampliando o espaço e a visibilidade da rotação dos micro-nós.
+    5. **Nós Folhas Limpos**:
+       - Arquivos e símbolos unitários permanecem como esferas sólidas e puras (raio 2.0-2.4).
+  - **Validação Automatizada**:
+    - Backend: **34/34 testes passando no pytest com 100% de sucesso** em 13.87s.
+    - Frontend: Compilação Vite de produção concluída com 0 erros (`✓ built in 28.95s`, 2.243 módulos transformados).
 
+- [x] **Sprint: Animação de DNA 3D Inclinada com Entrada Perpétua de Grafos e Fluxo Contínuo**:
+  - **Dimensão Compacta e Inclinação Diagonal ([`DnaHelixCanvas.jsx`](file:///c:/Users/leona/ws-antigravity/dna-graph/frontend/src/components/DnaHelixCanvas.jsx))**:
+    - Tamanho focado no centro do canvas (540x380) com respiração ao redor.
+    - Inclinação diagonal dinâmica de ~29° ($\theta_{\text{tilt}} = -\pi/6.2$).
+  - **Síntese Perpétua e Ingestão Contínua de Grafos (Nunca Fica Parado)**:
+    - **Nós Feeder Voando do Espaço**: A todo instante, nós de grafo soltos (rotas, classes, funções, tabelas) nascem no espaço cósmico distante e voam com rastros de luz acelerando em direção ao DNA. Ao colidirem com os filamentos, explodem em fagulhas e recarregam o fluxo.
+    - **Esteira Genética Infinita**: A hélice não para após montar os primeiros nós; ela desloca-se continuamente ao longo do seu eixo inclinado em fluxo perpétuo ($s_i = (i/N + t \cdot v) \pmod 1$).
+    - Novos pares de nós são continuamente inseridos e soldados por **arestas laser que disparam e pulsam** à medida que entram no fluxo, enquanto ondas de dados viajam pelo filamento.
+    - O processo de síntese mantém-se vivo, orgânico e infinito enquanto o backend estiver processando, seja por 3 segundos ou por 1 minuto.
+  - **Rodapé de Texto Puro sem Bordas nem Fundo ([`ProcessingModal.jsx`](file:///c:/Users/leona/ws-antigravity/dna-graph/frontend/src/components/ProcessingModal.jsx))**:
+    - Eliminados contornos, caixas e fundos escuros de pílulas. Apenas o texto puro monospace flutuando com sutileza no rodapé.
+    - Ciclo dinâmico de mensagens a cada 2.4s para nunca dar a sensação de travamento em processos longos.
+  - **Resolução do Problema de Velocidade e Flicker em Navegações Rápidas**:
+    - **Desacoplamento de Navegação Local ([`App.jsx`](file:///c:/Users/leona/ws-antigravity/dna-graph/frontend/src/App.jsx))**: Removido `setIsProcessing(true)` de `handleEnterScope` e `handleInvestigateImpact`. Ao dar duplo-clique para entrar em um nó, a transição é imediata via câmera 3D sem piscar a tela de DNA.
+    - **Duração Mínima Garantida (2.4s)**: Para operações reais de síntese (`scanAndIndexProject`, `processDatabase`, `linkProject`), implementado tempo mínimo de exibição garantindo que a coreografia de chegada de nós, conexão de arestas e desdobramento (Big Bang) seja sempre visualizada em sua plenitude sem cortes abruptos.
+  - **Validação Automatizada**:
+    - Backend: **34/34 testes passando no pytest com 100% de sucesso** em 7.11s.
+    - Frontend: Compilação de produção Vite (`npm run build`) concluída com 0 erros em 15.16s (`✓ 2244 modules transformed`).
 
+- [x] **Sprint: Construção Progressiva do DNA 3D (Do Vazio até 100% nos Segundos Finais)**:
+  - **Problema Abordado**: A animação anterior já exibia o DNA completamente montado desde o primeiro instante ("o dna já está pronto na tela, quero a animação de construção, ver a construção do dna e só concluir poucos segundos antes de terminar").
+  - **Solução Implementada no [`DnaHelixCanvas.jsx`](file:///c:/Users/leona/ws-antigravity/dna-graph/frontend/src/components/DnaHelixCanvas.jsx) e [`ProcessingModal.jsx`](file:///c:/Users/leona/ws-antigravity/dna-graph/frontend/src/components/ProcessingModal.jsx)**:
+    1. **Início a Partir do Vazio Cósmico (0% de DNA Pronto no Frame 0)**:
+       - No momento em que o loading abre, a tela está **completamente vazia** de DNA — apenas poeira estelar suave no espaço escuro.
+       - Imediatamente, múltiplos clusters de nós e arestas de grafo iniciam voo convergente em direção à zona inicial da hélice.
+    2. **Construção Visível Par a Par & Extrusão das Fitas 3D**:
+       - À medida que os grafos chegam e acoplam, cada par de bases ($0$ a $24$) é fisicamente montado em tempo real:
+         - Os nós voam de suas órbitas para o ponto exato da hélice.
+         - Arestas laser disparam entre o Filamento A e B com centelhas no centro.
+         - As fitas helicais contínuas (Backbone ribbons) são extrudadas e crescem progressivamente para a frente, lideradas por uma centelha de fusão na ponta de solda.
+       - A estrutura gira continuamente em 3D ao longo de seu eixo durante toda a construção.
+    3. **Conclusão nos Segundos Finais (`isFinishing`)**:
+       - Enquanto o processamento ocorre, a montagem avança gradualmente até ~85% (sem nunca atingir 100% prematuramente).
+       - Quando o backend conclui sua operação, o estado `isFinishing` é acionado:
+         - Os pares finais restantes fecham rapidamente até 100%.
+         - Uma onda de choque de compilação percorre a hélice completa de ponta a ponta, iluminando o genoma completo.
+         - O DNA completo gira em sincronia por ~1s exibindo o resultado ("Genoma sintetizado com sucesso!").
+         - Desdobramento suave via Big Bang e revelação do espaço 3D.
+  - **Validação Automatizada**:
+    - Backend: **34/34 testes passando no pytest com 100% de sucesso**.
+    - Frontend: Compilação Vite de produção concluída com 0 erros (`✓ built in 14.10s`, 2.244 módulos transformados).
+
+- [x] **Sprint: Ciclo Cognitivo Iterativo — Aprendizado Progressivo por Regiões Topológicas (Fase 5)**:
+  - **Especificação Arquitetural**: Registrada em [`plan/ciclo_cognitivo_iterativo.md`](file:///c:/Users/leona/ws-antigravity/dna-graph/plan/ciclo_cognitivo_iterativo.md) com base em [`ideia.md`](file:///c:/Users/leona/ws-antigravity/dna-graph/ideia.md).
+  - **Premissa Central**: A compreensão de software não é uma operação única (leitura estática -> texto -> declara que aprendeu), mas sim construída progressivamente por meio de ciclos de investigação, questionamento, validação e consolidação do conhecimento por regiões reais da topologia.
+  - **Persistência Atômica no SQLite ([`sqlite_index_service.py`](file:///c:/Users/leona/ws-antigravity/dna-graph/api/app/services/sqlite_index_service.py))**:
+    - `cognitive_cycles`: Controle de ciclo investigativo com orçamento (`max_rounds`, `budget_tokens`), status (`in_progress`, `completed`, `partial`, `blocked`, `budget_exhausted`).
+    - `cognitive_rounds`: Trilha de auditoria completa da rodada com `objective`, `questions_json`, `evidences_json`, `understanding_json`, `evaluation_json`, `new_questions_json`, `decision`, `decision_reason`, `tokens_used` e `duration_ms`.
+    - `cognitive_questions`: Banco de perguntas de investigação com ciclo de vida (`pending`, `in_progress`, `answered`, `blocked`, `discarded`).
+    - `cognitive_regions_knowledge`: Memória viva consolidada por região em Markdown estruturado e sincronizado no SQLite.
+  - **Motor do Ciclo com as 4 Responsabilidades e 7 Etapas ([`iterative_cognitive_service.py`](file:///c:/Users/leona/ws-antigravity/dna-graph/api/app/services/iterative_cognitive_service.py))**:
+    - **Etapa 1 (Definir Objetivo)**: Metas específicas e avaliáveis por região topológica.
+    - **Etapa 2 (Coletar Evidências)**: Consulta cirúrgica ao SQLite (símbolos, chamadas, fluxo tensorial, acoplamento Git, persistência) sem varredura indiscriminada do repositório.
+    - **Etapa 3 (Compreensão Provisória)**: Segregação estrita em `[Fato observável]`, `[Documentado]`, `[Inferência IA]` e `[Desconhecido]`.
+    - **Etapa 4 (Auto-Avaliação Crítica)**: Verificação de cobertura, contradições, lacunas impeditivas e pontuação de progresso real.
+    - **Etapa 5 (Formular Novas Perguntas)**: Deduplicação e formulação de perguntas priorizadas nascidas das lacunas da rodada.
+    - **Etapa 6 (Decisão de Continuidade)**: Coordenador avalia critérios de parada (`continue`, `consolidate`, `stop_limit`, `stop_blocked`).
+    - **Etapa 7 (Consolidação Incremental)**: Geração de documentos Markdown Obsidian-ready em `.dna-graph/regions/{slug}.md` e persistência no banco.
+  - **Endpoints REST na API FastAPI ([`databases.py`](file:///c:/Users/leona/ws-antigravity/dna-graph/api/app/api/routes/databases.py))**:
+    - `POST /databases/{id}/cognitive/cycle/start`
+    - `POST /databases/{id}/cognitive/cycle/{cycle_id}/step`
+    - `POST /databases/{id}/cognitive/cycle/{cycle_id}/run-to-completion`
+    - `GET /databases/{id}/cognitive/cycle/{cycle_id}`
+    - `GET /databases/{id}/cognitive/regions/{region_id}/knowledge`
+    - `GET /databases/{id}/cognitive/regions`
+  - **Componente Interativo no Frontend ([`CognitiveRegionLearningCard.jsx`](file:///c:/Users/leona/ws-antigravity/dna-graph/frontend/src/components/CognitiveRegionLearningCard.jsx) e [`DetailsPanel.jsx`](file:///c:/Users/leona/ws-antigravity/dna-graph/frontend/src/components/DetailsPanel.jsx))**:
+    - Card "Mente Cognitiva" no painel lateral ao selecionar qualquer nó ou componente.
+    - Exibição de maturidade cognitiva (`initial`, `investigating`, `consolidated`).
+    - Visualização segregada: Fatos Observáveis, Inferências IA, Lacunas & Desconhecido e Histórico de Rodadas.
+    - Botões interativos para disparar ciclos cognitivos ou executar até a conclusão.
+  - **Validação Automatizada Completa**:
+    - Backend: **39/39 testes passando no pytest com 100% de sucesso** em `test_iterative_cognitive_service.py`, `test_cognitive_agents.py`, `test_sqlite_index_service.py`, `test_git_analyzer_service.py` e `test_topology_engine.py`.
+    - Frontend: Compilação de produção Vite (`npm run build`) concluída com 0 erros (`✓ built in 25.19s`, 2.245 módulos transformados).
+  - **Correção e Blindagem de Isolamento do Projeto Ativo**:
+    - Identificada e resolvida poluição de `.cache/target_project.txt` que ocorria durante a execução de testes automatizados (`test_cognitive_endpoints_api`).
+    - Adicionado parâmetro `persist=False` em `settings.set_target_project_path()` e bloco `try...finally:` para proteger o ambiente local de testes.
+    - Implementada validação resiliente em `settings.get_target_project_path()` (com fallback automático se diretório não existir).
+    - `POST /databases/scan-index` agora valida a existência do diretório e converte erros de integridade em HTTP 400 descritivo em vez de 500.
+    - `DELETE /databases/{id}` agora limpa do banco SQLite e atualiza automaticamente o projeto ativo para o próximo repositório válido.
+    - Projeto ativo restaurado com sucesso para `C:\Users\leona\ws-tria\inspectflow\inspecflow_ai` e reindexação validada com sucesso (200 OK).
+  - **Auditoria Cognitiva & Plano Mestre de Arquitetura Universal**:
+    - Auditoria detalhada documentada em [`plan/auditoria_cognitiva_inspecflow.md`](file:///c:/Users/leona/ws-antigravity/dna-graph/plan/auditoria_cognitiva_inspecflow.md).
+    - Plano Mestre Universal e Agnóstico documentado em [`plan/plano_correcao_mente_cognitiva.md`](file:///c:/Users/leona/ws-antigravity/dna-graph/plan/plano_correcao_mente_cognitiva.md).
+    - **Regra de Ouro da Amnésia de Domínio**: Nenhuma string ou conceito específico de projeto entra no código (`api/app/`). O InspecFlow AI atua puramente como gabarito de validação cega.
+    - **Arquitetura em 3 Camadas**:
+      1. *Sensor AST Neutro*: Extrai apenas relações gramaticais puras (`inherits`, `implements`, `uses_trait`, `imports`, `calls`, morfologia).
+      2. *Perfis Declarativos de Framework (`profiles/*.json`)*: Desacopla regex de rotas e migrações para arquivos externos orientados a manifestos.
+      3. *Semântica Emergente*: Papéis por morfologia/centralidade, Bounded Contexts por Community Detection (Louvain) no grafo relacional SQLite, Late Naming via LLM/TF-IDF e catálogo declarativo de capacidades (`capabilities.json`).

@@ -84,6 +84,7 @@ class TopologyEngineService:
             return {
                 "region": "database",
                 "label": "Persistência & Dados",
+                "role_description": "Persistência, Esquemas, Migrações e Dados",
                 "color": "#f59e0b",
                 "centroid": {"x": 0, "y": -400, "z": -150}
             }
@@ -95,6 +96,7 @@ class TopologyEngineService:
             return {
                 "region": "qa",
                 "label": "Testes & QA",
+                "role_description": "Testes Automatizados, Cobertura e Qualidade",
                 "color": "#ec4899",
                 "centroid": {"x": 0, "y": 0, "z": 380}
             }
@@ -108,6 +110,7 @@ class TopologyEngineService:
             return {
                 "region": "frontend",
                 "label": "Frontend & UI",
+                "role_description": "Apresentação, Interfaces e Componentes Visuais",
                 "color": "#38bdf8",
                 "centroid": {"x": -450, "y": 0, "z": 0}
             }
@@ -120,6 +123,7 @@ class TopologyEngineService:
             return {
                 "region": "infra",
                 "label": "Infra & Config",
+                "role_description": "Configurações, CI/CD, Scripts e Infraestrutura",
                 "color": "#94a3b8",
                 "centroid": {"x": 0, "y": 420, "z": 100}
             }
@@ -128,21 +132,22 @@ class TopologyEngineService:
         return {
             "region": "backend",
             "label": "Backend & Regras",
+            "role_description": "Domínio, Serviços e Regras de Negócio",
             "color": "#10b981",
             "centroid": {"x": 450, "y": 0, "z": 0}
         }
 
-    @staticmethod
-    def classify_level(
+    @classmethod
+    def classify_level_with_confidence(
+        cls,
         rel_path: str,
         region: str = "backend",
         file_type: Optional[str] = None
-    ) -> int:
+    ) -> Tuple[int, bool]:
         """
-        Determina o nível/andar arquitetural vertical (0 = Topo, 1 = Intermediário, 2 = Base):
-        - Nível 0: Portas de entrada, Rotas, Telas/Views principais, Schemas raiz, E2E.
-        - Nível 1: Controllers, Services, Handlers, Middleware, Componentes reusáveis, Feature tests.
-        - Nível 2: Models, Repositories, Schemas de dados, Migrations, Tabelas, Utils, Unit tests.
+        Determina o nível/andar arquitetural vertical (0 = Topo, 1 = Intermediário, 2 = Base)
+        e retorna (level, is_classified). Se não houver correspondência com segurança,
+        retorna (1, False), significando 'Não classificado' no plano neutro sem atribuição arbitrária.
         """
         p = rel_path.replace("\\", "/").strip("/").lower()
         parts = p.split("/")
@@ -153,50 +158,66 @@ class TopologyEngineService:
         if "route" in p or "routes" in parts or p.endswith("web.php") or p.endswith("api.php") or \
            p in ("routes/web.php", "routes/api.php", "app.blade.php", "index.html", "app.tsx", "main.ts", "main.py") or \
            "layout" in p or "pages" in parts or ("views" in parts and ("index" in filename or "home" in filename)):
-            return 0
+            return 0, True
 
         # Região: Frontend
         if region == "frontend":
             if "views" in parts or "pages" in parts or "templates" in parts:
-                return 0
+                return 0, True
             if "components" in parts or "partials" in parts or "widgets" in parts:
-                return 1
-            return 2
+                return 1, True
+            if "assets" in parts or "styles" in parts or "css" in parts:
+                return 2, True
+            return 1, False
 
         # Região: Database
         if region == "database":
             if "migrations" in parts or "schemas" in parts:
-                return 0
+                return 0, True
             if "seeders" in parts or "factories" in parts or file_type == "table":
-                return 1
-            return 2
+                return 1, True
+            if "models" in parts or "entities" in parts:
+                return 2, True
+            return 1, False
 
         # Região: QA / Testes
         if region == "qa":
             if "e2e" in parts or "cypress" in parts:
-                return 0
+                return 0, True
             if "feature" in parts or "integration" in parts:
-                return 1
-            return 2
+                return 1, True
+            if "unit" in parts:
+                return 2, True
+            return 1, False
 
         # Região: Infra
         if region == "infra":
             if p in ("package.json", "composer.json", "dockerfile", "docker-compose.yml", ".env") or first_part.startswith("."):
-                return 0
+                return 0, True
             if "config" in parts:
-                return 1
-            return 2
+                return 1, True
+            return 2, True
 
         # Região: Backend (Default)
         if "controller" in p or "controllers" in parts or "handler" in p or "handlers" in parts or "resolver" in p:
-            return 0
+            return 0, True
         if "service" in p or "services" in parts or "middleware" in parts or "job" in p or "jobs" in parts or "listener" in parts:
-            return 1
+            return 1, True
         if "model" in p or "models" in parts or "entity" in parts or "entities" in parts or "repository" in parts or "repositories" in parts:
-            return 2
+            return 2, True
 
-        depth = max(0, len(parts) - 2)
-        return min(2, depth)
+        # Se não houver correspondência semântica segura, permanece não classificado no plano neutro (1)
+        return 1, False
+
+    @classmethod
+    def classify_level(
+        cls,
+        rel_path: str,
+        region: str = "backend",
+        file_type: Optional[str] = None
+    ) -> int:
+        lvl, _ = cls.classify_level_with_confidence(rel_path, region, file_type)
+        return lvl
 
     @staticmethod
     def get_scope_level_definitions(scope_type: str = "macro") -> List[Dict[str, Any]]:
@@ -318,40 +339,55 @@ class TopologyEngineService:
             ]
 
     @staticmethod
-    def classify_component_file_level(rel_path: str, file_type: Optional[str] = None) -> int:
+    def classify_component_file_level_with_confidence(rel_path: str, file_type: Optional[str] = None) -> Tuple[int, bool]:
         """
         Classifica o nível do arquivo dentro do escopo de componente/diretório:
         - Level 0: Subcomponentes / Submódulos (ou entry points como index/main)
         - Level 1: Serviços Centrais / Arquivos de Lógica
         - Level 2: Contratos, Interfaces, Traits, Helpers, DTOs e Configs
+        Se não houver padrão claro, retorna (1, False), significando plano neutro não classificado.
         """
         p = rel_path.replace("\\", "/").strip("/").lower()
         stem = Path(p).stem.lower()
 
         if stem in ("index", "main", "entry", "router", "routes"):
-            return 0
+            return 0, True
 
         if any(k in stem for k in ("contract", "interface", "trait", "helper", "util", "dto", "type", "enum", "config", "schema")):
-            return 2
+            return 2, True
 
-        return 1
+        if any(k in stem for k in ("service", "controller", "handler", "manager", "logic", "action", "job", "listener", "process")):
+            return 1, True
+
+        return 1, False
+
+    @classmethod
+    def classify_component_file_level(cls, rel_path: str, file_type: Optional[str] = None) -> int:
+        lvl, _ = cls.classify_component_file_level_with_confidence(rel_path, file_type)
+        return lvl
 
     @staticmethod
-    def classify_symbol_level(symbol_type: Optional[str]) -> int:
+    def classify_symbol_level_with_confidence(symbol_type: Optional[str]) -> Tuple[int, bool]:
         """
         Classifica o nível do símbolo sintático dentro do escopo atômico de arquivo (Micro):
         - Level 0: Classe Principal, Interfaces, Traits, Herança e Estruturas
         - Level 1: Métodos, Funções, Handlers, Ações e Construtores
         - Level 2: Variáveis, Propriedades, Parâmetros, DTOs, Tabelas e Schemas
+        Se o tipo de símbolo for desconhecido, retorna (1, False).
         """
         stype = (symbol_type or "").lower()
         if stype in ("class", "interface", "trait", "struct", "enum", "module", "route", "endpoint"):
-            return 0
+            return 0, True
         elif stype in ("method", "function", "handler", "action", "constructor", "operation"):
-            return 1
+            return 1, True
         elif stype in ("variable", "property", "field", "parameter", "dto", "state", "table", "model", "schema", "entity"):
-            return 2
-        return 1
+            return 2, True
+        return 1, False
+
+    @classmethod
+    def classify_symbol_level(cls, symbol_type: Optional[str]) -> int:
+        lvl, _ = cls.classify_symbol_level_with_confidence(symbol_type)
+        return lvl
 
     @classmethod
     def compute_territorial_bounding_boxes(
@@ -394,6 +430,7 @@ class TopologyEngineService:
             default_info = cls.classify_region(f"{reg_id}/sample")
             color = sample_node.get("region_color") if sample_node else default_info["color"]
             label = sample_node.get("region_label") if sample_node else default_info["label"]
+            role_description = (sample_node.get("region_role") if sample_node else None) or default_info.get("role_description", "")
             centroid = sample_node.get("region_centroid") if sample_node else default_info["centroid"]
 
             node_count = len(reg_nodes)
@@ -418,6 +455,7 @@ class TopologyEngineService:
             boxes.append({
                 "id": reg_id,
                 "label": label,
+                "role_description": role_description,
                 "color": color,
                 "centroid": centroid,
                 "dimensions": {
@@ -662,18 +700,65 @@ class TopologyEngineService:
                     risk_lvl = "medium"
 
                 region_info = self.classify_region(label)
-                comp_level = min((f.get("level", 0) for f in f_list), default=0)
+                comp_level, is_classified = self.classify_level_with_confidence(label, region_info["region"])
+                if not is_classified and f_list:
+                    classified_file_levels = []
+                    for f in f_list:
+                        lvl, fl_is_c = self.classify_level_with_confidence(f["relative_path"], region_info["region"], f.get("file_type"))
+                        if fl_is_c:
+                            classified_file_levels.append(lvl)
+                    if classified_file_levels:
+                        comp_level = min(classified_file_levels)
+                        is_classified = True
+
+                macro_levels = {defn["level"]: defn for defn in self.get_scope_level_definitions("macro")}
+                arch_role = macro_levels.get(comp_level, {}).get("label", "Não classificado") if is_classified else "Não classificado"
+
+                # Calcula a profundidade hierárquica real dos arquivos contidos neste componente
+                comp_prefix = comp_id[len("comp:"):].strip("/") if comp_id.startswith("comp:") else comp_id.strip("/")
+                sub_dirs = set()
+                direct_files = 0
+                max_depth = 1
+
+                for f in f_list:
+                    rel = f["relative_path"].replace("\\", "/").strip("/")
+                    if comp_prefix and rel.startswith(comp_prefix + "/"):
+                        sub_rel = rel[len(comp_prefix) + 1:]
+                    else:
+                        sub_rel = rel
+                    parts = sub_rel.split("/")
+                    if len(parts) > 1:
+                        sub_dirs.add(parts[0])
+                        max_depth = max(max_depth, len(parts))
+                    else:
+                        direct_files += 1
+
+                hierarchy_info = {
+                    "has_descendants": len(f_list) > 0,
+                    "total_files": len(f_list),
+                    "direct_files": direct_files,
+                    "subdirs_count": len(sub_dirs),
+                    "subdirs_sample": sorted(list(sub_dirs))[:6],
+                    "files_sample": [Path(f["relative_path"]).name for f in f_list[:6]],
+                    "depth_levels": max_depth + (1 if tot_symbols > 0 else 0),
+                    "symbols_count": tot_symbols
+                }
+
                 nodes.append({
                     "id": comp_id,
                     "name": label,
                     "label": label,
                     "type": "structural_component",
                     "level": comp_level,
+                    "is_unclassified": not is_classified,
+                    "architectural_role": arch_role,
                     "box_id": region_info["region"],
                     "is_container": True,
+                    "hierarchy": hierarchy_info,
                     "status": "completed",
                     "region": region_info["region"],
                     "region_label": region_info["label"],
+                    "region_role": region_info.get("role_description", ""),
                     "region_color": region_info["color"],
                     "region_centroid": region_info["centroid"],
                     "metrics": {
@@ -851,22 +936,28 @@ class TopologyEngineService:
 
             nodes: List[Dict[str, Any]] = []
 
+            comp_levels = {defn["level"]: defn for defn in self.get_scope_level_definitions("component")}
+
             # 1. Arquivos diretos
             for f in direct_files:
                 f_id_str = f"file:{f['relative_path']}"
                 filename = Path(f["relative_path"]).name
                 r_info = self.classify_region(f["relative_path"])
-                file_lvl = self.classify_component_file_level(f["relative_path"], f.get("file_type"))
+                file_lvl, is_classified = self.classify_component_file_level_with_confidence(f["relative_path"], f.get("file_type"))
+                arch_role = comp_levels.get(file_lvl, {}).get("label", "Não classificado") if is_classified else "Não classificado"
                 nodes.append({
                     "id": f_id_str,
                     "name": filename,
                     "label": filename,
                     "type": "file",
                     "level": file_lvl,
+                    "is_unclassified": not is_classified,
+                    "architectural_role": arch_role,
                     "box_id": r_info["region"],
                     "status": "completed",
                     "region": r_info["region"],
                     "region_label": r_info["label"],
+                    "region_role": r_info.get("role_description", ""),
                     "region_color": r_info["color"],
                     "region_centroid": r_info["centroid"],
                     "metadata": {
@@ -896,15 +987,49 @@ class TopologyEngineService:
                     c_risk = "low"
 
                 r_info = self.classify_region(sub_comp_id[5:])
+                arch_role = comp_levels[0]["label"]
+
+                sub_prefix = sub_comp_id[5:].strip("/")
+                s_sub_dirs = set()
+                s_direct_files = 0
+                s_max_depth = 1
+                for sf in s_files:
+                    s_rel = sf["relative_path"].replace("\\", "/").strip("/")
+                    if sub_prefix and s_rel.startswith(sub_prefix + "/"):
+                        s_sub_rel = s_rel[len(sub_prefix) + 1:]
+                    else:
+                        s_sub_rel = s_rel
+                    s_parts = s_sub_rel.split("/")
+                    if len(s_parts) > 1:
+                        s_sub_dirs.add(s_parts[0])
+                        s_max_depth = max(s_max_depth, len(s_parts))
+                    else:
+                        s_direct_files += 1
+
+                s_hierarchy = {
+                    "has_descendants": len(s_files) > 0,
+                    "total_files": len(s_files),
+                    "direct_files": s_direct_files,
+                    "subdirs_count": len(s_sub_dirs),
+                    "subdirs_sample": sorted(list(s_sub_dirs))[:6],
+                    "files_sample": [Path(f["relative_path"]).name for f in s_files[:6]],
+                    "depth_levels": s_max_depth
+                }
+
                 nodes.append({
                     "id": sub_comp_id,
                     "name": sub_dir_name,
                     "label": f"{sub_dir_name} ({len(s_files)})",
                     "type": "structural_component",
                     "level": 0,
+                    "is_unclassified": False,
+                    "architectural_role": arch_role,
+                    "is_container": True,
+                    "hierarchy": s_hierarchy,
                     "status": "completed",
                     "region": r_info["region"],
                     "region_label": r_info["label"],
+                    "region_role": r_info.get("role_description", ""),
                     "region_color": r_info["color"],
                     "region_centroid": r_info["centroid"],
                     "description": f"Subdiretório: {sub_comp_id[5:]} ({len(s_files)} arquivos)",
@@ -1059,6 +1184,8 @@ class TopologyEngineService:
             symbol_id_to_node_id: Dict[int, str] = {}
             symbol_name_to_node_id: Dict[str, str] = {}
 
+            file_levels = {defn["level"]: defn for defn in self.get_scope_level_definitions("file")}
+
             if symbols:
                 for s in symbols:
                     stype = s["symbol_type"]
@@ -1067,7 +1194,8 @@ class TopologyEngineService:
                     symbol_id_to_node_id[s["id"]] = s_id_str
                     symbol_name_to_node_id[name] = s_id_str
 
-                    sym_level = self.classify_symbol_level(stype)
+                    sym_level, is_sym_c = self.classify_symbol_level_with_confidence(stype)
+                    arch_role = file_levels.get(sym_level, {}).get("label", "Não classificado") if is_sym_c else "Não classificado"
 
                     lines_count = (s["line_end"] - s["line_start"] + 1) if (s["line_start"] and s["line_end"]) else 0
                     nodes.append({
@@ -1084,9 +1212,12 @@ class TopologyEngineService:
                         "line_start": s["line_start"],
                         "line_end": s["line_end"],
                         "level": sym_level,
+                        "is_unclassified": not is_sym_c,
+                        "architectural_role": arch_role,
                         "status": "completed",
                         "region": file_reg,
                         "region_label": file_region_info["label"],
+                        "region_role": file_region_info.get("role_description", ""),
                         "region_color": file_region_info["color"],
                         "region_centroid": file_region_info["centroid"],
                         "box_id": file_reg,
@@ -1097,6 +1228,8 @@ class TopologyEngineService:
                         }
                     })
             else:
+                f_lvl, is_f_c = self.classify_level_with_confidence(clean_path, file_reg, file_rec.get("file_type"))
+                arch_role = file_levels.get(f_lvl, {}).get("label", "Não classificado") if is_f_c else "Não classificado"
                 nodes.append({
                     "id": f"file:{clean_path}",
                     "name": Path(clean_path).name,
@@ -1106,10 +1239,13 @@ class TopologyEngineService:
                     "is_atomic": False,
                     "parent_id": None,
                     "file_path": clean_path,
-                    "level": file_rec.get("level", 0),
+                    "level": f_lvl,
+                    "is_unclassified": not is_f_c,
+                    "architectural_role": arch_role,
                     "status": "completed",
                     "region": file_reg,
                     "region_label": file_region_info["label"],
+                    "region_role": file_region_info.get("role_description", ""),
                     "region_color": file_region_info["color"],
                     "region_centroid": file_region_info["centroid"],
                     "box_id": file_reg,
@@ -1364,10 +1500,13 @@ class TopologyEngineService:
                 "type": "commit",
                 "isCommit": 1,
                 "level": 0,
+                "is_unclassified": False,
+                "architectural_role": "Commit (Nave-Mãe)",
                 "status": "completed",
                 "description": message or "",
                 "region": "cross_region",
                 "region_label": "Temporal (Commit)",
+                "region_role": "Ponto de Origem Temporal das Modificações",
                 "region_color": "#a855f7",
                 "region_centroid": {"x": 0, "y": 0, "z": 200},
                 "metadata": {
@@ -1404,10 +1543,13 @@ class TopologyEngineService:
                     "label": Path(rp).name,
                     "type": "file",
                     "level": file_lvl,
+                    "is_unclassified": False,
+                    "architectural_role": "Arquivos Impactados",
                     "box_id": r_info["region"],
                     "status": "completed",
                     "region": r_info["region"],
                     "region_label": r_info["label"],
+                    "region_role": r_info.get("role_description", ""),
                     "region_color": r_info["color"],
                     "region_centroid": r_info["centroid"],
                     "description": f"{rp} (+{r['lines_added']}/-{r['lines_deleted']})",

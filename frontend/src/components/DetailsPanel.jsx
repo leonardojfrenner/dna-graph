@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { StatusBadge } from './StatusBadge';
 import { TensorFlowPanel } from './TensorFlowPanel';
 import { CognitiveMemoryPanel } from './CognitiveMemoryPanel';
+import { CognitiveRegionLearningCard } from './CognitiveRegionLearningCard';
 import {
   X,
   Layers,
@@ -519,6 +520,9 @@ export const DetailsPanel = ({
           )}
         </div>
       )}
+
+      {/* Ciclo Cognitivo Iterativo: Aprendizado Progressivo por Região (Fase 5) */}
+      <CognitiveRegionLearningCard selectedNode={selectedNode} activeDatabaseId={activeDatabaseId} />
 
       {/* Git Churn & Heatmap Card */}
       {selectedNode.metadata && (selectedNode.metadata.commit_count || selectedNode.metadata.risk_level) && (

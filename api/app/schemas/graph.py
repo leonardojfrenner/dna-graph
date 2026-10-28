@@ -25,7 +25,10 @@ class Node(BaseModel):
     line_start: Optional[int] = None
     line_end: Optional[int] = None
     is_atomic: Optional[bool] = False
+    is_container: Optional[bool] = False
     is_ghost: Optional[bool] = False
+    hierarchy: Optional[Dict[str, Any]] = None
+    metrics: Optional[Dict[str, Any]] = Field(default_factory=dict)
     x: Optional[float] = None
     y: Optional[float] = None
     z: Optional[float] = None
@@ -204,5 +207,64 @@ class CognitiveLayerContentResponse(BaseModel):
     body: str
     full_content: str
     wiki_links: List[str] = Field(default_factory=list)
+
+# Schemas do Ciclo Cognitivo Iterativo (Fase 5 - Mente Cognitiva Universal)
+class CognitiveCycleStartRequest(BaseModel):
+    region_id: str
+    region_name: Optional[str] = None
+    objective: Optional[str] = None
+    max_rounds: int = 3
+    budget_tokens: int = 16000
+
+class CognitiveCycleResponse(BaseModel):
+    id: str
+    project_id: str
+    region_id: str
+    region_name: str
+    objective: str
+    status: str
+    current_round: int
+    max_rounds: int
+    budget_tokens: int
+    tokens_used: int
+    created_at: Optional[str] = None
+    updated_at: Optional[str] = None
+
+class CognitiveRoundResponse(BaseModel):
+    id: str
+    cycle_id: str
+    round_number: int
+    objective: str
+    questions: List[str] = Field(default_factory=list)
+    evidences: List[Dict[str, Any]] = Field(default_factory=list)
+    understanding: Dict[str, Any] = Field(default_factory=dict)
+    evaluation: Dict[str, Any] = Field(default_factory=dict)
+    new_questions: List[str] = Field(default_factory=list)
+    decision: str
+    decision_reason: str
+    tokens_used: int = 0
+    duration_ms: int = 0
+
+class CognitiveCycleDetailResponse(BaseModel):
+    cycle: Dict[str, Any]
+    rounds: List[Dict[str, Any]] = Field(default_factory=list)
+    questions: List[Dict[str, Any]] = Field(default_factory=list)
+    knowledge: Optional[Dict[str, Any]] = None
+
+class CognitiveRegionKnowledgeResponse(BaseModel):
+    project_id: str
+    region_id: str
+    region_name: str
+    summary: str
+    consolidated_markdown: str
+    facts: List[str] = Field(default_factory=list)
+    inferences: List[str] = Field(default_factory=list)
+    unknown: List[str] = Field(default_factory=list)
+    open_questions: List[str] = Field(default_factory=list)
+    last_cycle_id: Optional[str] = None
+    rounds_count: int = 0
+    maturity_level: str = "initial"
+    updated_at: Optional[str] = None
+
 
 

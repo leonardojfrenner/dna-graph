@@ -50,12 +50,6 @@ const KNOWN_REGION_PALETTE = {
   cross_region: '#a855f7' // Violet
 };
 
-export const DEFAULT_MACRO_LEVELS = [
-  { level: 0, label: "Andar 1: Rotas & Telas", short_label: "Rotas/UI", y_offset: 110, color: "#38bdf8", description: "Rotas de API/Web, Views e Entry Points" },
-  { level: 1, label: "Andar 2: Services & Regras", short_label: "Regras/Services", y_offset: 0, color: "#10b981", description: "Controllers, Services, Handlers e Domínio" },
-  { level: 2, label: "Andar 3: Dados & Persistência", short_label: "Dados/Tabelas", y_offset: -110, color: "#f59e0b", description: "Models, Tabelas, Migrações e Schemas" }
-];
-
 export const resolveColor = (key, customColor = null) => {
   if (customColor) return customColor;
   if (!key) return '#10b981';
@@ -91,6 +85,7 @@ export const Tensor3DCanvas = ({
   const boxesGroupRef = useRef(null);
   const cornerHandlesRef = useRef([]);
   const headerSpritesRef = useRef([]);
+  const levelSpritesRef = useRef([]);
   const hoveredHandleRef = useRef(null);
   const isDraggingHandleRef = useRef(false);
   const dragHandleStateRef = useRef(null);
@@ -99,18 +94,7 @@ export const Tensor3DCanvas = ({
   const enterScopeRef = useRef(onEnterScope);
   const investigateImpactRef = useRef(onInvestigateImpact);
   const flowTubesGroupRef = useRef(null);
-
-  // Active Adaptive Semantic Strata (Levels) derived from graphData or fallback to macro
-  const activeLevels = useMemo(() => {
-    if (graphData?.levels && Array.isArray(graphData.levels) && graphData.levels.length > 0) {
-      return graphData.levels;
-    }
-    const boxWithLevels = graphData?.bounding_boxes?.find((b) => b.levels && b.levels.length > 0);
-    if (boxWithLevels) {
-      return boxWithLevels.levels;
-    }
-    return DEFAULT_MACRO_LEVELS;
-  }, [graphData]);
+  const containerNodesRef = useRef([]);
 
   // Layer Visibility Controls
   const [showHeatmap, setShowHeatmap] = useState(true);
@@ -124,38 +108,60 @@ export const Tensor3DCanvas = ({
   // 3D Controls & Physics
   const [autoRotate, setAutoRotate] = useState(true);
   const [showParticles, setShowParticles] = useState(true);
-  const [selectedRegionFilter, setSelectedRegionFilter] = useState('all');
-  const [selectedFloorFilter, setSelectedFloorFilter] = useState('all'); // 'all' | 0 | 1 | 2
+  const [focusedRegion, setFocusedRegion] = useState(null);
   const [isTerritoriesCollapsed, setIsTerritoriesCollapsed] = useState(false);
   const [hoveredRegion, setHoveredRegion] = useState(null);
   const [regionScales, setRegionScales] = useState({});
 
-  // Reset floor slice filter to 'all' whenever scope changes so user immediately sees all 3 strata of the new scope
-  useEffect(() => {
-    setSelectedFloorFilter('all');
-  }, [currentScope]);
-
+  // Performance & Decoupling Refs (Prevents disruptive canvas recreation on selection or toggles)
   const regionScalesRef = useRef(regionScales);
+  const showHeatmapRef = useRef(showHeatmap);
+  const showParticlesRef = useRef(showParticles);
+  const activeLensRef = useRef(activeLens);
+  const tensorHighlightRef = useRef(tensorHighlight);
+  const currentScopeRef = useRef(currentScope);
+  const selectedNodeRef = useRef(selectedNode);
+
+  // 3D Selection Mesh Cursor & Click Timing Refs
+  const selectionGroupRef = useRef(null);
+  const selectionSpriteRef = useRef(null);
+  const lastClickTimeRef = useRef(0);
+  const lastClickedNodeIdRef = useRef(null);
+  const singleClickTimerRef = useRef(null);
+
   useEffect(() => {
     regionScalesRef.current = regionScales;
   }, [regionScales]);
 
-  const selectedFloorFilterRef = useRef(selectedFloorFilter);
   useEffect(() => {
-    selectedFloorFilterRef.current = selectedFloorFilter;
-  }, [selectedFloorFilter]);
-
-  const handleSelectFloor = useCallback((floorLevel) => {
-    setSelectedFloorFilter(floorLevel);
-    if (!graphInstanceRef.current) return;
-    const graph = graphInstanceRef.current;
-    if (floorLevel === 'all') {
-      graph.cameraPosition({ x: 0, y: 160, z: 580 }, { x: 0, y: 0, z: 0 }, 900);
-    } else {
-      const targetY = floorLevel === 0 ? 110 : floorLevel === 1 ? 0 : -110;
-      graph.cameraPosition({ x: 0, y: targetY + 65, z: 380 }, { x: 0, y: targetY, z: 0 }, 900);
+    showHeatmapRef.current = showHeatmap;
+    if (graphInstanceRef.current) {
+      graphInstanceRef.current.refresh();
     }
-  }, []);
+  }, [showHeatmap]);
+
+  useEffect(() => {
+    showParticlesRef.current = showParticles;
+    if (graphInstanceRef.current) {
+      graphInstanceRef.current.refresh();
+    }
+  }, [showParticles]);
+
+  useEffect(() => {
+    activeLensRef.current = activeLens;
+    tensorHighlightRef.current = tensorHighlight;
+    if (graphInstanceRef.current) {
+      graphInstanceRef.current.refresh();
+    }
+  }, [activeLens, tensorHighlight]);
+
+  useEffect(() => {
+    currentScopeRef.current = currentScope;
+  }, [currentScope]);
+
+  useEffect(() => {
+    selectedNodeRef.current = selectedNode;
+  }, [selectedNode]);
 
   const handleAdjustScale = useCallback((regId, delta) => {
     setRegionScales((prev) => {
@@ -191,32 +197,188 @@ export const Tensor3DCanvas = ({
     investigateImpactRef.current = onInvestigateImpact;
   }, [onInvestigateImpact]);
 
-  // Reset commits layer when switching database or major scope
+  // Reset commits layer and focus when switching database or major scope
   useEffect(() => {
     setShowCommits(false);
     setShowCoCommits(false);
     setCommitsData({ commits: [], edges: [], co_commit_edges: [] });
+    setFocusedRegion(null);
   }, [databaseId, currentScope]);
 
-  // Dynamic Zoom-dependent Scale for Territory Headers: follows camera zoom smoothly
-  const updateHeaderSpritesScale = useCallback(() => {
+  // CAMERA NAVIGATION & FOCUS SYSTEM (Separated from graph structure & rendering)
+  // 1. Focus Smoothly on Node (Preserves user orientation, locks OrbitControls target on node)
+  const focusOnNode = useCallback((node, duration = 800) => {
+    if (!graphInstanceRef.current || !node) return;
+    const graph = graphInstanceRef.current;
+    const camera = graph.camera();
+    const controls = graph.controls();
+    if (!camera || !controls) return;
+
+    const nodePos = new THREE.Vector3(node.x ?? 0, node.y ?? 0, node.z ?? 0);
+    const curTarget = controls.target || new THREE.Vector3(0, 0, 0);
+    const curCamPos = camera.position;
+
+    // Unit vector preserving user's orbital viewing orientation
+    const dir = new THREE.Vector3().subVectors(curCamPos, curTarget);
+    if (dir.length() < 1) {
+      dir.set(1.1, 0.75, 1.2);
+    }
+    dir.normalize();
+
+    // Subtle isometric elevation so node connections and context are clear
+    if (dir.y < 0.25) {
+      dir.y = 0.25;
+      dir.normalize();
+    }
+
+    const distance = 110;
+    const targetCamPos = {
+      x: nodePos.x + dir.x * distance,
+      y: nodePos.y + dir.y * distance,
+      z: nodePos.z + dir.z * distance
+    };
+
+    graph.cameraPosition(
+      targetCamPos,
+      { x: nodePos.x, y: nodePos.y, z: nodePos.z },
+      duration
+    );
+  }, []);
+
+  // 2. Focus on Prism / Region (Calculates bounding box centroid & dimensions, adjusts distance naturally)
+  const focusOnPrism = useCallback((regionId, duration = 900) => {
+    if (!graphInstanceRef.current || !regionId) return;
+    const graph = graphInstanceRef.current;
+    const camera = graph.camera();
+    const controls = graph.controls();
+    if (!camera || !controls) return;
+
+    const rawBoxes = graphData?.bounding_boxes || [];
+    const box = rawBoxes.find((b) => b.id === regionId);
+    const currentScale = regionScalesRef.current[regionId] ?? 1.0;
+
+    let C = box?.centroid || { x: 0, y: 0, z: 0 };
+    let W = (box?.dimensions?.width || 380) * currentScale;
+    let H = (box?.dimensions?.height || 360) * currentScale;
+    let D = (box?.dimensions?.depth || 320) * currentScale;
+
+    // Fallback: derive bounding box from nodes of this region if box info is incomplete
+    if (!box || !box.dimensions) {
+      const nodes = graph.graphData()?.nodes || [];
+      const regNodes = nodes.filter((n) => n.region === regionId);
+      if (regNodes.length > 0) {
+        const xs = regNodes.map((n) => n.x ?? 0);
+        const ys = regNodes.map((n) => n.y ?? 0);
+        const zs = regNodes.map((n) => n.z ?? 0);
+        const minX = Math.min(...xs), maxX = Math.max(...xs);
+        const minY = Math.min(...ys), maxY = Math.max(...ys);
+        const minZ = Math.min(...zs), maxZ = Math.max(...zs);
+        C = { x: (minX + maxX) / 2, y: (minY + maxY) / 2, z: (minZ + maxZ) / 2 };
+        W = Math.max(220, (maxX - minX) * 1.3);
+        H = Math.max(200, (maxY - minY) * 1.3);
+        D = Math.max(220, (maxZ - minZ) * 1.3);
+      }
+    }
+
+    // Framing distance proportional to prism volume & FOV
+    const maxDim = Math.max(W, H, D);
+    const frameDistance = Math.max(380, maxDim * 1.38);
+
+    const curTarget = controls.target || new THREE.Vector3(0, 0, 0);
+    const curCamPos = camera.position;
+
+    const dir = new THREE.Vector3().subVectors(curCamPos, curTarget);
+    if (dir.length() < 1) {
+      dir.set(1.1, 0.75, 1.2);
+    }
+    dir.normalize();
+
+    // Elevate view to appreciate prism strata and 3D depth
+    if (dir.y < 0.32) {
+      dir.y = 0.32;
+      dir.normalize();
+    }
+
+    const targetCamPos = {
+      x: C.x + dir.x * frameDistance,
+      y: C.y + dir.y * frameDistance,
+      z: C.z + dir.z * frameDistance
+    };
+
+    graph.cameraPosition(
+      targetCamPos,
+      { x: C.x, y: C.y, z: C.z },
+      duration
+    );
+  }, [graphData]);
+
+  // 3. Return to Macro Overview (Enquadramento Geral da Topologia, controls.target = 0,0,0)
+  const focusOnMacro = useCallback((duration = 900) => {
+    if (!graphInstanceRef.current) return;
+    const graph = graphInstanceRef.current;
+    const camera = graph.camera();
+    const controls = graph.controls();
+
+    const lookAt = { x: 0, y: 0, z: 0 };
+    const curCamPos = camera ? camera.position : new THREE.Vector3(340, 220, 360);
+    const curTarget = controls ? controls.target : new THREE.Vector3(0, 0, 0);
+
+    const dir = new THREE.Vector3().subVectors(curCamPos, curTarget);
+    if (dir.length() < 1) {
+      dir.set(1.1, 0.75, 1.2);
+    }
+    dir.normalize();
+    if (dir.y < 0.35) {
+      dir.y = 0.35;
+      dir.normalize();
+    }
+
+    const macroDist = 580;
+    const targetCamPos = {
+      x: dir.x * macroDist,
+      y: dir.y * macroDist,
+      z: dir.z * macroDist
+    };
+
+    graph.cameraPosition(targetCamPos, lookAt, duration);
+    setTimeout(() => {
+      if (graphInstanceRef.current) {
+        graphInstanceRef.current.zoomToFit(600, 35);
+      }
+    }, duration + 50);
+  }, []);
+
+  // Territory Selection / Click Handler
+  const handleTerritoryClick = useCallback((regId) => {
+    if (focusedRegion === regId) {
+      setFocusedRegion(null);
+      focusOnMacro();
+    } else {
+      setFocusedRegion(regId);
+      focusOnPrism(regId);
+    }
+  }, [focusedRegion, focusOnMacro, focusOnPrism]);
+
+  const handleResetToMacro = useCallback(() => {
+    setFocusedRegion(null);
+    focusOnMacro();
+  }, [focusOnMacro]);
+
+  // Dynamic Zoom-dependent Scale & Opacity LOD for Headers and Container Internal Strata
+  const updateSpritesLOD = useCallback(() => {
     if (!graphInstanceRef.current) return;
     const camera = graphInstanceRef.current.camera();
     if (!camera) return;
 
-    const sprites = headerSpritesRef.current || [];
-    if (sprites.length === 0) return;
-
     const camPos = camera.position;
 
-    sprites.forEach((sprite) => {
+    // 1. Territory Header Sprites LOD
+    const headers = headerSpritesRef.current || [];
+    headers.forEach((sprite) => {
       if (!sprite || !sprite.userData) return;
-      const { baseWidth, baseHeight, centroid, baseYOffset } = sprite.userData;
+      const { baseWidth, baseHeight, centroid, baseYOffset, isGhost } = sprite.userData;
 
-      const spritePos = sprite.position;
-      const dist = camPos.distanceTo(spritePos);
-
-      // Suave, elegant dynamic scaling that follows zoom smoothly without being bulky
+      const dist = camPos.distanceTo(sprite.position);
       const zoomFactor = Math.max(0.75, Math.min(2.4, Math.pow(dist / 700, 0.65)));
 
       sprite.scale.set(
@@ -225,49 +387,95 @@ export const Tensor3DCanvas = ({
         1
       );
 
-      // Keep text gently resting right on the top surface of the prisma
       if (centroid && baseYOffset) {
         sprite.position.y = centroid.y + baseYOffset + (zoomFactor - 1) * 3;
+      }
+
+      if (sprite.material) {
+        const distAlpha = Math.max(0.45, Math.min(1.0, 1.4 - (dist / 1400)));
+        sprite.material.opacity = (isGhost ? 0.35 : 0.92) * distAlpha;
+      }
+    });
+
+    // 2. Container Nodes Proximity LOD (Expands shell and inner constellation on zoom or selection)
+    const containerNodes = containerNodesRef.current || [];
+    const selId = typeof selectedNodeRef.current === 'string' ? selectedNodeRef.current : selectedNodeRef.current?.id;
+
+    containerNodes.forEach((nodeGroup) => {
+      if (!nodeGroup || !nodeGroup.userData) return;
+      const { shellMesh, shellWire, innerConstellation, nodeRef } = nodeGroup.userData;
+      if (!nodeRef || nodeRef.x === undefined) return;
+
+      const nodeWorldPos = new THREE.Vector3(nodeRef.x, nodeRef.y, nodeRef.z);
+      const dist = camPos.distanceTo(nodeWorldPos);
+      const isSelected = selId && (selId === nodeRef.id || selId === nodeGroup.userData.nodeId);
+
+      // Proximity threshold: when camera is within 390 units OR node is selected
+      const isNear = dist < 390 || isSelected;
+
+      if (isNear) {
+        // Smoothly expand shell to reveal inner constellation clearly
+        const proximityFactor = isSelected ? 1.35 : Math.min(1.30, Math.max(1.0, 1.0 + ((390 - dist) / 390) * 0.30));
+        if (shellMesh) shellMesh.scale.set(proximityFactor, proximityFactor, proximityFactor);
+        if (shellWire) shellWire.scale.set(proximityFactor, proximityFactor, proximityFactor);
+
+        // Expand inner constellation outward slightly
+        if (innerConstellation) {
+          const innerScale = isSelected ? 1.25 : Math.min(1.20, Math.max(1.0, 1.0 + ((390 - dist) / 390) * 0.20));
+          innerConstellation.scale.set(innerScale, innerScale, innerScale);
+        }
+      } else {
+        // Distant Macro Panorama: compact shell, clean scene
+        if (shellMesh) shellMesh.scale.set(1.0, 1.0, 1.0);
+        if (shellWire) shellWire.scale.set(1.0, 1.0, 1.0);
+        if (innerConstellation) innerConstellation.scale.set(1.0, 1.0, 1.0);
       }
     });
   }, []);
 
-  // Billboard Sprite suave para o Topo da Caixa Territorial (Apenas Texto Puro, Sem Card)
-  const createHeaderSprite = (title, color = '#38bdf8', isGhost = false) => {
+  // Billboard Sprite para o Topo do Prisma (Título + Subtítulo Arquitetural da Região)
+  const createHeaderSprite = (box, isGhost = false) => {
     const canvas = document.createElement('canvas');
     const ctx = canvas.getContext('2d');
-    canvas.width = 512;
-    canvas.height = 96;
+    canvas.width = 640;
+    canvas.height = 140;
 
-    // 100% Transparent Background - ZERO CARD, ZERO BORDERS
     ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-    // Subtle, elegant glow in region color
+    const title = (box.label || 'Módulo').trim();
+    const roleDescription = (box.role_description || '').trim();
+    const color = box.color || '#38bdf8';
+
+    // Title (glow + typography)
     ctx.save();
     ctx.shadowColor = color;
-    ctx.shadowBlur = isGhost ? 4 : 12;
-    ctx.shadowOffsetX = 0;
-    ctx.shadowOffsetY = 0;
-
-    // Clean, modern typography
-    ctx.font = `600 32px Inter, "Segoe UI", system-ui, sans-serif`;
+    ctx.shadowBlur = isGhost ? 4 : 14;
+    ctx.font = `600 36px Inter, "Segoe UI", system-ui, sans-serif`;
     ctx.fillStyle = isGhost ? 'rgba(148, 163, 184, 0.65)' : '#ffffff';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-
-    const cleanTitle = (title || '').trim();
-    ctx.fillText(cleanTitle, canvas.width / 2, canvas.height / 2);
+    ctx.fillText(title, canvas.width / 2, roleDescription ? 48 : 70);
     ctx.restore();
 
-    // Subtle second soft pass in region color to tint the letters softly
     if (!isGhost) {
       ctx.save();
-      ctx.font = `600 32px Inter, "Segoe UI", system-ui, sans-serif`;
+      ctx.font = `600 36px Inter, "Segoe UI", system-ui, sans-serif`;
       ctx.fillStyle = color;
       ctx.globalAlpha = 0.28;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(cleanTitle, canvas.width / 2, canvas.height / 2);
+      ctx.fillText(title, canvas.width / 2, roleDescription ? 48 : 70);
+      ctx.restore();
+    }
+
+    // Role Subtitle: identifies the architectural function of the prism
+    if (roleDescription && !isGhost) {
+      ctx.save();
+      ctx.font = `400 20px Inter, "Segoe UI", system-ui, sans-serif`;
+      ctx.fillStyle = '#94a3b8';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(roleDescription, canvas.width / 2, 98);
       ctx.restore();
     }
 
@@ -278,39 +486,10 @@ export const Tensor3DCanvas = ({
       depthWrite: false,
       depthTest: false,
       transparent: true,
-      opacity: isGhost ? 0.4 : 0.92
+      opacity: isGhost ? 0.35 : 0.92
     });
     const sprite = new THREE.Sprite(spriteMaterial);
     sprite.renderOrder = 999;
-    return sprite;
-  };
-
-  // Billboard Sprite para os Andares/Níveis horizontais (Com destaque ativo no fatiamento)
-  const createLevelSprite = (label, color = '#94a3b8', isSelected = false) => {
-    const canvas = document.createElement('canvas');
-    const ctx = canvas.getContext('2d');
-    canvas.width = 340;
-    canvas.height = 60;
-
-    ctx.fillStyle = isSelected ? 'rgba(8, 47, 73, 0.95)' : 'rgba(3, 7, 18, 0.85)';
-    ctx.strokeStyle = isSelected ? '#38bdf8' : color;
-    ctx.lineWidth = isSelected ? 2.4 : 1.5;
-    ctx.beginPath();
-    ctx.roundRect(6, 6, canvas.width - 12, canvas.height - 12, 10);
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.font = `bold 13px "JetBrains Mono", Inter, sans-serif`;
-    ctx.fillStyle = isSelected ? '#ffffff' : color;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(label, canvas.width / 2, 30);
-
-    const texture = new THREE.CanvasTexture(canvas);
-    texture.minFilter = THREE.LinearFilter;
-    const spriteMaterial = new THREE.SpriteMaterial({ map: texture, depthWrite: false });
-    const sprite = new THREE.Sprite(spriteMaterial);
-    sprite.scale.set(40, 7.2, 1);
     return sprite;
   };
 
@@ -353,33 +532,46 @@ export const Tensor3DCanvas = ({
     return sprite;
   };
 
-  // Helper to resolve node 3D sphere object
+  // Helper to resolve node 3D sphere object (100% referentially stable; selection handled by 3D cursor mesh)
   const createNodeObject = useCallback((node) => {
     const group = new THREE.Group();
 
     const isCommit = node.type === 'commit' || node.id?.startsWith('commit:') || node.isCommit;
-    const isFocalCommit = isCommit && (node.id === currentScope || currentScope?.startsWith('commit:'));
+    const isFocalCommit = isCommit && (node.id === currentScopeRef.current || currentScopeRef.current?.startsWith('commit:'));
     const isStructural = node.type === 'structural_component';
     const isAtomic = Boolean(node.is_atomic || node.scope_level === 'micro');
     const isBridge = Boolean(node.is_bridge);
-    const isHotspot = showHeatmap && (node.id.includes('_hotspot_') || node.metadata?.risk_level === 'critical');
-    const isHighRisk = showHeatmap && (node.metadata?.risk_level === 'high');
+    const isHotspot = showHeatmapRef.current && (node.id.includes('_hotspot_') || node.metadata?.risk_level === 'critical');
+    const isHighRisk = showHeatmapRef.current && (node.metadata?.risk_level === 'high');
 
     // Spotlight Check for Data Flow Lens
-    const isTensorActive = activeLens === 'data_flow' && Boolean(tensorHighlight?.activeEntity);
+    const isTensorActive = activeLensRef.current === 'data_flow' && Boolean(tensorHighlightRef.current?.activeEntity);
     const isInTensorFlow = isTensorActive && (
-      tensorHighlight.participatingNodeIds?.has(node.id) ||
-      (node.file_path && tensorHighlight.participatingNodeIds?.has(`file:${node.file_path}`)) ||
-      (node.id.startsWith('file:') && tensorHighlight.participatingNodeIds?.has(node.id.replace('file:', '')))
+      tensorHighlightRef.current.participatingNodeIds?.has(node.id) ||
+      (node.file_path && tensorHighlightRef.current.participatingNodeIds?.has(`file:${node.file_path}`)) ||
+      (node.id.startsWith('file:') && tensorHighlightRef.current.participatingNodeIds?.has(node.id.replace('file:', '')))
     );
 
-    // Floor Slicing Check: Ghost nodes on other floors unless they are part of active data flow
-    const isFloorGhosted = selectedFloorFilter !== 'all' && node.level !== undefined && node.level !== selectedFloorFilter;
-    const shouldGhost = (isTensorActive && !isInTensorFlow) || (isFloorGhosted && !isInTensorFlow);
+    // Spotlight Check: Dim nodes outside active data flow lens
+    const shouldGhostTensor = isTensorActive && !isInTensorFlow;
+
+    // Real Hierarchical Depth derived from repository structure
+    const hasDescendants = Boolean(
+      node.hierarchy?.has_descendants ||
+      node.is_container ||
+      (node.metrics?.files_count > 0) ||
+      (node.metrics?.subdirs_count > 0) ||
+      isStructural
+    );
+    const depthLevels = node.hierarchy?.depth_levels || (node.metrics?.files_count > 0 ? (node.metrics?.subdirs_count > 0 ? 3 : 2) : 1);
+    const totalFiles = node.hierarchy?.total_files || node.metrics?.files_count || 0;
+    const subdirsCount = node.hierarchy?.subdirs_count || 0;
 
     let baseColor = node.region_color || resolveColor(node.region || node.type);
 
-    if (isTensorActive && isInTensorFlow) {
+    if (node.is_unclassified) {
+      baseColor = '#64748b'; // Neutral Slate for entities without safe architectural classification
+    } else if (isTensorActive && isInTensorFlow) {
       baseColor = '#22d3ee'; // Vibrant Neon Cyan Spotlight
     } else if (isCommit) {
       baseColor = '#a855f7';
@@ -400,107 +592,292 @@ export const Tensor3DCanvas = ({
       baseColor = node.color;
     }
 
-    const radius = isFocalCommit ? 4.5 : isStructural ? 3.6 : (isTensorActive && isInTensorFlow) ? 3.4 : isCommit ? 3.2 : isAtomic ? 2.0 : isBridge ? 2.2 : 2.4;
+    const radius = isFocalCommit
+      ? 4.5
+      : hasDescendants
+      ? 4.4
+      : isStructural
+      ? 3.8
+      : (isTensorActive && isInTensorFlow)
+      ? 3.4
+      : isCommit
+      ? 3.2
+      : isAtomic
+      ? 2.0
+      : isBridge
+      ? 2.2
+      : 2.4;
 
-    // Core Sphere
-    const sphereGeo = new THREE.SphereGeometry(radius, 24, 24);
-    const sphereMat = new THREE.MeshStandardMaterial({
-      color: baseColor,
-      emissive: baseColor,
-      emissiveIntensity: (isTensorActive && isInTensorFlow) ? 1.85 : isFocalCommit ? 1.25 : isHotspot ? 0.95 : isCommit ? 0.85 : isAtomic ? 0.6 : shouldGhost ? 0.04 : 0.45,
-      roughness: 0.22,
-      metalness: (isTensorActive && isInTensorFlow) ? 0.5 : isCommit ? 0.6 : isAtomic ? 0.4 : 0.3,
-      transparent: shouldGhost,
-      opacity: shouldGhost ? 0.08 : 1.0
-    });
-    const sphere = new THREE.Mesh(sphereGeo, sphereMat);
-    group.add(sphere);
+    const nodeOpacity = shouldGhostTensor ? 0.08 : 1.0;
+    const nodeEmissive = shouldGhostTensor
+      ? 0.04
+      : (isTensorActive && isInTensorFlow)
+      ? 1.85
+      : isFocalCommit
+      ? 1.25
+      : isHotspot
+      ? 0.95
+      : isCommit
+      ? 0.85
+      : isAtomic
+      ? 0.6
+      : 0.45;
 
-    // If Ghosted by Spotlight or Floor Slicing, skip heavy rings and return minimalist transparent node
-    if (shouldGhost) {
-      return group;
-    }
-
-    // Orbit Rings: Spotlight Cyan Ring for tensor nodes, Dual Gyroscopic Rings for Commit Mothership, single for structural/hotspots/bridge
-    if (isTensorActive && isInTensorFlow) {
-      const ringGeo = new THREE.RingGeometry(radius + 0.8, radius + 1.6, 32);
-      const ringMat = new THREE.MeshBasicMaterial({
-        color: '#38bdf8',
-        side: THREE.DoubleSide,
+    // Node Visual Representation
+    if (hasDescendants) {
+      // 1. Translucent X-Ray Glass Shell (Matryoshka Dome)
+      const shellGeo = new THREE.SphereGeometry(radius, 24, 24);
+      const shellMat = new THREE.MeshStandardMaterial({
+        color: baseColor,
+        emissive: baseColor,
+        emissiveIntensity: 0.22,
+        roughness: 0.15,
+        metalness: 0.2,
         transparent: true,
-        opacity: 0.95
+        opacity: shouldGhostTensor ? 0.06 : 0.24,
+        depthWrite: false,
+        side: THREE.DoubleSide
       });
-      const ring = new THREE.Mesh(ringGeo, ringMat);
-      ring.rotation.x = Math.PI / 2;
-      group.add(ring);
-    } else if (isCommit) {
-      const ring1Geo = new THREE.RingGeometry(radius + 0.9, radius + 1.8, 32);
+      const shellMesh = new THREE.Mesh(shellGeo, shellMat);
+      group.add(shellMesh);
+
+      const shellWireGeo = new THREE.SphereGeometry(radius * 1.01, 14, 14);
+      const shellWireMat = new THREE.MeshBasicMaterial({
+        color: baseColor,
+        wireframe: true,
+        transparent: true,
+        opacity: shouldGhostTensor ? 0.03 : 0.20
+      });
+      const shellWire = new THREE.Mesh(shellWireGeo, shellWireMat);
+      group.add(shellWire);
+
+      // 2. Central Glowing Core
+      const coreGeo = new THREE.SphereGeometry(1.2, 16, 16);
+      const coreMat = new THREE.MeshStandardMaterial({
+        color: baseColor,
+        emissive: baseColor,
+        emissiveIntensity: shouldGhostTensor ? 0.1 : 0.95,
+        roughness: 0.25,
+        metalness: 0.4
+      });
+      const coreMesh = new THREE.Mesh(coreGeo, coreMat);
+      group.add(coreMesh);
+
+      // 3. Inner Micro-Constellation (Internal Sublayers & Orbiting Data Micro-Nodes)
+      const innerConstellation = new THREE.Group();
+
+      const subdirsSample = node.hierarchy?.subdirs_sample || [];
+      const filesSample = node.hierarchy?.files_sample || [];
+
+      let itemsCount = 4;
+      if (subdirsSample.length > 0) {
+        itemsCount = Math.min(6, Math.max(3, subdirsSample.length));
+      } else if (filesSample.length > 0) {
+        itemsCount = Math.min(6, Math.max(3, filesSample.length));
+      } else if (totalFiles > 0) {
+        itemsCount = Math.min(6, Math.max(3, Math.ceil(totalFiles / 4)));
+      }
+
+      const orbitalRadius = 2.45;
+
+      for (let idx = 0; idx < itemsCount; idx++) {
+        const theta = (idx / itemsCount) * Math.PI * 2 + (idx % 2 === 0 ? 0 : 0.45);
+        const phi = (Math.PI / 2) + ((idx % 3) - 1) * 0.42;
+
+        const ix = orbitalRadius * Math.sin(phi) * Math.cos(theta);
+        const iy = orbitalRadius * Math.cos(phi);
+        const iz = orbitalRadius * Math.sin(phi) * Math.sin(theta);
+
+        // Micro-node sphere
+        const mGeo = new THREE.SphereGeometry(0.52, 10, 10);
+        const isSubdir = subdirsSample.length > 0 ? idx < subdirsSample.length : idx % 2 === 0;
+        const mColor = isSubdir ? '#38bdf8' : (baseColor || '#10b981');
+        const mMat = new THREE.MeshStandardMaterial({
+          color: mColor,
+          emissive: mColor,
+          emissiveIntensity: shouldGhostTensor ? 0.15 : 1.35,
+          roughness: 0.2
+        });
+        const microSphere = new THREE.Mesh(mGeo, mMat);
+        microSphere.position.set(ix, iy, iz);
+        innerConstellation.add(microSphere);
+
+        // Fiber laser line from central core to micro-node
+        const fiberGeo = new THREE.BufferGeometry().setFromPoints([
+          new THREE.Vector3(0, 0, 0),
+          new THREE.Vector3(ix, iy, iz)
+        ]);
+        const fiberMat = new THREE.LineBasicMaterial({
+          color: mColor,
+          transparent: true,
+          opacity: shouldGhostTensor ? 0.05 : 0.42
+        });
+        const fiberLine = new THREE.Line(fiberGeo, fiberMat);
+        innerConstellation.add(fiberLine);
+      }
+
+      group.add(innerConstellation);
+
+      // Level 1 Stratum: Horizontal Wafer Ring
+      const ring1Geo = new THREE.RingGeometry(radius + 0.6, radius + 1.3, 32);
       const ring1Mat = new THREE.MeshBasicMaterial({
-        color: '#c084fc',
+        color: baseColor,
         side: THREE.DoubleSide,
         transparent: true,
-        opacity: 0.95
+        opacity: shouldGhostTensor ? 0.05 : 0.75
       });
       const ring1 = new THREE.Mesh(ring1Geo, ring1Mat);
       ring1.rotation.x = Math.PI / 2;
       group.add(ring1);
 
-      const ring2Geo = new THREE.RingGeometry(radius + 2.0, radius + 2.9, 32);
-      const ring2Mat = new THREE.MeshBasicMaterial({
-        color: '#e9d5ff',
-        side: THREE.DoubleSide,
-        transparent: true,
-        opacity: isFocalCommit ? 0.9 : 0.75
+      // Level 2 Stratum: Gyroscopic Angled Ring
+      if (depthLevels >= 2 || subdirsCount > 0) {
+        const ring2Geo = new THREE.RingGeometry(radius + 1.5, radius + 2.1, 32);
+        const ring2Mat = new THREE.MeshBasicMaterial({
+          color: '#38bdf8',
+          side: THREE.DoubleSide,
+          transparent: true,
+          opacity: shouldGhostTensor ? 0.04 : 0.55
+        });
+        const ring2 = new THREE.Mesh(ring2Geo, ring2Mat);
+        ring2.rotation.x = Math.PI / 2.8;
+        ring2.rotation.y = Math.PI / 5;
+        group.add(ring2);
+      }
+
+      // Individual deterministic orbital animation speeds based on node id
+      let hash = 0;
+      const idStr = String(node.id || '');
+      for (let i = 0; i < idStr.length; i++) hash = ((hash << 5) - hash) + idStr.charCodeAt(i);
+      const speedY = 0.009 + (Math.abs(hash) % 7) * 0.0012;
+      const speedX = 0.004 + (Math.abs(hash >> 2) % 5) * 0.0008;
+      const speedZ = ((hash % 2 === 0 ? 1 : -1)) * (0.002 + (Math.abs(hash >> 3) % 4) * 0.0006);
+
+      // Register in containerNodesRef for proximity LOD & 60 FPS orbital motion
+      group.userData = {
+        isContainerNode: true,
+        nodeId: node.id,
+        nodeRef: node,
+        shellMesh,
+        shellWire,
+        innerConstellation,
+        baseRadius: radius,
+        speedY,
+        speedX,
+        speedZ
+      };
+      containerNodesRef.current = containerNodesRef.current.filter((g) => g?.userData?.nodeId !== node.id);
+      containerNodesRef.current.push(group);
+    } else {
+      // Solid Core Sphere for Leaf Entities (files, atomic functions/classes, commits)
+      const sphereGeo = new THREE.SphereGeometry(radius, 24, 24);
+      const sphereMat = new THREE.MeshStandardMaterial({
+        color: baseColor,
+        emissive: baseColor,
+        emissiveIntensity: nodeEmissive,
+        roughness: 0.22,
+        metalness: (isTensorActive && isInTensorFlow) ? 0.5 : isCommit ? 0.6 : isAtomic ? 0.4 : 0.3,
+        transparent: nodeOpacity < 1.0,
+        opacity: nodeOpacity
       });
-      const ring2 = new THREE.Mesh(ring2Geo, ring2Mat);
-      ring2.rotation.x = Math.PI / 3.2;
-      ring2.rotation.y = Math.PI / 5;
-      group.add(ring2);
-    } else if (isStructural || isHotspot) {
-      const ringGeo = new THREE.RingGeometry(radius + 0.6, radius + 1.2, 28);
-      const ringMat = new THREE.MeshBasicMaterial({
-        color: isHotspot ? '#fca5a5' : baseColor,
-        side: THREE.DoubleSide,
+      const sphere = new THREE.Mesh(sphereGeo, sphereMat);
+      group.add(sphere);
+
+      // If Ghosted by Spotlight, return minimalist node
+      if (shouldGhostTensor) {
+        return group;
+      }
+
+      // Rings for Leaf Entities
+      if (isTensorActive && isInTensorFlow) {
+        const ringGeo = new THREE.RingGeometry(radius + 0.8, radius + 1.6, 32);
+        const ringMat = new THREE.MeshBasicMaterial({
+          color: '#38bdf8',
+          side: THREE.DoubleSide,
+          transparent: true,
+          opacity: 0.95
+        });
+        const ring = new THREE.Mesh(ringGeo, ringMat);
+        ring.rotation.x = Math.PI / 2;
+        group.add(ring);
+      } else if (isCommit) {
+        const ring1Geo = new THREE.RingGeometry(radius + 0.9, radius + 1.8, 32);
+        const ring1Mat = new THREE.MeshBasicMaterial({
+          color: '#c084fc',
+          side: THREE.DoubleSide,
+          transparent: true,
+          opacity: 0.95
+        });
+        const ring1 = new THREE.Mesh(ring1Geo, ring1Mat);
+        ring1.rotation.x = Math.PI / 2;
+        group.add(ring1);
+
+        const ring2Geo = new THREE.RingGeometry(radius + 2.0, radius + 2.9, 32);
+        const ring2Mat = new THREE.MeshBasicMaterial({
+          color: '#e9d5ff',
+          side: THREE.DoubleSide,
+          transparent: true,
+          opacity: isFocalCommit ? 0.9 : 0.75
+        });
+        const ring2 = new THREE.Mesh(ring2Geo, ring2Mat);
+        ring2.rotation.x = Math.PI / 3.2;
+        ring2.rotation.y = Math.PI / 5;
+        group.add(ring2);
+      } else if (isHotspot) {
+        const ringGeo = new THREE.RingGeometry(radius + 0.6, radius + 1.2, 28);
+        const ringMat = new THREE.MeshBasicMaterial({
+          color: '#fca5a5',
+          side: THREE.DoubleSide,
+          transparent: true,
+          opacity: 0.85
+        });
+        const ring = new THREE.Mesh(ringGeo, ringMat);
+        ring.rotation.x = Math.PI / 2;
+        group.add(ring);
+      } else if (isBridge) {
+        const ringGeo = new THREE.RingGeometry(radius + 0.5, radius + 1.0, 28);
+        const ringMat = new THREE.MeshBasicMaterial({
+          color: '#38bdf8',
+          side: THREE.DoubleSide,
+          transparent: true,
+          opacity: 0.65
+        });
+        const ring = new THREE.Mesh(ringGeo, ringMat);
+        ring.rotation.x = Math.PI / 2;
+        group.add(ring);
+      }
+
+      // Outer Glow Aura for leaf nodes
+      const auraGeo = new THREE.SphereGeometry(radius * 1.25, 14, 14);
+      const auraMat = new THREE.MeshBasicMaterial({
+        color: (isTensorActive && isInTensorFlow) ? '#22d3ee' : isCommit ? '#c084fc' : baseColor,
         transparent: true,
-        opacity: 0.85
+        opacity: (isTensorActive && isInTensorFlow)
+          ? 0.45
+          : isFocalCommit
+          ? 0.4
+          : isHotspot
+          ? 0.35
+          : isCommit
+          ? 0.25
+          : isAtomic
+          ? 0.15
+          : 0.12,
+        wireframe: true
       });
-      const ring = new THREE.Mesh(ringGeo, ringMat);
-      ring.rotation.x = Math.PI / 2;
-      group.add(ring);
-    } else if (isBridge) {
-      const ringGeo = new THREE.RingGeometry(radius + 0.5, radius + 1.0, 28);
-      const ringMat = new THREE.MeshBasicMaterial({
-        color: '#38bdf8',
-        side: THREE.DoubleSide,
-        transparent: true,
-        opacity: 0.65
-      });
-      const ring = new THREE.Mesh(ringGeo, ringMat);
-      ring.rotation.x = Math.PI / 2;
-      group.add(ring);
+      const aura = new THREE.Mesh(auraGeo, auraMat);
+      group.add(aura);
     }
 
-    // Outer Glow Aura
-    const auraGeo = new THREE.SphereGeometry(radius * 1.3, 14, 14);
-    const auraMat = new THREE.MeshBasicMaterial({
-      color: (isTensorActive && isInTensorFlow) ? '#22d3ee' : isCommit ? '#c084fc' : baseColor,
-      transparent: true,
-      opacity: (isTensorActive && isInTensorFlow) ? 0.5 : isFocalCommit ? 0.45 : isHotspot ? 0.4 : isCommit ? 0.3 : isAtomic ? 0.2 : 0.15,
-      wireframe: true
-    });
-    const aura = new THREE.Mesh(auraGeo, auraMat);
-    group.add(aura);
-
-    // Label Sprite - Only rendered for focal/structural entities to keep canvas clean and legible
+    // Label Sprite - Rendered for focal, container, structural, and hotspot entities
     const labelText = node.label || node.name || node.id;
-    const isSelected = selectedNode && (node.id === selectedNode.id || node.id === selectedNode);
 
     if (isTensorActive && isInTensorFlow) {
       const sprite = createTextSprite(
         labelText,
         '#22d3ee',
         14,
-        `DADO: ${tensorHighlight.activeEntity}`
+        `DADO: ${tensorHighlightRef.current.activeEntity}`
       );
       sprite.position.set(0, -radius - 3.5, 0);
       group.add(sprite);
@@ -522,26 +899,21 @@ export const Tensor3DCanvas = ({
       sprite.scale.set(30, 7.5, 1);
       sprite.position.set(0, -radius - 4.5, 0);
       group.add(sprite);
-    } else if (isStructural) {
-      const subLabel = node.metrics?.files_count
-        ? `${node.region_label || 'Módulo'} • ${node.metrics.files_count} arqs`
+    } else if (hasDescendants || isStructural) {
+      const subLabel = totalFiles > 0
+        ? `${node.region_label || 'Módulo'} • ${totalFiles} arqs${subdirsCount > 0 ? ` • ${subdirsCount} subpastas` : ''}`
         : (node.region_label || 'Módulo');
       const sprite = createTextSprite(labelText, baseColor, 15, subLabel);
-      sprite.position.set(0, -radius - 3.5, 0);
+      sprite.position.set(0, -radius - 3.8, 0);
       group.add(sprite);
     } else if (isHotspot) {
       const sprite = createTextSprite(labelText, '#ef4444', 13, 'HOTSPOT CRÍTICO');
       sprite.position.set(0, -radius - 3.5, 0);
       group.add(sprite);
-    } else if (isSelected) {
-      const typeLabel = node.type_label || node.symbol_type || node.type || '';
-      const sprite = createTextSprite(labelText, '#38bdf8', 14, typeLabel);
-      sprite.position.set(0, -radius - 3.5, 0);
-      group.add(sprite);
     }
 
     return group;
-  }, [showHeatmap, currentScope, activeLens, tensorHighlight, selectedFloorFilter, selectedNode]);
+  }, []);
 
   // Toggle Commits Layer
   const toggleCommitsLayer = async () => {
@@ -620,14 +992,15 @@ export const Tensor3DCanvas = ({
     boxesGroupRef.current = boxesGroup;
     cornerHandlesRef.current = [];
     headerSpritesRef.current = [];
+    levelSpritesRef.current = [];
 
     const rawBoxes = graphData?.bounding_boxes || [];
     const currentScales = overrideScales || regionScalesRef.current;
 
     rawBoxes.forEach((box) => {
-      if (selectedRegionFilter !== 'all' && box.id !== selectedRegionFilter) return;
-
       const isGhost = Boolean(box.is_ghost);
+      const isFocused = focusedRegion === box.id;
+      const hasFocus = Boolean(focusedRegion);
       const regScale = isGhost ? 1.0 : (currentScales[box.id] ?? 1.0);
       const C = box.centroid || { x: 0, y: 0, z: 0 };
       const W = (box.dimensions?.width || 380) * regScale;
@@ -645,7 +1018,7 @@ export const Tensor3DCanvas = ({
       const glassMat = new THREE.MeshBasicMaterial({
         color: boxColor,
         transparent: true,
-        opacity: isGhost ? 0.005 : 0.025,
+        opacity: isFocused ? 0.055 : (hasFocus ? 0.01 : (isGhost ? 0.005 : 0.025)),
         depthWrite: false,
         side: THREE.BackSide
       });
@@ -656,29 +1029,49 @@ export const Tensor3DCanvas = ({
       // 2. Refined Wireframe Edge Outline with Soft Luminescence
       const edgesGeo = new THREE.EdgesGeometry(boxGeo);
       const boxLineMat = new THREE.LineBasicMaterial({
-        color: boxColor,
+        color: isFocused ? '#38bdf8' : boxColor,
         transparent: true,
-        opacity: isGhost ? 0.04 : 0.22
+        opacity: isFocused ? 0.75 : (hasFocus ? 0.08 : (isGhost ? 0.04 : 0.22))
       });
       const boxWireframe = new THREE.LineSegments(edgesGeo, boxLineMat);
       boxWireframe.position.set(C.x, C.y, C.z);
       territoryGroup.add(boxWireframe);
 
-      // 3. Top Header Label (Apenas texto suave, acompanhando a superfície do prisma)
-      const headerTitle = box.label || 'Módulo';
-      const headerSprite = createHeaderSprite(
-        headerTitle,
-        boxColor,
-        isGhost
-      );
+      // 2.1. Structural Vertical Corner Pillars (Architectural Data Skyscraper Columns)
+      if (!isGhost) {
+        const pillarCorners = [
+          [-hw, -hd],
+          [hw, -hd],
+          [hw, hd],
+          [-hw, hd]
+        ];
+        const pillarMat = new THREE.LineBasicMaterial({
+          color: isFocused ? '#38bdf8' : boxColor,
+          transparent: true,
+          opacity: isFocused ? 0.85 : (hasFocus ? 0.12 : 0.38)
+        });
 
-      const baseWidth = Math.max(90, Math.min(160, W * 0.35));
-      const baseHeight = baseWidth * (96 / 512);
+        pillarCorners.forEach(([cx, cz]) => {
+          const pillarGeo = new THREE.BufferGeometry().setFromPoints([
+            new THREE.Vector3(C.x + cx, C.y - hh, C.z + cz),
+            new THREE.Vector3(C.x + cx, C.y + hh, C.z + cz)
+          ]);
+          const pillarLine = new THREE.Line(pillarGeo, pillarMat);
+          territoryGroup.add(pillarLine);
+        });
+      }
+
+      // 3. Top Header Label (com título e papel arquitetural da região)
+      const headerSprite = createHeaderSprite(box, isGhost);
+
+      const baseWidth = Math.max(100, Math.min(180, W * 0.40));
+      const baseHeight = baseWidth * (140 / 640);
       const baseYOffset = hh + (baseHeight / 2) + 2;
 
       headerSprite.userData = {
         isHeaderSprite: true,
         regionId: box.id,
+        isGhost,
         baseWidth,
         baseHeight,
         baseYOffset,
@@ -690,66 +1083,56 @@ export const Tensor3DCanvas = ({
       territoryGroup.add(headerSprite);
       headerSpritesRef.current.push(headerSprite);
 
-      // 4. Horizontal Level Planes (Pisos Holográficos de Vidro 3D + Grid Blueprint)
+      // 4. Ground Foundation Blueprint Grid at base of prism (spatial grounding without slicing the volume)
       if (!isGhost) {
-        const levels = (box.levels && box.levels.length > 0) ? box.levels : activeLevels;
+        const baseY = C.y - hh;
 
-        levels.forEach((lvl) => {
-          const yOffset = lvl.y_offset !== undefined ? lvl.y_offset : (lvl.level === 0 ? 110 : lvl.level === 1 ? 0 : -110);
-          const levelY = C.y + (yOffset * regScale);
+        // Baseplate blueprint grid
+        const gridHelper = new THREE.GridHelper(Math.max(W, D), 8, boxColor, boxColor);
+        gridHelper.position.set(C.x, baseY, C.z);
+        if (gridHelper.material) {
+          gridHelper.material.transparent = true;
+          gridHelper.material.opacity = isFocused ? 0.22 : (hasFocus ? 0.05 : 0.12);
+          gridHelper.material.depthWrite = false;
+        }
+        territoryGroup.add(gridHelper);
 
-          const isCurrentFloorSelected = selectedFloorFilter === lvl.level;
-          const isAllFloors = selectedFloorFilter === 'all';
+        // Ground perimeter outline
+        const pts = [
+          new THREE.Vector3(C.x - hw, baseY, C.z - hd),
+          new THREE.Vector3(C.x + hw, baseY, C.z - hd),
+          new THREE.Vector3(C.x + hw, baseY, C.z + hd),
+          new THREE.Vector3(C.x - hw, baseY, C.z + hd),
+          new THREE.Vector3(C.x - hw, baseY, C.z - hd)
+        ];
+        const baseGeo = new THREE.BufferGeometry().setFromPoints(pts);
+        const baseMat = new THREE.LineBasicMaterial({
+          color: isFocused ? '#38bdf8' : boxColor,
+          transparent: true,
+          opacity: isFocused ? 0.6 : (hasFocus ? 0.1 : 0.25)
+        });
+        territoryGroup.add(new THREE.Line(baseGeo, baseMat));
 
-          // 4.1. Plano Translúcido de Vidro Holográfico
-          const glassGeo = new THREE.PlaneGeometry(W - 4, D - 4);
-          const glassMat = new THREE.MeshBasicMaterial({
-            color: boxColor,
-            transparent: true,
-            opacity: isCurrentFloorSelected ? 0.16 : isAllFloors ? 0.045 : 0.012,
-            side: THREE.DoubleSide,
-            depthWrite: false
-          });
-          const glassMesh = new THREE.Mesh(glassGeo, glassMat);
-          glassMesh.rotation.x = -Math.PI / 2;
-          glassMesh.position.set(C.x, levelY, C.z);
-          territoryGroup.add(glassMesh);
+        // Corner structural joints at base and top
+        const jointGeo = new THREE.SphereGeometry(1.6, 8, 8);
+        const jointMat = new THREE.MeshBasicMaterial({
+          color: isFocused ? '#38bdf8' : boxColor,
+          transparent: true,
+          opacity: isFocused ? 0.75 : 0.35
+        });
+        [
+          [-hw, -hd],
+          [hw, -hd],
+          [hw, hd],
+          [-hw, hd]
+        ].forEach(([cx, cz]) => {
+          const bJoint = new THREE.Mesh(jointGeo, jointMat);
+          bJoint.position.set(C.x + cx, baseY, C.z + cz);
+          territoryGroup.add(bJoint);
 
-          // 4.2. Malha de Grid Blueprint
-          const gridHelper = new THREE.GridHelper(Math.max(W, D), 8, boxColor, boxColor);
-          gridHelper.position.set(C.x, levelY, C.z);
-          if (gridHelper.material) {
-            gridHelper.material.transparent = true;
-            gridHelper.material.opacity = isCurrentFloorSelected ? 0.28 : isAllFloors ? 0.10 : 0.02;
-            gridHelper.material.depthWrite = false;
-          }
-          territoryGroup.add(gridHelper);
-
-          // 4.3. Borda Perimetral do Piso
-          const pts = [
-            new THREE.Vector3(C.x - hw, levelY, C.z - hd),
-            new THREE.Vector3(C.x + hw, levelY, C.z - hd),
-            new THREE.Vector3(C.x + hw, levelY, C.z + hd),
-            new THREE.Vector3(C.x - hw, levelY, C.z + hd),
-            new THREE.Vector3(C.x - hw, levelY, C.z - hd)
-          ];
-          const planeGeo = new THREE.BufferGeometry().setFromPoints(pts);
-          const planeMat = new THREE.LineBasicMaterial({
-            color: isCurrentFloorSelected ? '#ffffff' : boxColor,
-            transparent: true,
-            opacity: isCurrentFloorSelected ? 0.65 : isAllFloors ? 0.28 : 0.06
-          });
-          const planeLine = new THREE.Line(planeGeo, planeMat);
-          territoryGroup.add(planeLine);
-
-          // 4.4. Etiqueta / Sprite do Andar (Adaptativo ao Nível de Escopo)
-          const lvlSprite = createLevelSprite(
-            lvl.label,
-            isCurrentFloorSelected ? '#38bdf8' : (lvl.color || boxColor),
-            isCurrentFloorSelected
-          );
-          lvlSprite.position.set(C.x - hw - 22, levelY, C.z - hd);
-          territoryGroup.add(lvlSprite);
+          const tJoint = new THREE.Mesh(jointGeo, jointMat);
+          tJoint.position.set(C.x + cx, C.y + hh, C.z + cz);
+          territoryGroup.add(tJoint);
         });
       }
 
@@ -757,8 +1140,8 @@ export const Tensor3DCanvas = ({
     });
 
     scene.add(boxesGroup);
-    updateHeaderSpritesScale();
-  }, [graphData, activeLevels, selectedRegionFilter, selectedFloorFilter, updateHeaderSpritesScale]);
+    updateSpritesLOD();
+  }, [graphData, focusedRegion, updateSpritesLOD]);
 
   // Render Volumetric 3D Data Flow Tubes (TubeGeometry)
   const renderFlowTubesInScene = useCallback(() => {
@@ -889,13 +1272,11 @@ export const Tensor3DCanvas = ({
   useEffect(() => {
     if (!containerRef.current || !graphData || !graphData.nodes) return;
 
-    // Filter base nodes
+    // Filter base nodes (All regions preserved in spatial context; camera frames focused prism)
     const filteredNodes = graphData.nodes.filter((node) => {
-      const isCommit = node.type === 'commit' || node.id?.startsWith('commit:') || node.isCommit;
       if (filterStatus !== 'all' && node.status !== filterStatus) return false;
       if (filterLevel === 'macro' && node.level > 1) return false;
       if (filterLevel === 'micro' && node.level <= 1) return false;
-      if (selectedRegionFilter !== 'all' && node.region !== selectedRegionFilter && !isCommit) return false;
       if (searchQuery && !node.name.toLowerCase().includes(searchQuery.toLowerCase())) return false;
       return true;
     });
@@ -1085,9 +1466,6 @@ export const Tensor3DCanvas = ({
     const width = elem.clientWidth || window.innerWidth;
     const height = elem.clientHeight || window.innerHeight;
 
-    let lastClickTime = 0;
-    let lastClickedNodeId = null;
-
     const graph = ForceGraph3D()(elem)
       .width(width)
       .height(height)
@@ -1113,6 +1491,13 @@ export const Tensor3DCanvas = ({
           <div style="background: rgba(3, 7, 18, 0.94); border: 1px solid rgba(255, 255, 255, 0.12); border-left: 3px solid ${color}; padding: 7px 11px; border-radius: 8px; font-family: monospace; font-size: 11px; color: #f8fafc; backdrop-filter: blur(12px); box-shadow: 0 8px 24px rgba(0,0,0,0.7); max-width: 290px;">
             <div style="font-weight: 600; color: #fff; margin-bottom: 2px; word-break: break-all;">${node.name || node.label || node.id}</div>
             <div style="color: ${color}; font-size: 10px; text-transform: uppercase; font-weight: 600; letter-spacing: 0.5px;">${typeLabel}</div>
+            ${node.is_unclassified
+              ? `<div style="display: inline-block; background: rgba(148, 163, 184, 0.15); border: 1px solid rgba(148, 163, 184, 0.35); color: #cbd5e1; font-size: 9px; padding: 1px 6px; border-radius: 4px; margin-top: 4px;">Andar: Não classificado (Plano Neutro)</div>`
+              : (node.architectural_role
+                  ? `<div style="display: inline-block; background: rgba(56, 189, 248, 0.15); border: 1px solid rgba(56, 189, 248, 0.35); color: #38bdf8; font-size: 9px; padding: 1px 6px; border-radius: 4px; margin-top: 4px;">Andar: ${node.architectural_role}</div>`
+                  : ''
+                )
+            }
             ${node.metrics?.files_count ? `<div style="color: #94a3b8; font-size: 10px; margin-top: 3px;">${node.metrics.files_count} arquivos no módulo</div>` : ''}
             ${node.signature ? `<div style="color: #94a3b8; font-size: 10px; margin-top: 3px; word-break: break-all;">${node.signature}</div>` : ''}
             ${node.metadata?.message ? `<div style="color: #c084fc; font-size: 10px; margin-top: 3px;">${node.metadata.message}</div>` : ''}
@@ -1163,7 +1548,7 @@ export const Tensor3DCanvas = ({
         if (link.confidence_level === 4) return 0.8;
         return 0.9;
       })
-      .linkOpacity(0.9)
+      .linkOpacity((link) => 0.85)
       .linkCurvature((link) => (link.type === 'modifica' ? 0.22 : link.is_cross_region ? 0.28 : 0.05))
       // Directional Luminous Particles for Bridges, Commits and Tensor Data Flow
       .linkDirectionalParticles((link) => {
@@ -1178,6 +1563,7 @@ export const Tensor3DCanvas = ({
         }
 
         if (!showParticles) return 0;
+
         if (link.type === 'modifica') return 4;
         if (link.is_cross_region) return 3;
         if (link.confidence_level === 3) return 2;
@@ -1253,39 +1639,66 @@ export const Tensor3DCanvas = ({
         node.vz = 0;
         if (graph.d3AlphaTarget) graph.d3AlphaTarget(0);
       })
-      // Node interaction
+      // Node interaction (Strict separation of Selection, Focus & Drill-Down)
       .onNodeClick((node, event) => {
         const now = Date.now();
-        const isDouble = lastClickedNodeId === node.id && now - lastClickTime < 500;
-        lastClickTime = now;
-        lastClickedNodeId = node.id;
+        const isDouble = lastClickedNodeIdRef.current === node.id && (now - lastClickTimeRef.current < 450);
+        lastClickTimeRef.current = now;
+        lastClickedNodeIdRef.current = node.id;
 
         if (isDouble) {
-          if (node.type === 'structural_component' || node.id?.startsWith('comp:')) {
-            if (enterScopeRef.current) enterScopeRef.current(node.id);
-          } else if (node.type === 'commit' || node.id?.startsWith('commit:')) {
-            if (enterScopeRef.current) enterScopeRef.current(node.id);
-          } else if (node.type === 'file' || node.id?.startsWith('file:')) {
-            // Drill down into File Micro Scope (atomic functions, classes, tables, routes)
-            if (enterScopeRef.current) enterScopeRef.current(node.id);
+          // Double click detected: cancel pending single-click fly-to and enter scope
+          if (singleClickTimerRef.current) {
+            clearTimeout(singleClickTimerRef.current);
+            singleClickTimerRef.current = null;
           }
+
+          // Depth Dive Transition: smoothly glide camera 75% closer towards node center before drilling down
+          const graph = graphInstanceRef.current;
+          if (graph && node.x !== undefined && node.y !== undefined && node.z !== undefined) {
+            const cam = graph.camera();
+            const curCam = cam ? cam.position : new THREE.Vector3(0, 0, 100);
+            const targetPos = new THREE.Vector3(node.x, node.y, node.z);
+            const diveCamPos = new THREE.Vector3().lerpVectors(curCam, targetPos, 0.72);
+            graph.cameraPosition(
+              { x: diveCamPos.x, y: diveCamPos.y, z: diveCamPos.z },
+              { x: node.x, y: node.y, z: node.z },
+              360
+            );
+          }
+
+          setTimeout(() => {
+            if (node.type === 'structural_component' || node.id?.startsWith('comp:')) {
+              if (enterScopeRef.current) enterScopeRef.current(node.id);
+            } else if (node.type === 'commit' || node.id?.startsWith('commit:')) {
+              if (enterScopeRef.current) enterScopeRef.current(node.id);
+            } else if (node.type === 'file' || node.id?.startsWith('file:')) {
+              // Drill down into File Micro Scope (atomic functions, classes, tables, routes)
+              if (enterScopeRef.current) enterScopeRef.current(node.id);
+            }
+          }, 320);
           return;
         }
 
-        // Single-Click: Selection + Smooth Camera Fly-To
+        // Single-Click: Immediate selection update (instant DetailsPanel & 3D cursor)
         if (selectCallbackRef.current) {
           selectCallbackRef.current(node);
         }
 
-        const distance = 140;
-        const distRatio = 1 + distance / Math.hypot(node.x, node.y, node.z);
-        graph.cameraPosition(
-          { x: node.x * distRatio, y: node.y * distRatio, z: node.z * distRatio },
-          node,
-          1000
-        );
+        // Debounce camera glide slightly so double-clicks don't cause sudden camera jerk
+        if (singleClickTimerRef.current) {
+          clearTimeout(singleClickTimerRef.current);
+        }
+        singleClickTimerRef.current = setTimeout(() => {
+          focusOnNode(node);
+          singleClickTimerRef.current = null;
+        }, 220);
       })
       .onBackgroundClick(() => {
+        if (singleClickTimerRef.current) {
+          clearTimeout(singleClickTimerRef.current);
+          singleClickTimerRef.current = null;
+        }
         if (selectCallbackRef.current) {
           selectCallbackRef.current(null);
         }
@@ -1396,7 +1809,7 @@ export const Tensor3DCanvas = ({
       controls.dampingFactor = 0.1;
 
       onControlsChange = () => {
-        updateHeaderSpritesScale();
+        updateSpritesLOD();
       };
       controls.addEventListener('change', onControlsChange);
     }
@@ -1405,6 +1818,51 @@ export const Tensor3DCanvas = ({
     const scene = graph.scene();
     if (scene) {
       scene.fog = new THREE.FogExp2('#030712', 0.00065);
+
+      // 3D Selection Mesh Cursor (Persistent, interactive halo/reticle in scene)
+      const selGroup = new THREE.Group();
+      selGroup.name = 'selection_cursor_group';
+      selGroup.visible = false;
+
+      // Ring 1: Glowing Cyan Inner Ring
+      const ring1Geo = new THREE.RingGeometry(4.2, 5.0, 36);
+      const ring1Mat = new THREE.MeshBasicMaterial({
+        color: 0x38bdf8,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.95
+      });
+      const ring1 = new THREE.Mesh(ring1Geo, ring1Mat);
+      ring1.rotation.x = -Math.PI / 2;
+      selGroup.add(ring1);
+
+      // Ring 2: Subtle Outer Ring
+      const ring2Geo = new THREE.RingGeometry(6.2, 6.8, 36);
+      const ring2Mat = new THREE.MeshBasicMaterial({
+        color: 0x06b6d4,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.75
+      });
+      const ring2 = new THREE.Mesh(ring2Geo, ring2Mat);
+      ring2.rotation.x = -Math.PI / 2;
+      selGroup.add(ring2);
+
+      // Ring 3: Vertical Target Beam
+      const beamGeo = new THREE.CylinderGeometry(4.4, 4.4, 20, 32, 1, true);
+      const beamMat = new THREE.MeshBasicMaterial({
+        color: 0x38bdf8,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.12,
+        depthWrite: false
+      });
+      const beam = new THREE.Mesh(beamGeo, beamMat);
+      beam.position.y = 10;
+      selGroup.add(beam);
+
+      scene.add(selGroup);
+      selectionGroupRef.current = selGroup;
     }
 
     graphInstanceRef.current = graph;
@@ -1432,7 +1890,7 @@ export const Tensor3DCanvas = ({
         const { width, height } = entry.contentRect;
         if (width > 0 && height > 0 && graphInstanceRef.current) {
           graphInstanceRef.current.width(width).height(height);
-          updateHeaderSpritesScale();
+          updateSpritesLOD();
         }
       }
     });
@@ -1445,36 +1903,118 @@ export const Tensor3DCanvas = ({
       if (containerRef.current && graphInstanceRef.current) {
         graphInstanceRef.current.width(containerRef.current.clientWidth);
         graphInstanceRef.current.height(containerRef.current.clientHeight);
-        updateHeaderSpritesScale();
+        updateSpritesLOD();
       }
     };
-    window.addEventListener('resize', handleResize);
+    // Continuous 60 FPS Orbit Animation loop for inner constellations
+    let animId = null;
+    let isMounted = true;
+
+    const animateConstellations = () => {
+      if (!isMounted) return;
+      const cNodes = containerNodesRef.current;
+      if (cNodes && cNodes.length > 0) {
+        for (let i = 0; i < cNodes.length; i++) {
+          const g = cNodes[i];
+          const data = g?.userData;
+          if (data?.innerConstellation) {
+            data.innerConstellation.rotation.y += data.speedY || 0.01;
+            data.innerConstellation.rotation.x += data.speedX || 0.005;
+            if (data.speedZ) data.innerConstellation.rotation.z += data.speedZ;
+          }
+        }
+      }
+      animId = requestAnimationFrame(animateConstellations);
+    };
+
+    animId = requestAnimationFrame(animateConstellations);
 
     return () => {
+      isMounted = false;
+      if (animId) {
+        cancelAnimationFrame(animId);
+      }
       resizeObserver.disconnect();
       window.removeEventListener('resize', handleResize);
       if (controls && onControlsChange) {
         controls.removeEventListener('change', onControlsChange);
       }
+      if (selectionGroupRef.current && scene) {
+        scene.remove(selectionGroupRef.current);
+        selectionGroupRef.current = null;
+      }
       if (graphInstanceRef.current) {
         graphInstanceRef.current._destructor && graphInstanceRef.current._destructor();
       }
+      containerNodesRef.current = [];
     };
   }, [
     graphData,
     filterStatus,
     filterLevel,
-    selectedRegionFilter,
-    selectedFloorFilter,
     searchQuery,
-    showParticles,
     showCommits,
     showCoCommits,
-    commitsData,
-    createNodeObject,
-    updateHeaderSpritesScale,
-    renderFlowTubesInScene
+    commitsData
   ]);
+
+  // Dynamic Selection Cursor Update (0ms, 60fps in-place update without canvas recreation)
+  useEffect(() => {
+    const selGroup = selectionGroupRef.current;
+    if (!selGroup || !graphInstanceRef.current) return;
+
+    const targetId = typeof selectedNode === 'string' ? selectedNode : selectedNode?.id;
+    if (!targetId) {
+      selGroup.visible = false;
+      return;
+    }
+
+    const nodes = graphInstanceRef.current.graphData()?.nodes || [];
+    const foundNode = nodes.find((n) => n.id === targetId) || selectedNode;
+
+    if (foundNode && foundNode.x !== undefined && foundNode.y !== undefined && foundNode.z !== undefined) {
+      selGroup.position.set(foundNode.x, foundNode.y, foundNode.z);
+      selGroup.visible = true;
+
+      // Update selection badge sprite
+      if (selectionSpriteRef.current) {
+        selGroup.remove(selectionSpriteRef.current);
+        if (selectionSpriteRef.current.material?.map) {
+          selectionSpriteRef.current.material.map.dispose();
+        }
+        if (selectionSpriteRef.current.material) {
+          selectionSpriteRef.current.material.dispose();
+        }
+      }
+
+      const labelText = foundNode.name || foundNode.label || foundNode.id;
+      const isContainer = Boolean(
+        foundNode.is_container ||
+        foundNode.hierarchy?.has_descendants ||
+        (foundNode.metrics?.files_count > 0)
+      );
+      const totalFiles = foundNode.hierarchy?.total_files || foundNode.metrics?.files_count || 0;
+      const subdirsCount = foundNode.hierarchy?.subdirs_count || 0;
+
+      const typeLabel = isContainer
+        ? `${totalFiles} arquivos${subdirsCount > 0 ? ` • ${subdirsCount} subpastas` : ''}`
+        : (foundNode.type_label || foundNode.symbol_type || foundNode.type || '');
+
+      const sprite = createTextSprite(labelText, '#38bdf8', 14, typeLabel);
+      sprite.position.set(0, -7.5, 0);
+      selGroup.add(sprite);
+      selectionSpriteRef.current = sprite;
+    } else {
+      selGroup.visible = false;
+    }
+    selectedNodeRef.current = selectedNode;
+    updateSpritesLOD();
+  }, [selectedNode, updateSpritesLOD]);
+
+  // Re-render wireframe highlighting when focused region changes
+  useEffect(() => {
+    renderBoundingBoxesInScene();
+  }, [focusedRegion, renderBoundingBoxesInScene]);
 
   // Dynamic Scale Update Effect: updates Three.js meshes & physics smoothly without canvas recreation or violent reheat!
   useEffect(() => {
@@ -1495,7 +2035,7 @@ export const Tensor3DCanvas = ({
       }, 400);
       return () => clearTimeout(timer);
     }
-  }, [regionScales, renderBoundingBoxesInScene, renderFlowTubesInScene, selectedFloorFilter, activeLens, tensorHighlight]);
+  }, [regionScales, renderBoundingBoxesInScene, renderFlowTubesInScene, activeLens, tensorHighlight]);
 
   // Sync auto-rotation state
   useEffect(() => {
@@ -1594,8 +2134,34 @@ export const Tensor3DCanvas = ({
       return null;
     };
 
+    const getRaycastHeader = (e) => {
+      if (!graphInstanceRef.current) return null;
+      const camera = graphInstanceRef.current.camera();
+      if (!camera) return null;
+
+      const rect = elem.getBoundingClientRect();
+      mouse.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+      mouse.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(mouse, camera);
+
+      const headers = headerSpritesRef.current || [];
+      if (headers.length === 0) return null;
+
+      const intersects = raycaster.intersectObjects(headers, true);
+      if (intersects.length > 0) {
+        let hit = intersects[0].object;
+        while (hit && !hit.userData?.isHeaderSprite && hit.parent) {
+          hit = hit.parent;
+        }
+        return hit?.userData?.isHeaderSprite ? hit : null;
+      }
+      return null;
+    };
+
     const handlePointerDown = (e) => {
       if (e.button !== 0) return;
+
+      // 1. Check Corner Resizing Handle
       const handle = getRaycastHandle(e);
       if (handle) {
         e.stopPropagation();
@@ -1643,6 +2209,16 @@ export const Tensor3DCanvas = ({
 
         elem.style.cursor = 'crosshair';
         setCornerHint(`📐 ${handle.userData.regionLabel}: ${currentScale.toFixed(2)}x (Puxe para esticar, empurre para diminuir)`);
+        return;
+      }
+
+      // 2. Check 3D Prism Header Billboard Click (Smoothly frames clicked prism)
+      const header = getRaycastHeader(e);
+      if (header && header.userData?.regionId) {
+        e.stopPropagation();
+        const regId = header.userData.regionId;
+        handleTerritoryClick(regId);
+        return;
       }
     };
 
@@ -1676,7 +2252,7 @@ export const Tensor3DCanvas = ({
         return;
       }
 
-      // Hover check
+      // Hover check for Corner Handles
       const handle = getRaycastHandle(e);
       if (handle) {
         if (hoveredHandleRef.current !== handle) {
@@ -1692,16 +2268,28 @@ export const Tensor3DCanvas = ({
           elem.style.cursor = 'nwse-resize';
           setCornerHint(`📐 Canto ${handle.userData.regionLabel}: Clique e arraste para esticar/diminuir`);
         }
-      } else {
-        if (hoveredHandleRef.current) {
-          if (hoveredHandleRef.current.material) {
-            hoveredHandleRef.current.material.emissiveIntensity = 0.65;
-            hoveredHandleRef.current.scale.set(1, 1, 1);
-          }
-          hoveredHandleRef.current = null;
-          elem.style.cursor = 'default';
-          setCornerHint(null);
+        return;
+      }
+
+      // Hover check for 3D Prism Headers
+      const header = getRaycastHeader(e);
+      if (header && header.userData?.regionId) {
+        elem.style.cursor = 'pointer';
+        setCornerHint(`🏢 Focar prisma: ${header.userData.regionId} (Clique para enquadrar)`);
+        return;
+      }
+
+      if (hoveredHandleRef.current) {
+        if (hoveredHandleRef.current.material) {
+          hoveredHandleRef.current.material.emissiveIntensity = 0.65;
+          hoveredHandleRef.current.scale.set(1, 1, 1);
         }
+        hoveredHandleRef.current = null;
+        elem.style.cursor = 'default';
+        setCornerHint(null);
+      } else {
+        elem.style.cursor = 'default';
+        setCornerHint(null);
       }
     };
 
@@ -1736,7 +2324,7 @@ export const Tensor3DCanvas = ({
       window.removeEventListener('pointermove', handlePointerMove);
       window.removeEventListener('pointerup', handlePointerUp);
     };
-  }, [renderBoundingBoxesInScene]);
+  }, [renderBoundingBoxesInScene, handleTerritoryClick]);
 
   // Wheel Gesture Listener for Shift + Scroll continuous smooth scaling
   useEffect(() => {
@@ -1747,7 +2335,7 @@ export const Tensor3DCanvas = ({
       if (!e.shiftKey) return;
       e.preventDefault();
       const delta = e.deltaY < 0 ? 0.08 : -0.08;
-      const targetReg = hoveredRegion || (selectedRegionFilter !== 'all' ? selectedRegionFilter : null);
+      const targetReg = hoveredRegion || focusedRegion;
 
       if (targetReg) {
         const curr = regionScalesRef.current[targetReg] ?? 1.0;
@@ -1762,7 +2350,7 @@ export const Tensor3DCanvas = ({
 
     elem.addEventListener('wheel', handleWheel, { passive: false });
     return () => elem.removeEventListener('wheel', handleWheel);
-  }, [hoveredRegion, selectedRegionFilter, availableRegions, handleContinuousScale]);
+  }, [hoveredRegion, focusedRegion, availableRegions, handleContinuousScale]);
 
   return (
     <div className="w-full h-full relative bg-[#030712] overflow-hidden select-none">
@@ -1844,50 +2432,6 @@ export const Tensor3DCanvas = ({
         </button>
       </div>
 
-      {/* Centered Floor Slicing Controls (Estratos Arquiteturais 3D) */}
-      <div className="absolute top-3.5 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1 p-1 rounded-xl bg-dark-950/80 border border-white/10 text-white font-mono text-xs shadow-2xl backdrop-blur-md">
-        <span className="text-[10px] text-slate-500 font-medium px-2 uppercase tracking-wider flex items-center gap-1">
-          <Layers className="w-3 h-3 text-cyan-400" />
-          <span>Andares:</span>
-        </span>
-        <button
-          onClick={() => handleSelectFloor('all')}
-          className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-all cursor-pointer ${
-            selectedFloorFilter === 'all'
-              ? 'bg-white/15 text-white border border-white/20 shadow-sm'
-              : 'text-slate-400 hover:text-white border border-transparent hover:bg-white/5'
-          }`}
-          title="Exibir todos os andares arquiteturais simultaneamente"
-        >
-          Todos
-        </button>
-        {activeLevels.map((lvl) => {
-          const isSelected = selectedFloorFilter === lvl.level;
-          const rawClean = lvl.label ? lvl.label.replace(/^(?:N[íi]vel|Andar)\s*\d+:\s*/i, '').trim() : '';
-          const displayLabel = lvl.short_label || (
-            lvl.level === 0 ? (rawClean.split('&')[0].trim() || 'Rotas') :
-            lvl.level === 1 ? (rawClean.split('&')[0].trim() || 'Services') :
-            lvl.level === 2 ? (rawClean.split('&')[0].trim() || 'Dados') :
-            rawClean || `Andar ${lvl.level + 1}`
-          );
-
-          return (
-            <button
-              key={lvl.level}
-              onClick={() => handleSelectFloor(lvl.level)}
-              className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-all whitespace-nowrap cursor-pointer border ${
-                isSelected
-                  ? 'bg-cyan-500/20 text-cyan-300 border-cyan-500/40 shadow-sm'
-                  : 'text-slate-400 hover:text-white border-transparent hover:bg-white/5'
-              }`}
-              title={`${lvl.label} (Y = ${lvl.level === 0 ? '+110' : lvl.level === 1 ? '0' : '-110'})${lvl.description ? ` - ${lvl.description}` : ''}`}
-            >
-              {displayLabel}
-            </button>
-          );
-        })}
-      </div>
-
       {/* Floating Layer Controls (Top Right) */}
       <div className="absolute top-3.5 right-4 z-20 flex items-center gap-1 p-1 rounded-xl bg-dark-950/80 border border-white/10 text-white font-mono text-xs shadow-2xl backdrop-blur-md">
         {/* Churn Heatmap Toggle */}
@@ -1943,9 +2487,53 @@ export const Tensor3DCanvas = ({
         position="bottom-right"
       />
 
+      {/* Contextual Node Depth Revelation Pill (Reveals internal structure when a node is selected) */}
+      {selectedNode && (
+        <div className="absolute top-3.5 left-1/2 -translate-x-1/2 z-20 flex items-center gap-3 px-4 py-2 rounded-2xl bg-dark-950/90 border border-cyan-500/40 shadow-2xl backdrop-blur-xl font-mono text-xs text-white animate-fade-in pointer-events-auto">
+          <div className="flex items-center gap-2">
+            {(selectedNode.is_container || selectedNode.hierarchy?.has_descendants || (selectedNode.metrics?.files_count > 0) || selectedNode.type === 'structural_component' || selectedNode.id?.startsWith('comp:')) ? (
+              <Folder className="w-4 h-4 text-cyan-400" />
+            ) : (
+              <FileCode className="w-4 h-4 text-slate-400" />
+            )}
+            <span className="font-semibold text-cyan-200">
+              {selectedNode.name || selectedNode.label || selectedNode.id}
+            </span>
+            {selectedNode.hierarchy?.total_files ? (
+              <span className="text-slate-400 text-[11px]">
+                • {selectedNode.hierarchy.total_files} arquivos
+                {selectedNode.hierarchy.subdirs_count > 0 && ` em ${selectedNode.hierarchy.subdirs_count} subdiretórios`}
+              </span>
+            ) : selectedNode.metrics?.files_count ? (
+              <span className="text-slate-400 text-[11px]">
+                • {selectedNode.metrics.files_count} arquivos
+              </span>
+            ) : null}
+          </div>
+
+          {(selectedNode.is_container || selectedNode.hierarchy?.has_descendants || (selectedNode.metrics?.files_count > 0) || selectedNode.type === 'structural_component' || selectedNode.id?.startsWith('comp:') || selectedNode.type === 'file' || selectedNode.id?.startsWith('file:')) && (
+            <div className="flex items-center gap-2.5 pl-3 border-l border-white/10">
+              <span className="text-[10px] text-slate-400 hidden sm:inline">
+                Duplo-clique no nó para entrar
+              </span>
+              <button
+                onClick={() => {
+                  if (enterScopeRef.current) enterScopeRef.current(selectedNode.id);
+                }}
+                className="flex items-center gap-1.5 px-3 py-1 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-300 border border-cyan-500/40 hover:border-cyan-400 transition-all cursor-pointer font-sans text-xs font-medium shadow-sm hover:shadow-cyan-500/20"
+                title="Mergulhar e explorar a estrutura interna deste elemento"
+              >
+                <span>Mergulhar</span>
+                <Move className="w-3 h-3 rotate-45" />
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Active Tensor Spotlight HUD Banner */}
       {activeLens === 'data_flow' && tensorHighlight?.activeEntity && (
-        <div className="absolute top-16 left-1/2 -translate-x-1/2 z-30 px-4 py-2 rounded-xl bg-dark-950/95 border border-cyan-500/60 text-cyan-200 font-mono text-xs shadow-2xl backdrop-blur-md flex items-center gap-3 animate-fade-in">
+        <div className="absolute top-20 left-1/2 -translate-x-1/2 z-30 px-4 py-2 rounded-xl bg-dark-950/95 border border-cyan-500/60 text-cyan-200 font-mono text-xs shadow-2xl backdrop-blur-md flex items-center gap-3 animate-fade-in">
           <div className="flex items-center gap-2">
             <Sparkles className="w-4 h-4 text-cyan-300 animate-pulse" />
             <span>Spotlight Ativo: <strong className="text-white">{tensorHighlight.activeEntity}</strong></span>
@@ -1967,7 +2555,7 @@ export const Tensor3DCanvas = ({
 
       {/* Corner Resize Hint Banner */}
       {cornerHint && (
-        <div className="absolute top-16 left-1/2 -translate-x-1/2 z-30 px-4 py-2 rounded-xl bg-dark-950/95 border border-cyan-500/50 text-cyan-200 font-mono text-xs shadow-2xl backdrop-blur-md flex items-center gap-2 animate-fade-in">
+        <div className="absolute top-20 left-1/2 -translate-x-1/2 z-30 px-4 py-2 rounded-xl bg-dark-950/95 border border-cyan-500/50 text-cyan-200 font-mono text-xs shadow-2xl backdrop-blur-md flex items-center gap-2 animate-fade-in">
           <Sparkles className="w-4 h-4 text-cyan-400 flex-shrink-0 animate-pulse" />
           <span>{cornerHint}</span>
         </div>
@@ -1994,33 +2582,35 @@ export const Tensor3DCanvas = ({
           </button>
 
           <button
-            onClick={() => setSelectedRegionFilter('all')}
+            onClick={handleResetToMacro}
             className={`px-2.5 py-1 rounded-xl transition-all text-[11px] font-medium cursor-pointer ${
-              selectedRegionFilter === 'all'
-                ? 'bg-white/15 text-white border border-white/20 shadow-sm'
+              !focusedRegion
+                ? 'bg-cyan-500/20 text-cyan-200 border border-cyan-500/40 shadow-sm'
                 : 'text-slate-400 hover:text-white hover:bg-white/5'
             }`}
+            title="Voltar à Visão Geral Macro (Enquadra todos os prismas)"
           >
-            Todos ({graphData?.nodes?.length || 0})
+            Visão Geral ({graphData?.nodes?.length || 0})
           </button>
 
           {availableRegions.map((region) => {
-            const isSelected = selectedRegionFilter === region.id;
+            const isFocused = focusedRegion === region.id;
             const currentScale = regionScales[region.id] ?? 1.0;
             return (
               <button
                 key={region.id}
-                onClick={() => setSelectedRegionFilter(isSelected ? 'all' : region.id)}
+                onClick={() => handleTerritoryClick(region.id)}
                 onMouseEnter={() => setHoveredRegion(region.id)}
                 onMouseLeave={() => setHoveredRegion(null)}
                 className={`flex items-center gap-1.5 px-2.5 py-1 rounded-xl transition-all text-[11px] font-medium border cursor-pointer ${
-                  isSelected
-                    ? 'bg-white/15 text-white shadow-sm'
+                  isFocused
+                    ? 'bg-cyan-500/20 text-white shadow-sm ring-1 ring-cyan-400/50'
                     : 'text-slate-400 hover:text-white border-transparent hover:bg-white/5'
                 }`}
                 style={{
-                  borderColor: isSelected ? region.color : undefined
+                  borderColor: isFocused ? region.color : undefined
                 }}
+                title={`Clique para focar e centralizar a câmera no prisma ${region.label} (${region.count} elementos)`}
               >
                 <span
                   className="w-2 h-2 rounded-full inline-block"
@@ -2075,9 +2665,20 @@ export const Tensor3DCanvas = ({
 
       {/* Floating 3D Camera Controls (Bottom Right) */}
       <div className="absolute bottom-4 right-4 z-20 flex items-center gap-1.5 p-1 rounded-xl bg-dark-950/80 border border-white/10 backdrop-blur-md font-mono text-xs shadow-xl">
+        {focusedRegion && (
+          <button
+            onClick={handleResetToMacro}
+            title="Sair do prisma e voltar à Visão Geral Macro"
+            className="flex items-center gap-1 px-2 py-1 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-500/40 text-cyan-200 transition-all cursor-pointer text-[11px] font-medium animate-fade-in"
+          >
+            <Maximize2 className="w-3 h-3 text-cyan-300" />
+            <span>Visão Geral</span>
+          </button>
+        )}
+
         <button
-          onClick={handleResetCamera}
-          title="Recentralizar Câmera 3D"
+          onClick={handleResetToMacro}
+          title="Recentralizar Câmera 3D (Visão Geral Macro)"
           className="p-1.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-slate-400 hover:text-white transition-all cursor-pointer"
         >
           <Maximize2 className="w-3.5 h-3.5" />

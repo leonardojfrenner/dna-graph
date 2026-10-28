@@ -233,6 +233,59 @@ export const fetchCognitiveLayerContent = async (layer, databaseId = null) => {
   return res.data;
 };
 
+// ============================================================================
+// CICLO COGNITIVO ITERATIVO (APRENDIZADO PROGRESSIVO POR REGIÕES)
+// ============================================================================
+
+export const startCognitiveCycle = async (databaseId = null, { region_id, region_name, objective, max_rounds = 3 }) => {
+  const url = databaseId
+    ? `/databases/${encodeURIComponent(databaseId)}/cognitive/cycle/start`
+    : '/databases/cognitive/cycle/start';
+  const res = await api.post(url, { region_id, region_name, objective, max_rounds });
+  return res.data;
+};
+
+export const executeCognitiveCycleStep = async (databaseId = null, cycleId) => {
+  const url = databaseId
+    ? `/databases/${encodeURIComponent(databaseId)}/cognitive/cycle/${encodeURIComponent(cycleId)}/step`
+    : `/databases/cognitive/cycle/${encodeURIComponent(cycleId)}/step`;
+  const res = await api.post(url);
+  return res.data;
+};
+
+export const runCognitiveCycleToCompletion = async (databaseId = null, cycleId) => {
+  const url = databaseId
+    ? `/databases/${encodeURIComponent(databaseId)}/cognitive/cycle/${encodeURIComponent(cycleId)}/run-to-completion`
+    : `/databases/cognitive/cycle/${encodeURIComponent(cycleId)}/run-to-completion`;
+  const res = await api.post(url);
+  return res.data;
+};
+
+export const fetchCognitiveCycleDetail = async (databaseId = null, cycleId) => {
+  const url = databaseId
+    ? `/databases/${encodeURIComponent(databaseId)}/cognitive/cycle/${encodeURIComponent(cycleId)}`
+    : `/databases/cognitive/cycle/${encodeURIComponent(cycleId)}`;
+  const res = await api.get(url);
+  return res.data;
+};
+
+export const fetchCognitiveRegionKnowledge = async (databaseId = null, regionId) => {
+  const url = databaseId
+    ? `/databases/${encodeURIComponent(databaseId)}/cognitive/regions/${encodeURIComponent(regionId)}/knowledge`
+    : `/databases/cognitive/regions/${encodeURIComponent(regionId)}/knowledge`;
+  const res = await api.get(url);
+  return res.data;
+};
+
+export const fetchAllCognitiveRegions = async (databaseId = null) => {
+  const url = databaseId
+    ? `/databases/${encodeURIComponent(databaseId)}/cognitive/regions`
+    : '/databases/cognitive/regions';
+  const res = await api.get(url);
+  return res.data;
+};
+
+
 
 
 

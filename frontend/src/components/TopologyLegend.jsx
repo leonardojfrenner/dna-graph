@@ -126,30 +126,39 @@ export const TopologyLegend = ({
           </span>
           <div className="space-y-1.5 text-[10px]">
             <div className="flex items-start gap-2 text-slate-300">
-              <span className="px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-300 font-bold border border-cyan-500/30 flex-shrink-0">
-                Nível 0
+              <span className="px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-300 font-bold border border-cyan-500/30 flex-shrink-0 font-mono">
+                L1 (Topo)
               </span>
               <div className="min-w-0">
-                <span className="font-semibold text-white block">Entrada (Topo)</span>
-                <span className="text-slate-400 text-[9px]">Rotas, Views, Controllers Api</span>
+                <span className="font-semibold text-white block">Entrada & Telas (+110)</span>
+                <span className="text-slate-400 text-[9px]">Rotas, Controllers, Views e Entry Points</span>
               </div>
             </div>
             <div className="flex items-start gap-2 text-slate-300">
-              <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-bold border border-emerald-500/30 flex-shrink-0">
-                Nível 1
+              <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-bold border border-emerald-500/30 flex-shrink-0 font-mono">
+                L2 (Meio)
               </span>
               <div className="min-w-0">
-                <span className="font-semibold text-white block">Regras de Negócio (Meio)</span>
-                <span className="text-slate-400 text-[9px]">Services, Classes, Repositories</span>
+                <span className="font-semibold text-white block">Services & Regras (0)</span>
+                <span className="text-slate-400 text-[9px]">Lógica de Negócio, Handlers e Domínio</span>
               </div>
             </div>
             <div className="flex items-start gap-2 text-slate-300">
-              <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 font-bold border border-amber-500/30 flex-shrink-0">
-                Nível 2
+              <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 font-bold border border-amber-500/30 flex-shrink-0 font-mono">
+                L3 (Base)
               </span>
               <div className="min-w-0">
-                <span className="font-semibold text-white block">Persistência (Base)</span>
+                <span className="font-semibold text-white block">Dados & Persistência (-110)</span>
                 <span className="text-slate-400 text-[9px]">Models, Tabelas de Banco, Migrations</span>
+              </div>
+            </div>
+            <div className="flex items-start gap-2 text-slate-300 pt-1 border-t border-white/5">
+              <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-400 font-bold border border-slate-700 flex-shrink-0 font-mono">
+                Neutro
+              </span>
+              <div className="min-w-0">
+                <span className="font-semibold text-slate-300 block">Não Classificado (0)</span>
+                <span className="text-slate-500 text-[9px]">Sem classificação forçada; plano central</span>
               </div>
             </div>
           </div>

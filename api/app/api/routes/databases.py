@@ -23,13 +23,19 @@ from app.schemas.graph import (
     CognitiveSynthesizeRequest,
     CognitiveSynthesizeResponse,
     CognitiveMemoryItem,
-    CognitiveLayerContentResponse
+    CognitiveLayerContentResponse,
+    CognitiveCycleStartRequest,
+    CognitiveCycleResponse,
+    CognitiveRoundResponse,
+    CognitiveCycleDetailResponse,
+    CognitiveRegionKnowledgeResponse
 )
 from app.services.rag_service import RAGService
 from app.services.graph_service import GraphService
 from app.services.topology_engine_service import topology_engine_service
 from app.services.sqlite_index_service import sqlite_index_service
 from app.services.cognitive_orchestrator_service import cognitive_orchestrator
+from app.services.iterative_cognitive_service import iterative_cognitive_service
 
 router = APIRouter(prefix="/databases", tags=["databases"])
 
@@ -69,6 +75,8 @@ async def scan_and_index_project():
         from app.services.sqlite_index_service import sqlite_index_service
         from app.services.git_analyzer_service import git_analyzer_service
         project_path = settings.get_target_project_path()
+        if not project_path.exists() or not project_path.is_dir():
+            raise HTTPException(status_code=400, detail=f"Diretório do projeto '{project_path}' não encontrado no disco.")
         project_id = sqlite_index_service.normalize_project_id(project_path)
 
         # 1. AST Deterministic Indexing -> SQLite (.cache/index.db) com isolamento
@@ -93,6 +101,8 @@ async def scan_and_index_project():
             "overview": overview_result,
             "graph": min_graph
         }
+    except (ValueError, RuntimeError) as e:
+        raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Erro ao escanear e indexar projeto: {str(e)}")
 
@@ -552,6 +562,30 @@ def get_file_content(path: str = Query(..., description="Caminho relativo do arq
 @router.delete("/{database_id}", response_model=List[DatabaseInfo])
 def delete_database(database_id: str):
     GraphService.clear_cache(database_id)
+    from app.services.sqlite_index_service import sqlite_index_service
+    try:
+        with sqlite_index_service.get_connection() as conn:
+            conn.execute("DELETE FROM projects WHERE id = ?", (database_id,))
+            conn.commit()
+    except Exception:
+        pass
+
+    current_path = settings.get_target_project_path()
+    current_id = sqlite_index_service.normalize_project_id(current_path)
+    if database_id == current_id or not current_path.exists():
+        fallback = settings.PROJECT_ROOT
+        try:
+            with sqlite_index_service.get_connection() as conn:
+                rows = conn.execute("SELECT root_path FROM projects ORDER BY updated_at DESC").fetchall()
+                for r in rows:
+                    p = Path(r["root_path"])
+                    if p.exists() and p.is_dir():
+                        fallback = p
+                        break
+        except Exception:
+            pass
+        settings.set_target_project_path(str(fallback), persist=True)
+
     return RAGService.list_databases()
 
 @router.get("/{database_id}", response_model=DatabaseInfo)
@@ -1189,5 +1223,142 @@ def get_cognitive_layer_content_default(layer: str):
     target_path = settings.get_target_project_path()
     project_id = sqlite_index_service.normalize_project_id(target_path)
     return get_cognitive_layer_content(project_id, layer)
+
+# =========================================================================
+# Endpoints REST do Ciclo Cognitivo Iterativo (Fase 5 - Mente Universal)
+# =========================================================================
+
+@router.post("/{database_id}/cognitive/cycle/start", response_model=CognitiveCycleResponse)
+def start_cognitive_cycle(database_id: str, payload: CognitiveCycleStartRequest):
+    """
+    Inicia um novo Ciclo Cognitivo Iterativo para uma região da topologia.
+    Gera o objetivo delimitado e a primeira pergunta de investigação.
+    """
+    target_path = settings.get_target_project_path()
+    project_id = sqlite_index_service.normalize_project_id(target_path) if database_id in ("default", "current", target_path.name) else database_id
+
+    cycle = iterative_cognitive_service.start_cycle(
+        project_id=project_id,
+        region_id=payload.region_id,
+        region_name=payload.region_name,
+        objective=payload.objective,
+        max_rounds=payload.max_rounds,
+        budget_tokens=payload.budget_tokens
+    )
+    return CognitiveCycleResponse(**cycle)
+
+@router.post("/cognitive/cycle/start", response_model=CognitiveCycleResponse)
+def start_cognitive_cycle_default(payload: CognitiveCycleStartRequest):
+    """Alias para start_cognitive_cycle no projeto corrente."""
+    target_path = settings.get_target_project_path()
+    project_id = sqlite_index_service.normalize_project_id(target_path)
+    return start_cognitive_cycle(project_id, payload)
+
+@router.post("/{database_id}/cognitive/cycle/{cycle_id}/step")
+async def execute_cognitive_cycle_step(database_id: str, cycle_id: str):
+    """
+    Executa uma única rodada do Ciclo Cognitivo (Etapas 2 a 6).
+    Se for a rodada final ou atingir limite/convergência, consolida automaticamente o conhecimento (Etapa 7).
+    """
+    target_path = settings.get_target_project_path()
+    try:
+        return await iterative_cognitive_service.execute_step(cycle_id, target_path)
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Erro ao executar rodada cognitiva: {str(e)}")
+
+@router.post("/cognitive/cycle/{cycle_id}/step")
+async def execute_cognitive_cycle_step_default(cycle_id: str):
+    """Alias para execute_cognitive_cycle_step no projeto corrente."""
+    target_path = settings.get_target_project_path()
+    project_id = sqlite_index_service.normalize_project_id(target_path)
+    return await execute_cognitive_cycle_step(project_id, cycle_id)
+
+@router.post("/{database_id}/cognitive/cycle/{cycle_id}/run-to-completion")
+async def run_cognitive_cycle_to_completion(database_id: str, cycle_id: str):
+    """
+    Executa rodadas consecutivas de forma autônoma até convergência ou limite de orçamento.
+    """
+    target_path = settings.get_target_project_path()
+    try:
+        return await iterative_cognitive_service.run_to_completion(cycle_id, target_path)
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Erro ao executar ciclo até a conclusão: {str(e)}")
+
+@router.post("/cognitive/cycle/{cycle_id}/run-to-completion")
+async def run_cognitive_cycle_to_completion_default(cycle_id: str):
+    """Alias para run_cognitive_cycle_to_completion no projeto corrente."""
+    target_path = settings.get_target_project_path()
+    project_id = sqlite_index_service.normalize_project_id(target_path)
+    return await run_cognitive_cycle_to_completion(project_id, cycle_id)
+
+@router.get("/{database_id}/cognitive/cycle/{cycle_id}", response_model=CognitiveCycleDetailResponse)
+def get_cognitive_cycle_detail(database_id: str, cycle_id: str):
+    """
+    Retorna o status completo de um ciclo, incluindo todas as rodadas, perguntas e conhecimento consolidado.
+    """
+    cycle = sqlite_index_service.get_cognitive_cycle(cycle_id)
+    if not cycle:
+        raise HTTPException(status_code=404, detail=f"Ciclo cognitivo '{cycle_id}' não encontrado.")
+
+    rounds = sqlite_index_service.get_cycle_rounds(cycle_id)
+    questions = sqlite_index_service.get_cycle_questions(cycle_id)
+    knowledge = sqlite_index_service.get_region_knowledge(cycle["project_id"], cycle["region_id"])
+
+    return CognitiveCycleDetailResponse(
+        cycle=cycle,
+        rounds=rounds,
+        questions=questions,
+        knowledge=knowledge
+    )
+
+@router.get("/cognitive/cycle/{cycle_id}", response_model=CognitiveCycleDetailResponse)
+def get_cognitive_cycle_detail_default(cycle_id: str):
+    """Alias para get_cognitive_cycle_detail no projeto corrente."""
+    target_path = settings.get_target_project_path()
+    project_id = sqlite_index_service.normalize_project_id(target_path)
+    return get_cognitive_cycle_detail(project_id, cycle_id)
+
+@router.get("/{database_id}/cognitive/regions/{region_id:path}/knowledge", response_model=CognitiveRegionKnowledgeResponse)
+def get_cognitive_region_knowledge(database_id: str, region_id: str):
+    """
+    Retorna o conhecimento cognitivo consolidado de uma região específica.
+    """
+    target_path = settings.get_target_project_path()
+    project_id = sqlite_index_service.normalize_project_id(target_path) if database_id in ("default", "current", target_path.name) else database_id
+
+    knowledge = sqlite_index_service.get_region_knowledge(project_id, region_id)
+    if not knowledge:
+        raise HTTPException(status_code=404, detail=f"Nenhum conhecimento consolidado encontrado para região '{region_id}'.")
+    return CognitiveRegionKnowledgeResponse(**knowledge)
+
+@router.get("/cognitive/regions/{region_id:path}/knowledge", response_model=CognitiveRegionKnowledgeResponse)
+def get_cognitive_region_knowledge_default(region_id: str):
+    """Alias para get_cognitive_region_knowledge no projeto corrente."""
+    target_path = settings.get_target_project_path()
+    project_id = sqlite_index_service.normalize_project_id(target_path)
+    return get_cognitive_region_knowledge(project_id, region_id)
+
+@router.get("/{database_id}/cognitive/regions", response_model=List[CognitiveRegionKnowledgeResponse])
+def get_all_cognitive_regions(database_id: str):
+    """
+    Lista o conhecimento consolidado de todas as regiões já investigadas do projeto.
+    """
+    target_path = settings.get_target_project_path()
+    project_id = sqlite_index_service.normalize_project_id(target_path) if database_id in ("default", "current", target_path.name) else database_id
+
+    regions = sqlite_index_service.get_all_regions_knowledge(project_id)
+    return [CognitiveRegionKnowledgeResponse(**r) for r in regions]
+
+@router.get("/cognitive/regions", response_model=List[CognitiveRegionKnowledgeResponse])
+def get_all_cognitive_regions_default():
+    """Alias para get_all_cognitive_regions no projeto corrente."""
+    target_path = settings.get_target_project_path()
+    project_id = sqlite_index_service.normalize_project_id(target_path)
+    return get_all_cognitive_regions(project_id)
+
 
 

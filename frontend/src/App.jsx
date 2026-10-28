@@ -428,7 +428,6 @@ export default function App() {
 
   const handleInvestigateImpact = async (nodeId) => {
     if (!selectedDbId) return;
-    setIsProcessing(true);
     try {
       if (!isImpactView) {
         setBackupGraphData(graphData);
@@ -456,14 +455,11 @@ export default function App() {
       }
     } catch (err) {
       setErrorMessage(`Erro ao calcular impacto (Blast Radius): ${err.message || 'Verifique o backend'}`);
-    } finally {
-      setIsProcessing(false);
     }
   };
 
   const handleEnterScope = async (componentId, parentScope = currentScope) => {
     if (!selectedDbId || !componentId) return;
-    setIsProcessing(true);
     setErrorMessage(null);
     try {
       const scopeData = await fetchComponentScope(selectedDbId, componentId, parentScope);
@@ -497,8 +493,6 @@ export default function App() {
       }
     } catch (err) {
       setErrorMessage(`Erro ao entrar no escopo: ${err.message || 'Verifique o backend'}`);
-    } finally {
-      setIsProcessing(false);
     }
   };
 

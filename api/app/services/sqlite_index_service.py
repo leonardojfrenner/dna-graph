@@ -2,6 +2,8 @@ import sqlite3
 import hashlib
 import shutil
 import re
+import json
+import uuid
 from collections import defaultdict
 from pathlib import Path
 from datetime import datetime
@@ -261,6 +263,86 @@ class SQLiteIndexService:
             conn.execute("CREATE INDEX IF NOT EXISTS idx_tensor_target ON data_flow_tensor(project_id, target_symbol_id, action);")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_tensor_action ON data_flow_tensor(project_id, action);")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_tensor_source_file ON data_flow_tensor(source_file_id);")
+
+            # Tabelas do Ciclo Cognitivo Iterativo (Fase 5 - Mente Cognitiva Universal)
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS cognitive_cycles (
+                    id TEXT PRIMARY KEY,
+                    project_id TEXT NOT NULL,
+                    region_id TEXT NOT NULL,
+                    region_name TEXT NOT NULL,
+                    objective TEXT NOT NULL,
+                    status TEXT NOT NULL DEFAULT 'in_progress', -- 'in_progress', 'completed', 'partial', 'blocked', 'budget_exhausted'
+                    current_round INTEGER NOT NULL DEFAULT 0,
+                    max_rounds INTEGER NOT NULL DEFAULT 3,
+                    budget_tokens INTEGER NOT NULL DEFAULT 16000,
+                    tokens_used INTEGER NOT NULL DEFAULT 0,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                );
+            """)
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_cog_cycles_proj_reg ON cognitive_cycles(project_id, region_id);")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_cog_cycles_status ON cognitive_cycles(project_id, status);")
+
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS cognitive_rounds (
+                    id TEXT PRIMARY KEY,
+                    cycle_id TEXT NOT NULL,
+                    round_number INTEGER NOT NULL,
+                    objective TEXT NOT NULL,
+                    questions_json TEXT NOT NULL DEFAULT '[]',
+                    evidences_json TEXT NOT NULL DEFAULT '[]',
+                    understanding_json TEXT NOT NULL DEFAULT '{}',
+                    evaluation_json TEXT NOT NULL DEFAULT '{}',
+                    new_questions_json TEXT NOT NULL DEFAULT '[]',
+                    decision TEXT NOT NULL, -- 'continue', 'consolidate', 'stop_limit', 'stop_blocked'
+                    decision_reason TEXT NOT NULL,
+                    tokens_used INTEGER DEFAULT 0,
+                    duration_ms INTEGER DEFAULT 0,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    FOREIGN KEY (cycle_id) REFERENCES cognitive_cycles(id) ON DELETE CASCADE
+                );
+            """)
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_cog_rounds_cycle ON cognitive_rounds(cycle_id, round_number);")
+
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS cognitive_questions (
+                    id TEXT PRIMARY KEY,
+                    cycle_id TEXT NOT NULL,
+                    project_id TEXT NOT NULL,
+                    region_id TEXT NOT NULL,
+                    question_text TEXT NOT NULL,
+                    status TEXT NOT NULL DEFAULT 'pending', -- 'pending', 'in_progress', 'answered', 'blocked', 'discarded'
+                    source_round INTEGER NOT NULL DEFAULT 1,
+                    answered_round INTEGER,
+                    answer_summary TEXT,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    FOREIGN KEY (cycle_id) REFERENCES cognitive_cycles(id) ON DELETE CASCADE
+                );
+            """)
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_cog_questions_cycle ON cognitive_questions(cycle_id, status);")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_cog_questions_proj_reg ON cognitive_questions(project_id, region_id);")
+
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS cognitive_regions_knowledge (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    project_id TEXT NOT NULL,
+                    region_id TEXT NOT NULL,
+                    region_name TEXT NOT NULL,
+                    summary TEXT NOT NULL DEFAULT '',
+                    consolidated_markdown TEXT NOT NULL DEFAULT '',
+                    facts_json TEXT NOT NULL DEFAULT '[]',
+                    inferences_json TEXT NOT NULL DEFAULT '[]',
+                    unknown_json TEXT NOT NULL DEFAULT '[]',
+                    open_questions_json TEXT NOT NULL DEFAULT '[]',
+                    last_cycle_id TEXT,
+                    rounds_count INTEGER DEFAULT 0,
+                    maturity_level TEXT NOT NULL DEFAULT 'initial', -- 'initial', 'investigating', 'consolidated', 'mature'
+                    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    UNIQUE(project_id, region_id)
+                );
+            """)
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_cog_reg_proj_reg ON cognitive_regions_knowledge(project_id, region_id);")
 
             conn.commit()
 
@@ -1636,4 +1718,278 @@ class SQLiteIndexService:
                 for r in rows
             ]
 
+    # ==========================================
+    # Métodos do Ciclo Cognitivo Iterativo (Fase 5)
+    # ==========================================
+
+    def create_cognitive_cycle(
+        self,
+        project_id: str,
+        region_id: str,
+        region_name: str,
+        objective: str,
+        max_rounds: int = 3,
+        budget_tokens: int = 16000,
+        cycle_id: Optional[str] = None
+    ) -> Dict[str, Any]:
+        """Cria um novo ciclo de aprendizado cognitivo para uma região."""
+        cid = cycle_id or f"cycle_{uuid.uuid4().hex[:12]}"
+        with self.get_connection() as conn:
+            conn.execute("""
+                INSERT INTO cognitive_cycles (
+                    id, project_id, region_id, region_name, objective,
+                    status, current_round, max_rounds, budget_tokens, tokens_used,
+                    created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, 'in_progress', 0, ?, ?, 0, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
+            """, (cid, project_id, region_id, region_name, objective, max_rounds, budget_tokens))
+            conn.commit()
+        return self.get_cognitive_cycle(cid) or {}
+
+    def update_cognitive_cycle(self, cycle_id: str, updates: Dict[str, Any]):
+        """Atualiza campos do ciclo cognitivo (status, current_round, tokens_used, etc.)."""
+        allowed = ["status", "current_round", "tokens_used", "objective"]
+        set_clauses = []
+        params = []
+        for k, v in updates.items():
+            if k in allowed:
+                set_clauses.append(f"{k} = ?")
+                params.append(v)
+        if not set_clauses:
+            return
+        set_clauses.append("updated_at = CURRENT_TIMESTAMP")
+        params.append(cycle_id)
+
+        with self.get_connection() as conn:
+            conn.execute(f"UPDATE cognitive_cycles SET {', '.join(set_clauses)} WHERE id = ?;", params)
+            conn.commit()
+
+    def get_cognitive_cycle(self, cycle_id: str) -> Optional[Dict[str, Any]]:
+        """Recupera metadados de um ciclo cognitivo pelo ID."""
+        with self.get_connection() as conn:
+            row = conn.execute("SELECT * FROM cognitive_cycles WHERE id = ?;", (cycle_id,)).fetchone()
+            return dict(row) if row else None
+
+    def get_active_or_latest_cycle(self, project_id: str, region_id: str) -> Optional[Dict[str, Any]]:
+        """Busca o ciclo em andamento mais recente ou o último finalizado para a região."""
+        with self.get_connection() as conn:
+            row = conn.execute("""
+                SELECT * FROM cognitive_cycles 
+                WHERE project_id = ? AND region_id = ?
+                ORDER BY CASE WHEN status = 'in_progress' THEN 0 ELSE 1 END, created_at DESC
+                LIMIT 1;
+            """, (project_id, region_id)).fetchone()
+            return dict(row) if row else None
+
+    def save_cognitive_round(
+        self,
+        cycle_id: str,
+        round_number: int,
+        objective: str,
+        questions: List[str],
+        evidences: List[Dict[str, Any]],
+        understanding: Dict[str, Any],
+        evaluation: Dict[str, Any],
+        new_questions: List[str],
+        decision: str,
+        decision_reason: str,
+        tokens_used: int = 0,
+        duration_ms: int = 0,
+        round_id: Optional[str] = None
+    ) -> Dict[str, Any]:
+        """Salva a trilha de auditoria completa de uma rodada cognitiva."""
+        rid = round_id or f"rnd_{uuid.uuid4().hex[:12]}"
+        with self.get_connection() as conn:
+            conn.execute("""
+                INSERT INTO cognitive_rounds (
+                    id, cycle_id, round_number, objective,
+                    questions_json, evidences_json, understanding_json,
+                    evaluation_json, new_questions_json,
+                    decision, decision_reason, tokens_used, duration_ms,
+                    created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP);
+            """, (
+                rid, cycle_id, round_number, objective,
+                json.dumps(questions, ensure_ascii=False),
+                json.dumps(evidences, ensure_ascii=False),
+                json.dumps(understanding, ensure_ascii=False),
+                json.dumps(evaluation, ensure_ascii=False),
+                json.dumps(new_questions, ensure_ascii=False),
+                decision, decision_reason, tokens_used, duration_ms
+            ))
+            # Atualiza o ciclo
+            conn.execute("""
+                UPDATE cognitive_cycles 
+                SET current_round = ?, tokens_used = tokens_used + ?, updated_at = CURRENT_TIMESTAMP
+                WHERE id = ?;
+            """, (round_number, tokens_used, cycle_id))
+            conn.commit()
+
+        return {
+            "id": rid,
+            "cycle_id": cycle_id,
+            "round_number": round_number,
+            "objective": objective,
+            "questions": questions,
+            "evidences": evidences,
+            "understanding": understanding,
+            "evaluation": evaluation,
+            "new_questions": new_questions,
+            "decision": decision,
+            "decision_reason": decision_reason,
+            "tokens_used": tokens_used,
+            "duration_ms": duration_ms
+        }
+
+    def get_cycle_rounds(self, cycle_id: str) -> List[Dict[str, Any]]:
+        """Retorna todas as rodadas executadas de um ciclo em ordem cronológica."""
+        with self.get_connection() as conn:
+            rows = conn.execute("""
+                SELECT * FROM cognitive_rounds WHERE cycle_id = ? ORDER BY round_number ASC;
+            """, (cycle_id,)).fetchall()
+            result = []
+            for r in rows:
+                d = dict(r)
+                d["questions"] = json.loads(d.get("questions_json") or "[]")
+                d["evidences"] = json.loads(d.get("evidences_json") or "[]")
+                d["understanding"] = json.loads(d.get("understanding_json") or "{}")
+                d["evaluation"] = json.loads(d.get("evaluation_json") or "{}")
+                d["new_questions"] = json.loads(d.get("new_questions_json") or "[]")
+                result.append(d)
+            return result
+
+    def save_cognitive_question(
+        self,
+        cycle_id: str,
+        project_id: str,
+        region_id: str,
+        question_text: str,
+        source_round: int = 1,
+        status: str = "pending",
+        question_id: Optional[str] = None
+    ) -> Dict[str, Any]:
+        """Registra uma pergunta de investigação com controle de ciclo de vida."""
+        qid = question_id or f"q_{uuid.uuid4().hex[:12]}"
+        with self.get_connection() as conn:
+            conn.execute("""
+                INSERT INTO cognitive_questions (
+                    id, cycle_id, project_id, region_id, question_text,
+                    status, source_round, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP);
+            """, (qid, cycle_id, project_id, region_id, question_text, status, source_round))
+            conn.commit()
+        return {
+            "id": qid,
+            "cycle_id": cycle_id,
+            "project_id": project_id,
+            "region_id": region_id,
+            "question_text": question_text,
+            "status": status,
+            "source_round": source_round
+        }
+
+    def update_cognitive_question(
+        self,
+        question_id: str,
+        status: str,
+        answered_round: Optional[int] = None,
+        answer_summary: Optional[str] = None
+    ):
+        """Atualiza estado e resposta de uma pergunta de investigação."""
+        with self.get_connection() as conn:
+            conn.execute("""
+                UPDATE cognitive_questions
+                SET status = ?, answered_round = coalesce(?, answered_round), answer_summary = coalesce(?, answer_summary)
+                WHERE id = ?;
+            """, (status, answered_round, answer_summary, question_id))
+            conn.commit()
+
+    def get_cycle_questions(self, cycle_id: str) -> List[Dict[str, Any]]:
+        """Recupera todas as perguntas de um ciclo com seus estados."""
+        with self.get_connection() as conn:
+            rows = conn.execute("""
+                SELECT * FROM cognitive_questions WHERE cycle_id = ? ORDER BY source_round ASC, id ASC;
+            """, (cycle_id,)).fetchall()
+            return [dict(r) for r in rows]
+
+    def save_or_update_region_knowledge(
+        self,
+        project_id: str,
+        region_id: str,
+        region_name: str,
+        summary: str,
+        consolidated_markdown: str,
+        facts: List[str],
+        inferences: List[str],
+        unknown: List[str],
+        open_questions: List[str],
+        last_cycle_id: Optional[str] = None,
+        rounds_count: int = 1,
+        maturity_level: str = "consolidated"
+    ) -> Dict[str, Any]:
+        """Consolida e atualiza a memória de conhecimento de uma região."""
+        with self.get_connection() as conn:
+            conn.execute("""
+                INSERT INTO cognitive_regions_knowledge (
+                    project_id, region_id, region_name, summary,
+                    consolidated_markdown, facts_json, inferences_json,
+                    unknown_json, open_questions_json, last_cycle_id,
+                    rounds_count, maturity_level, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+                ON CONFLICT(project_id, region_id) DO UPDATE SET
+                    region_name = excluded.region_name,
+                    summary = excluded.summary,
+                    consolidated_markdown = excluded.consolidated_markdown,
+                    facts_json = excluded.facts_json,
+                    inferences_json = excluded.inferences_json,
+                    unknown_json = excluded.unknown_json,
+                    open_questions_json = excluded.open_questions_json,
+                    last_cycle_id = excluded.last_cycle_id,
+                    rounds_count = rounds_count + excluded.rounds_count,
+                    maturity_level = excluded.maturity_level,
+                    updated_at = CURRENT_TIMESTAMP;
+            """, (
+                project_id, region_id, region_name, summary,
+                consolidated_markdown,
+                json.dumps(facts, ensure_ascii=False),
+                json.dumps(inferences, ensure_ascii=False),
+                json.dumps(unknown, ensure_ascii=False),
+                json.dumps(open_questions, ensure_ascii=False),
+                last_cycle_id, rounds_count, maturity_level
+            ))
+            conn.commit()
+
+        return self.get_region_knowledge(project_id, region_id) or {}
+
+    def get_region_knowledge(self, project_id: str, region_id: str) -> Optional[Dict[str, Any]]:
+        """Recupera a memória viva consolidada de uma região."""
+        with self.get_connection() as conn:
+            row = conn.execute("""
+                SELECT * FROM cognitive_regions_knowledge WHERE project_id = ? AND region_id = ?;
+            """, (project_id, region_id)).fetchone()
+            if not row:
+                return None
+            d = dict(row)
+            d["facts"] = json.loads(d.get("facts_json") or "[]")
+            d["inferences"] = json.loads(d.get("inferences_json") or "[]")
+            d["unknown"] = json.loads(d.get("unknown_json") or "[]")
+            d["open_questions"] = json.loads(d.get("open_questions_json") or "[]")
+            return d
+
+    def get_all_regions_knowledge(self, project_id: str) -> List[Dict[str, Any]]:
+        """Lista o conhecimento consolidado de todas as regiões de um projeto."""
+        with self.get_connection() as conn:
+            rows = conn.execute("""
+                SELECT * FROM cognitive_regions_knowledge WHERE project_id = ? ORDER BY region_name ASC;
+            """, (project_id,)).fetchall()
+            result = []
+            for r in rows:
+                d = dict(r)
+                d["facts"] = json.loads(d.get("facts_json") or "[]")
+                d["inferences"] = json.loads(d.get("inferences_json") or "[]")
+                d["unknown"] = json.loads(d.get("unknown_json") or "[]")
+                d["open_questions"] = json.loads(d.get("open_questions_json") or "[]")
+                result.append(d)
+            return result
+
 sqlite_index_service = SQLiteIndexService()
+
