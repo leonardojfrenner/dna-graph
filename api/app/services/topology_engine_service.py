@@ -59,8 +59,47 @@ class TopologyEngineService:
         else:
             return f"comp:{parts[0]}"
 
-    @staticmethod
+    CANONICAL_REGIONS: Dict[str, Dict[str, Any]] = {
+        "frontend": {
+            "region": "frontend",
+            "label": "Frontend & UI",
+            "role_description": "Apresentação, Interfaces e Componentes Visuais",
+            "color": "#38bdf8",
+            "centroid": {"x": -520, "y": 0, "z": -80}
+        },
+        "backend": {
+            "region": "backend",
+            "label": "Backend & Regras",
+            "role_description": "Domínio, Serviços e Regras de Negócio",
+            "color": "#10b981",
+            "centroid": {"x": 520, "y": 0, "z": -80}
+        },
+        "database": {
+            "region": "database",
+            "label": "Persistência & Dados",
+            "role_description": "Persistência, Esquemas, Migrações e Dados",
+            "color": "#f59e0b",
+            "centroid": {"x": 0, "y": -440, "z": -160}
+        },
+        "infra": {
+            "region": "infra",
+            "label": "Infra & Config",
+            "role_description": "Configurações, CI/CD, Scripts e Infraestrutura",
+            "color": "#94a3b8",
+            "centroid": {"x": 0, "y": 440, "z": 0}
+        },
+        "qa": {
+            "region": "qa",
+            "label": "Testes & QA",
+            "role_description": "Testes Automatizados, Cobertura e Qualidade",
+            "color": "#ec4899",
+            "centroid": {"x": 0, "y": 0, "z": 480}
+        }
+    }
+
+    @classmethod
     def classify_region(
+        cls,
         rel_path: str,
         file_type: Optional[str] = None,
         language: Optional[str] = None
@@ -78,64 +117,40 @@ class TopologyEngineService:
         first_part = parts[0] if parts else ""
         ext = Path(p).suffix.lower()
 
+        # Checagem direta de chave canônica (ex: 'infra', 'infra/sample', 'qa', etc.)
+        if first_part in cls.CANONICAL_REGIONS:
+            return dict(cls.CANONICAL_REGIONS[first_part])
+
         # Database / Persistência
         if first_part in ("database", "migrations", "schemas", "sql", "seeders", "db", "prisma", "alembic") or \
            "migration" in p or "schema" in p or ext == ".sql" or file_type == "table":
-            return {
-                "region": "database",
-                "label": "Persistência & Dados",
-                "role_description": "Persistência, Esquemas, Migrações e Dados",
-                "color": "#f59e0b",
-                "centroid": {"x": 0, "y": -400, "z": -150}
-            }
+            return dict(cls.CANONICAL_REGIONS["database"])
 
         # QA / Testes
-        if first_part in ("test", "tests", "spec", "specs", "__tests__", "e2e", "cypress") or \
+        if first_part in ("test", "tests", "spec", "specs", "__tests__", "e2e", "cypress", "qa", "quality") or \
            p.endswith(".test.js") or p.endswith(".test.ts") or p.endswith(".spec.js") or p.endswith(".spec.ts") or \
            p.endswith("test.php") or p.endswith("_test.go") or Path(p).name.startswith("test_"):
-            return {
-                "region": "qa",
-                "label": "Testes & QA",
-                "role_description": "Testes Automatizados, Cobertura e Qualidade",
-                "color": "#ec4899",
-                "centroid": {"x": 0, "y": 0, "z": 380}
-            }
+            return dict(cls.CANONICAL_REGIONS["qa"])
 
         # Frontend / UI
         if first_part in ("resources", "frontend", "views", "templates", "public", "assets", "static", "client", "web", "ui", "pages", "components") or \
            p.startswith("src/views") or p.startswith("src/components") or p.startswith("src/pages") or p.startswith("src/ui") or \
            p.startswith("resources/views") or p.startswith("resources/js") or p.startswith("resources/css") or \
+           p.startswith("app/view") or p.startswith("app/views") or p.startswith("app/livewire") or p.startswith("app/filament") or p.startswith("app/http/livewire") or \
+           "/components/" in f"/{p}/" or "/views/" in f"/{p}/" or "/templates/" in f"/{p}/" or \
            p == "routes/web.php" or ext in (".blade.php", ".jsx", ".tsx", ".vue", ".svelte", ".html", ".htm", ".css", ".scss", ".sass", ".less") or \
            file_type in ("template", "component"):
-            return {
-                "region": "frontend",
-                "label": "Frontend & UI",
-                "role_description": "Apresentação, Interfaces e Componentes Visuais",
-                "color": "#38bdf8",
-                "centroid": {"x": -450, "y": 0, "z": 0}
-            }
+            return dict(cls.CANONICAL_REGIONS["frontend"])
 
         # Infra / Config
-        if first_part in ("config", "docker", "deploy", ".github", ".docker", "k8s", "kubernetes", "terraform", "scripts", "build", "ci") or \
+        if first_part in ("config", "docker", "deploy", ".github", ".docker", "k8s", "kubernetes", "terraform", "scripts", "build", "ci", "infra", "infrastructure", "devops") or \
            first_part.startswith(".") or \
            p in ("package.json", "composer.json", "dockerfile", "docker-compose.yml", "tsconfig.json", "vite.config.js", "tailwind.config.js", "cargo.toml", "go.mod", "requirements.txt") or \
            ext in (".yaml", ".yml", ".env", ".json", ".md", ".toml", ".ini", ".conf"):
-            return {
-                "region": "infra",
-                "label": "Infra & Config",
-                "role_description": "Configurações, CI/CD, Scripts e Infraestrutura",
-                "color": "#94a3b8",
-                "centroid": {"x": 0, "y": 420, "z": 100}
-            }
+            return dict(cls.CANONICAL_REGIONS["infra"])
 
         # Backend / Core (Default)
-        return {
-            "region": "backend",
-            "label": "Backend & Regras",
-            "role_description": "Domínio, Serviços e Regras de Negócio",
-            "color": "#10b981",
-            "centroid": {"x": 450, "y": 0, "z": 0}
-        }
+        return dict(cls.CANONICAL_REGIONS["backend"])
 
     @classmethod
     def classify_level_with_confidence(
@@ -162,9 +177,9 @@ class TopologyEngineService:
 
         # Região: Frontend
         if region == "frontend":
-            if "views" in parts or "pages" in parts or "templates" in parts:
+            if "views" in parts or "pages" in parts or "templates" in parts or "layout" in p or "layouts" in parts:
                 return 0, True
-            if "components" in parts or "partials" in parts or "widgets" in parts:
+            if "components" in parts or "partials" in parts or "widgets" in parts or "livewire" in parts:
                 return 1, True
             if "assets" in parts or "styles" in parts or "css" in parts:
                 return 2, True
@@ -427,7 +442,7 @@ class TopologyEngineService:
         boxes = []
         for reg_id, reg_nodes in nodes_by_region.items():
             sample_node = reg_nodes[0] if reg_nodes else None
-            default_info = cls.classify_region(f"{reg_id}/sample")
+            default_info = cls.CANONICAL_REGIONS.get(reg_id) or cls.classify_region(f"{reg_id}/sample")
             color = sample_node.get("region_color") if sample_node else default_info["color"]
             label = sample_node.get("region_label") if sample_node else default_info["label"]
             role_description = (sample_node.get("region_role") if sample_node else None) or default_info.get("role_description", "")
@@ -470,8 +485,103 @@ class TopologyEngineService:
                 "opacity": 0.06 if is_ghost else 1.0
             })
 
+        # Deduplicação espacial: impede que duas caixas ocupem o mesmo espaço 3D (ex: prisma dentro de outro prisma)
+        unique_boxes = []
+        seen_centroids = []
         boxes.sort(key=lambda b: (1 if b["is_ghost"] else 0, -b["nodes_count"]))
-        return boxes
+        for b in boxes:
+            c = b["centroid"]
+            is_collision = False
+            for sc in seen_centroids:
+                dist = ((c["x"] - sc["x"]) ** 2 + (c["y"] - sc["y"]) ** 2 + (c["z"] - sc["z"]) ** 2) ** 0.5
+                if dist < 60:
+                    is_collision = True
+                    break
+            if not is_collision:
+                unique_boxes.append(b)
+                seen_centroids.append(c)
+
+        return unique_boxes
+
+    def _inject_cognitive_enrichment(
+        self,
+        project_id: str,
+        nodes: List[Dict[str, Any]],
+        edges: List[Dict[str, Any]],
+        file_to_node_map: Dict[str, str],
+        current_region: Optional[str] = None
+    ):
+        """
+        Injeta nós conceituais e arestas cognitivas (com estados epistêmicos)
+        no grafo visível, conectando os nós existentes.
+        """
+        visible_node_ids = {n["id"] for n in nodes}
+
+        # 1. Injeta nós conceituais se pertencerem à região ou escopo
+        cog_nodes = self.index_service.get_cognitive_nodes(project_id, region=current_region)
+        for cn in cog_nodes:
+            if cn["id"] not in visible_node_ids:
+                reg_info = self.classify_region(cn.get("region", "backend"))
+                cat = cn["node_category"]
+                nodes.append({
+                    "id": cn["id"],
+                    "name": cn["name"],
+                    "label": cn["name"],
+                    "type": "architectural_concept" if cat == "architectural_concept" else "business_rule",
+                    "level": 1,
+                    "is_unclassified": False,
+                    "architectural_role": cn["description"],
+                    "box_id": reg_info["region"],
+                    "is_container": False,
+                    "is_cognitive": True,
+                    "node_category": cat,
+                    "epistemic_state": cn["epistemic_state"],
+                    "evidence_reference": cn.get("evidence_reference"),
+                    "status": "completed",
+                    "region": reg_info["region"],
+                    "region_label": reg_info["label"],
+                    "region_color": "#c084fc" if cat == "architectural_concept" else "#f59e0b",
+                    "region_centroid": reg_info["centroid"],
+                    "metrics": {"risk_score": 0.0, "risk_level": "low"}
+                })
+                visible_node_ids.add(cn["id"])
+
+        # 2. Injeta arestas cognitivas
+        cog_rels = self.index_service.get_cognitive_relations(project_id, exclude_invalidated=True)
+        existing_edge_pairs = {(e["source"], e["target"]) for e in edges}
+
+        for cr in cog_rels:
+            src_raw = cr["source_id"]
+            tgt_raw = cr["target_id"]
+
+            s_node = (src_raw if src_raw in visible_node_ids else None) or file_to_node_map.get(src_raw.replace("file:", "")) or file_to_node_map.get(src_raw)
+            t_node = (tgt_raw if tgt_raw in visible_node_ids else None) or file_to_node_map.get(tgt_raw.replace("file:", "")) or file_to_node_map.get(tgt_raw)
+
+            if s_node and t_node and s_node != t_node:
+                pair = (s_node, t_node)
+                if pair not in existing_edge_pairs:
+                    existing_edge_pairs.add(pair)
+                    s_reg = self.classify_region(s_node.replace("file:", "").replace("comp:", ""))["region"]
+                    t_reg = self.classify_region(t_node.replace("file:", "").replace("comp:", ""))["region"]
+                    is_cross = (s_reg != t_reg)
+
+                    state = cr["epistemic_state"]
+                    edges.append({
+                        "id": f"cog:{cr['id']}:{s_node}->{t_node}",
+                        "source": s_node,
+                        "target": t_node,
+                        "type": cr["relation_type"],
+                        "label": f"{cr['relation_type']} (IA: {state})",
+                        "weight": 1,
+                        "is_cognitive": True,
+                        "epistemic_state": state,
+                        "confidence_score": cr["confidence_score"],
+                        "justification": cr["justification"],
+                        "evidence_reference": cr.get("evidence_reference"),
+                        "cycle_id": cr.get("cycle_id"),
+                        "is_cross_region": is_cross,
+                        "cross_regions": [s_reg, t_reg] if is_cross else []
+                    })
 
     def compute_deterministic_base_positions(
         self,
@@ -652,7 +762,12 @@ class TopologyEngineService:
                        COALESCE(c.lines_added, 0) as lines_added,
                        COALESCE(c.lines_deleted, 0) as lines_deleted,
                        COALESCE(c.risk_score, 0.0) as risk_score,
-                       COALESCE(c.risk_level, 'low') as risk_level
+                       COALESCE(c.risk_level, 'low') as risk_level,
+                       c.fix_ratio,
+                       c.trend,
+                       c.first_commit_at,
+                       c.last_committed_at,
+                       c.recency
                 FROM files f
                 LEFT JOIN git_file_churn c ON f.project_id = c.project_id AND f.relative_path = c.relative_path
                 WHERE f.project_id = ?
@@ -744,6 +859,13 @@ class TopologyEngineService:
                     "symbols_count": tot_symbols
                 }
 
+                fix_vals = [f["fix_ratio"] for f in f_list if f.get("fix_ratio") is not None]
+                comp_fix_ratio = round(max(fix_vals) * 0.6 + (sum(fix_vals) / len(fix_vals)) * 0.4, 4) if fix_vals else None
+                trend_vals = [f["trend"] for f in f_list if f.get("trend") is not None]
+                comp_trend = round(sum(trend_vals) / len(trend_vals), 4) if trend_vals else None
+                first_commits = [f["first_commit_at"] for f in f_list if f.get("first_commit_at")]
+                last_commits = [f["last_committed_at"] for f in f_list if f.get("last_committed_at")]
+
                 nodes.append({
                     "id": comp_id,
                     "name": label,
@@ -766,7 +888,11 @@ class TopologyEngineService:
                         "symbols_count": tot_symbols,
                         "commits_count": tot_commits,
                         "risk_score": round(max_risk, 3),
-                        "risk_level": risk_lvl
+                        "risk_level": risk_lvl,
+                        "fix_ratio": comp_fix_ratio,
+                        "trend": comp_trend,
+                        "first_commit_at": min(first_commits) if first_commits else None,
+                        "last_committed_at": max(last_commits) if last_commits else None
                     }
                 })
 
@@ -822,6 +948,10 @@ class TopologyEngineService:
                     "cross_regions": [s_reg, t_reg] if is_cross else []
                 })
 
+            # Injeta enriquecimento cognitivo (nós conceituais e arestas inferidas/corroboradas)
+            file_to_comp_map = {f["relative_path"]: file_to_comp[f["id"]] for f in files if f["id"] in file_to_comp}
+            self._inject_cognitive_enrichment(project_id, nodes, edges, file_to_comp_map)
+
             # Ordena nós para estabilidade determinística
             nodes.sort(key=lambda n: n["id"])
             edges.sort(key=lambda e: e["id"])
@@ -849,6 +979,8 @@ class TopologyEngineService:
             bounding_boxes = self.compute_territorial_bounding_boxes(nodes, include_ghost_regions=False, scope_type="macro")
             self.compute_deterministic_base_positions(nodes, edges, bounding_boxes, project_id=project_id, scope_id="macro")
 
+            cog_summary = self.index_service.get_cognitive_summary(project_id)
+
             return {
                 "nodes": nodes,
                 "edges": edges,
@@ -857,11 +989,15 @@ class TopologyEngineService:
                 "stats": {
                     "components_count": len(nodes),
                     "relations_count": len(edges),
-                    "total_evidence_weight": sum(e["weight"] for e in edges),
+                    "total_evidence_weight": sum(e.get("weight", 1) for e in edges),
                     "regions_count": len([k for k, v in region_counts.items() if v > 0]),
                     "regions": region_counts,
                     "regions_list": regions_list,
-                    "bounding_boxes_count": len(bounding_boxes)
+                    "bounding_boxes_count": len(bounding_boxes),
+                    "cognitive_relations_count": cog_summary.get("total_cognitive_relations", 0),
+                    "inferred_relations_count": cog_summary.get("inferred", 0),
+                    "corroborated_relations_count": cog_summary.get("corroborated", 0),
+                    "cognitive_nodes_count": cog_summary.get("total_cognitive_nodes", 0)
                 }
             }
 
@@ -893,7 +1029,12 @@ class TopologyEngineService:
                        COALESCE(c.lines_added, 0) as lines_added,
                        COALESCE(c.lines_deleted, 0) as lines_deleted,
                        COALESCE(c.risk_score, 0.0) as risk_score,
-                       COALESCE(c.risk_level, 'low') as risk_level
+                       COALESCE(c.risk_level, 'low') as risk_level,
+                       c.fix_ratio,
+                       c.trend,
+                       c.first_commit_at,
+                       c.last_committed_at,
+                       c.recency
                 FROM files f
                 LEFT JOIN git_file_churn c ON f.project_id = c.project_id AND f.relative_path = c.relative_path
                 WHERE f.project_id = ?
@@ -966,8 +1107,15 @@ class TopologyEngineService:
                         "language": f["language"],
                         "file_type": f["file_type"],
                         "commit_count": f["commit_count"],
+                        "lines_added": f["lines_added"],
+                        "lines_deleted": f["lines_deleted"],
                         "risk_score": f["risk_score"],
-                        "risk_level": f["risk_level"]
+                        "risk_level": f["risk_level"],
+                        "fix_ratio": f.get("fix_ratio"),
+                        "trend": f.get("trend"),
+                        "first_commit_at": f.get("first_commit_at"),
+                        "last_committed_at": f.get("last_committed_at"),
+                        "recency": f.get("recency")
                     }
                 })
 
@@ -1079,6 +1227,18 @@ class TopologyEngineService:
                                 "cross_regions": [s_reg, t_reg] if is_cross else []
                             })
 
+            # Injeta enriquecimento cognitivo no escopo do componente
+            file_to_node_map = {}
+            for df in direct_files:
+                file_to_node_map[df["relative_path"]] = f"file:{df['relative_path']}"
+            for s_name, s_flist in sub_dirs_files.items():
+                s_comp_id = f"comp:{comp_folder}/{s_name}" if comp_folder else f"comp:{s_name}"
+                for sf in s_flist:
+                    file_to_node_map[sf["relative_path"]] = s_comp_id
+
+            comp_region = self.classify_region(comp_folder)["region"] if comp_folder else None
+            self._inject_cognitive_enrichment(project_id, nodes, edges, file_to_node_map, current_region=comp_region)
+
             # Breadcrumbs
             breadcrumbs = [{"id": "macro", "label": "Topologia Macro"}]
             if comp_folder and comp_folder != "root":
@@ -1108,6 +1268,8 @@ class TopologyEngineService:
             bounding_boxes = self.compute_territorial_bounding_boxes(nodes, include_ghost_regions=True, scope_type="component")
             self.compute_deterministic_base_positions(nodes, edges, bounding_boxes, project_id=project_id, scope_id=component_id)
 
+            cog_summary = self.index_service.get_cognitive_summary(project_id)
+
             return {
                 "project_id": project_id,
                 "component_id": component_id,
@@ -1123,7 +1285,11 @@ class TopologyEngineService:
                     "relations_count": len(edges),
                     "regions": region_counts,
                     "regions_list": regions_list,
-                    "bounding_boxes_count": len(bounding_boxes)
+                    "bounding_boxes_count": len(bounding_boxes),
+                    "cognitive_relations_count": cog_summary.get("total_cognitive_relations", 0),
+                    "inferred_relations_count": cog_summary.get("inferred", 0),
+                    "corroborated_relations_count": cog_summary.get("corroborated", 0),
+                    "cognitive_nodes_count": cog_summary.get("total_cognitive_nodes", 0)
                 }
             }
 
@@ -1402,6 +1568,15 @@ class TopologyEngineService:
                     })
 
             all_nodes = nodes + list(ext_bridge_nodes.values())
+
+            # Injeta enriquecimento cognitivo no escopo atômico de arquivo
+            file_to_node_map = {clean_path: (classes[0]["id"] if classes else (nodes[0]["id"] if nodes else f"file:{clean_path}"))}
+            for b_id, b_node in ext_bridge_nodes.items():
+                if b_node.get("file_path"):
+                    file_to_node_map[b_node["file_path"]] = b_id
+
+            self._inject_cognitive_enrichment(project_id, all_nodes, edges, file_to_node_map, current_region=file_reg)
+
             bounding_boxes = self.compute_territorial_bounding_boxes(all_nodes, include_ghost_regions=True, scope_type="file")
             self.compute_deterministic_base_positions(all_nodes, edges, bounding_boxes, project_id=project_id, scope_id=f"file:{clean_path}")
 
@@ -1428,6 +1603,8 @@ class TopologyEngineService:
                     "count": cnt
                 })
 
+            cog_summary = self.index_service.get_cognitive_summary(project_id)
+
             return {
                 "project_id": project_id,
                 "component_id": f"file:{clean_path}",
@@ -1443,7 +1620,11 @@ class TopologyEngineService:
                     "relations_count": len(edges),
                     "regions": region_counts,
                     "regions_list": regions_list,
-                    "bounding_boxes_count": len(bounding_boxes)
+                    "bounding_boxes_count": len(bounding_boxes),
+                    "cognitive_relations_count": cog_summary.get("total_cognitive_relations", 0),
+                    "inferred_relations_count": cog_summary.get("inferred", 0),
+                    "corroborated_relations_count": cog_summary.get("corroborated", 0),
+                    "cognitive_nodes_count": cog_summary.get("total_cognitive_nodes", 0)
                 }
             }
 
@@ -1728,7 +1909,12 @@ class TopologyEngineService:
                            COALESCE(c.lines_added, 0) as lines_added,
                            COALESCE(c.lines_deleted, 0) as lines_deleted,
                            COALESCE(c.risk_score, 0.0) as risk_score,
-                           COALESCE(c.risk_level, 'low') as risk_level
+                           COALESCE(c.risk_level, 'low') as risk_level,
+                           c.fix_ratio,
+                           c.trend,
+                           c.first_commit_at,
+                           c.last_committed_at,
+                           c.recency
                     FROM files f
                     LEFT JOIN git_file_churn c ON f.project_id = c.project_id AND f.relative_path = c.relative_path
                     WHERE f.project_id = ?
@@ -1796,8 +1982,15 @@ class TopologyEngineService:
                             "language": f["language"],
                             "file_type": f["file_type"],
                             "commit_count": f["commit_count"],
+                            "lines_added": f["lines_added"],
+                            "lines_deleted": f["lines_deleted"],
                             "risk_score": f["risk_score"],
-                            "risk_level": f["risk_level"]
+                            "risk_level": f["risk_level"],
+                            "fix_ratio": f.get("fix_ratio"),
+                            "trend": f.get("trend"),
+                            "first_commit_at": f.get("first_commit_at"),
+                            "last_committed_at": f.get("last_committed_at"),
+                            "recency": f.get("recency")
                         }
                     })
 
@@ -2107,7 +2300,12 @@ class TopologyEngineService:
                 SELECT f.id, f.relative_path, f.language, f.file_type,
                        COALESCE(c.commit_count, 0) as commit_count,
                        COALESCE(c.risk_score, 0.0) as risk_score,
-                       COALESCE(c.risk_level, 'low') as risk_level
+                       COALESCE(c.risk_level, 'low') as risk_level,
+                       c.fix_ratio,
+                       c.trend,
+                       c.first_commit_at,
+                       c.last_committed_at,
+                       c.recency
                 FROM files f
                 LEFT JOIN git_file_churn c ON f.project_id = c.project_id AND f.relative_path = c.relative_path
                 WHERE f.id IN ({placeholders})
@@ -2171,14 +2369,16 @@ class TopologyEngineService:
             if len(file_path_by_id) >= 2:
                 fps = list(file_path_by_id.values())
                 ph = ",".join("?" for _ in fps)
+                structural_pairs = self.index_service._get_structural_file_pairs_conn(conn, project_id)
                 co_rows = cursor.execute(f"""
-                    SELECT file_a, file_b, co_commit_count
+                    SELECT file_a, file_b, co_commit_count, strength, has_structural_edge
                     FROM git_co_commits
                     WHERE project_id = ? AND file_a IN ({ph}) AND file_b IN ({ph}) AND co_commit_count >= 2
                 """, [project_id] + fps + fps).fetchall()
 
                 for cr in co_rows:
                     fa, fb, cnt = cr["file_a"], cr["file_b"], cr["co_commit_count"]
+                    has_struct = bool(cr["has_structural_edge"]) or ((fa, fb) in structural_pairs)
                     cid = f"impact:cocommit:{fa}<->{fb}"
                     if cid not in seen_edges and f"impact:cocommit:{fb}<->{fa}" not in seen_edges:
                         seen_edges.add(cid)
@@ -2191,6 +2391,10 @@ class TopologyEngineService:
                             "target": f"file:{fb}",
                             "type": "comitado_junto",
                             "label": f"co-commit ({cnt}x)",
+                            "co_commit_count": cnt,
+                            "co_count": cnt,
+                            "strength": cr["strength"],
+                            "has_structural_edge": has_struct,
                             "is_cross_region": is_cross,
                             "cross_regions": [s_reg, t_reg] if is_cross else [],
                             "confidence_level": 3,

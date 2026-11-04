@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { Sidebar } from './components/Sidebar';
 import { Header } from './components/Header';
 import { GraphCanvas } from './components/GraphCanvas';
@@ -6,6 +6,8 @@ import { Tensor3DCanvas } from './components/Tensor3DCanvas';
 import { DetailsPanel } from './components/DetailsPanel';
 import { ProcessingModal } from './components/ProcessingModal';
 import { NodeInspectionModal } from './components/NodeInspectionModal';
+import { CognitiveDialogueDrawer } from './components/CognitiveDialogueDrawer';
+import { ElysFloatingCard } from './components/ElysFloatingCard';
 import {
   checkHealth,
   fetchDatabases,
@@ -23,7 +25,8 @@ import {
   fetchTopologyImpact,
   fetchComponentScope,
   fetchTensorEntities,
-  fetchTensorFlow
+  fetchTensorFlow,
+  fetchCognitiveRiskField
 } from './services/api';
 import { AlertCircle, PanelRightOpen } from 'lucide-react';
 
@@ -35,12 +38,27 @@ export default function App() {
   const [currentProjectPath, setCurrentProjectPath] = useState('');
   const [viewMode, setViewMode] = useState('3d'); // '3d' by default | '2d'
 
-  // Question-Driven Lens State ('structure' | 'data_flow' | 'git' | 'risk')
+  // Question-Driven Investigation Mode ('structure' | 'mind' | 'git' | 'data_flow')
   const [activeLens, setActiveLens] = useState('structure');
   const [availableEntities, setAvailableEntities] = useState([]);
   const [activeEntity, setActiveEntity] = useState(null);
   const [tensorFlowEvents, setTensorFlowEvents] = useState([]);
   const [isLoadingTensorFlow, setIsLoadingTensorFlow] = useState(false);
+
+  // Cognitive Risk Field & Gravitational Radiative Stains State
+  const [riskFieldData, setRiskFieldData] = useState(null);
+  const [showCognitiveRisk, setShowCognitiveRisk] = useState(false);
+  const [cognitiveLens, setCognitiveLens] = useState('all'); // 'all' | 'governance' | 'resilience' | 'opacity' | 'git'
+
+  // Cognitive Dialogue & 1st-Person Live Conversation State (3D Focus)
+  const [isDialogueOpen, setIsDialogueOpen] = useState(false);
+  const [dialogueNode, setDialogueNode] = useState(null);
+  const [highlightedNodesFromDialogue, setHighlightedNodesFromDialogue] = useState([]);
+  const [highlightedEdgesFromDialogue, setHighlightedEdgesFromDialogue] = useState([]);
+
+  // ELYS Floating Intelligence Cards State (Multi-card simultaneous support)
+  const [elysCards, setElysCards] = useState([]);
+  const topZIndexRef = useRef(100);
   
   // Topological Continuity State (Expanded Nodes & Impact View)
   const [expandedNodeIds, setExpandedNodeIds] = useState(new Set());
@@ -49,8 +67,9 @@ export default function App() {
   const [currentScope, setCurrentScope] = useState(null);
   const [breadcrumbs, setBreadcrumbs] = useState([]);
   
-  // Single Source of Truth for Navigation State (Immutable String ID)
+  // Single Source of Truth for Navigation State (Immutable String ID + Overlay Node Fallback)
   const [selectedNodeId, setSelectedNodeId] = useState(null);
+  const [selectedOverlayNode, setSelectedOverlayNode] = useState(null);
   const [nodeDetails, setNodeDetails] = useState(null);
   const [inspectingNode, setInspectingNode] = useState(null);
   
@@ -58,19 +77,29 @@ export default function App() {
   const [filterStatus, setFilterStatus] = useState('all');
   const [filterLevel, setFilterLevel] = useState('all');
 
-  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
-  const [isDetailsPanelCollapsed, setIsDetailsPanelCollapsed] = useState(false);
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(true);
+  const [isDetailsPanelCollapsed, setIsDetailsPanelCollapsed] = useState(true);
   const [isProcessing, setIsProcessing] = useState(false);
   const [apiConnected, setApiConnected] = useState(false);
   const [llmModel, setLlmModel] = useState('');
   const [zoomResetTrigger, setZoomResetTrigger] = useState(0);
   const [errorMessage, setErrorMessage] = useState(null);
+  const [selectedGitBranch, setSelectedGitBranch] = useState(null);
+  const [gitSubgraphInfo, setGitSubgraphInfo] = useState({
+    branch: null,
+    current_branch: null,
+    branches: [],
+    commits: []
+  });
 
-  // Derive active selected node directly from graphData and selectedNodeId (100% reference stability)
+  // Derive active selected node directly from graphData and selectedNodeId (with fallback to 3D Constellation/Subgraph overlay node)
   const selectedNode = useMemo(() => {
-    if (!graphData || !graphData.nodes || !selectedNodeId) return null;
-    return graphData.nodes.find((n) => n.id === selectedNodeId) || null;
-  }, [graphData, selectedNodeId]);
+    if (!selectedNodeId) return null;
+    const found = graphData?.nodes?.find((n) => n.id === selectedNodeId);
+    if (found) return found;
+    if (selectedOverlayNode && selectedOverlayNode.id === selectedNodeId) return selectedOverlayNode;
+    return null;
+  }, [graphData, selectedNodeId, selectedOverlayNode]);
 
   // Health check & Initial Project / DB list
   const loadInitialData = useCallback(async () => {
@@ -160,13 +189,164 @@ export default function App() {
     }
   }, [selectedDbId, loadGraph]);
 
+  // Load Cognitive Risk Field & Radiative Stains
+  const loadRiskField = useCallback(async (dbId, lens) => {
+    try {
+      const data = await fetchCognitiveRiskField(dbId, lens);
+      setRiskFieldData(data);
+    } catch (err) {
+      console.warn('Erro ao carregar campo de risco cognitivo:', err);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (selectedDbId) {
+      loadRiskField(selectedDbId, cognitiveLens);
+    }
+  }, [selectedDbId, cognitiveLens, loadRiskField]);
+
+  // Open / Focus ELYS Floating Card (Supports multiple simultaneous cards)
+  const handleOpenElysCard = useCallback((targetNode = null, question = null) => {
+    const nodeObj = targetNode || selectedNode || null;
+    const targetKey = nodeObj ? (typeof nodeObj === 'string' ? nodeObj : nodeObj.id) : '__global__';
+
+    setElysCards((prevCards) => {
+      const existingIdx = prevCards.findIndex((c) => c.key === targetKey);
+      topZIndexRef.current += 1;
+      if (existingIdx >= 0) {
+        // Bring to front, unminimize, and update initial question if provided
+        const updated = [...prevCards];
+        const existing = updated[existingIdx];
+        updated[existingIdx] = {
+          ...existing,
+          isMinimized: false,
+          zIndex: topZIndexRef.current,
+          initialQuestion: question || existing.initialQuestion,
+          node: nodeObj || existing.node
+        };
+        return updated;
+      }
+
+      // New card instance with cascaded position
+      const count = prevCards.length;
+      const posX = typeof window !== 'undefined' ? Math.min(24 + (count % 6) * 36, window.innerWidth - 480) : 24;
+      const posY = typeof window !== 'undefined' ? Math.min(64 + (count % 6) * 32, window.innerHeight - 350) : 64;
+
+      const newCard = {
+        id: `elys_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+        key: targetKey,
+        node: nodeObj,
+        nodeId: nodeObj ? (typeof nodeObj === 'string' ? nodeObj : nodeObj.id) : null,
+        isMinimized: false,
+        position: { x: Math.max(16, posX), y: Math.max(50, posY) },
+        zIndex: topZIndexRef.current,
+        initialQuestion: question || null
+      };
+
+      return [...prevCards, newCard];
+    });
+  }, [selectedNode]);
+
+  const handleCloseElysCard = useCallback((cardId) => {
+    setElysCards((prev) => prev.filter((c) => c.id !== cardId));
+  }, []);
+
+  const handleToggleMinimizeCard = useCallback((cardId) => {
+    setElysCards((prev) =>
+      prev.map((c) => (c.id === cardId ? { ...c, isMinimized: !c.isMinimized } : c))
+    );
+  }, []);
+
+  const handleBringCardToFront = useCallback((cardId) => {
+    topZIndexRef.current += 1;
+    setElysCards((prev) =>
+      prev.map((c) => (c.id === cardId ? { ...c, zIndex: topZIndexRef.current } : c))
+    );
+  }, []);
+
+  const handleUpdateCardPosition = useCallback((cardId, newPos) => {
+    setElysCards((prev) =>
+      prev.map((c) => (c.id === cardId ? { ...c, position: newPos } : c))
+    );
+  }, []);
+
+  const handleSpawnNewCard = useCallback(() => {
+    topZIndexRef.current += 1;
+    setElysCards((prevCards) => {
+      const count = prevCards.length;
+      const posX = typeof window !== 'undefined' ? Math.min(60 + (count % 6) * 40, window.innerWidth - 540) : 60;
+      const posY = typeof window !== 'undefined' ? Math.min(90 + (count % 6) * 35, window.innerHeight - 380) : 90;
+
+      const newCard = {
+        id: `elys_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+        key: `card_${Date.now()}`,
+        node: selectedNode || null,
+        nodeId: selectedNode ? (typeof selectedNode === 'string' ? selectedNode : selectedNode.id) : null,
+        isMinimized: false,
+        position: { x: Math.max(16, posX), y: Math.max(50, posY) },
+        zIndex: topZIndexRef.current,
+        initialQuestion: null
+      };
+      return [...prevCards, newCard];
+    });
+  }, [selectedNode]);
+
+  // Handle Cognitive Dialogue with Node (3D Focus) -> Opens ELYS Floating Card
+  const handleOpenDialogue = useCallback((node = null, question = null) => {
+    const target = node || selectedNode;
+    if (target) {
+      setSelectedNodeId(target.id);
+      setSelectedOverlayNode(typeof target === 'object' ? target : null);
+    }
+    handleOpenElysCard(target, question);
+  }, [selectedNode, handleOpenElysCard]);
+
+  // Global Keyboard Shortcut: Shift + K toggles ELYS Floating Card for current node, Escape closes topmost card
+  useEffect(() => {
+    const handleKeyDown = (e) => {
+      const tag = (e.target?.tagName || '').toLowerCase();
+      const isTyping = tag === 'input' || tag === 'textarea' || tag === 'select' || e.target?.isContentEditable;
+
+      if (!isTyping && e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && (e.key === 'K' || e.key === 'k')) {
+        e.preventDefault();
+        handleOpenElysCard(selectedNode);
+      } else if (e.key === 'Escape') {
+        setElysCards((prev) => {
+          if (prev.length === 0) return prev;
+          const maxZ = Math.max(...prev.map((c) => c.zIndex || 0));
+          return prev.filter((c) => c.zIndex !== maxZ);
+        });
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [handleOpenElysCard, selectedNode]);
+
+  const handleCloseDialogue = useCallback(() => {
+    setIsDialogueOpen(false);
+    setHighlightedNodesFromDialogue([]);
+    setHighlightedEdgesFromDialogue([]);
+  }, []);
+
+  const handleDialogueHighlights = useCallback(({ node_ids = [], edge_ids = [] }) => {
+    setHighlightedNodesFromDialogue(node_ids);
+    setHighlightedEdgesFromDialogue(edge_ids);
+  }, []);
+
+  const handleRiskFieldUpdated = useCallback((newField) => {
+    if (newField && typeof newField === 'object' && newField.nodes) {
+      setRiskFieldData(newField);
+    } else if (selectedDbId) {
+      loadRiskField(selectedDbId, cognitiveLens);
+    }
+  }, [selectedDbId, cognitiveLens, loadRiskField]);
+
   // Handle Data Flow Entity Selection (Activates Spotlight Mode)
   const handleSelectEntity = async (entityName) => {
     if (!entityName) return;
     setActiveLens('data_flow');
     setActiveEntity(entityName);
     setIsLoadingTensorFlow(true);
-    setIsDetailsPanelCollapsed(false); // Open panel to view timeline
 
     try {
       const flow = await fetchTensorFlow(selectedDbId, entityName);
@@ -276,13 +456,30 @@ export default function App() {
     }
   };
 
+  // Unified Mode Switch Handler ('structure' | 'git')
+  const handleActiveLensChange = useCallback((newLens) => {
+    setActiveLens(newLens);
+    if (newLens === 'structure') {
+      setShowCognitiveRisk(false);
+      setIsDetailsPanelCollapsed(true);
+    } else if (newLens === 'git') {
+      setShowCognitiveRisk(false);
+      setCognitiveLens('git');
+      setIsDetailsPanelCollapsed(false);
+    }
+  }, []);
+
   // Handle Node selection by string ID (Deterministic)
   const handleSelectNode = async (node) => {
     const targetId = typeof node === 'string' ? node : node?.id || null;
     setSelectedNodeId(targetId);
+    setSelectedOverlayNode(typeof node === 'object' && node ? node : null);
+    setHighlightedNodesFromDialogue([]);
 
-    if (targetId) {
-      setIsDetailsPanelCollapsed(false); // Auto-reopen panel when user clicks an active node
+    if (targetId && activeLens === 'git') {
+      setIsDetailsPanelCollapsed(false);
+    } else {
+      setIsDetailsPanelCollapsed(true);
     }
 
     if (!targetId || !selectedDbId) {
@@ -460,6 +657,7 @@ export default function App() {
 
   const handleEnterScope = async (componentId, parentScope = currentScope) => {
     if (!selectedDbId || !componentId) return;
+    setIsDetailsPanelCollapsed(true);
     setErrorMessage(null);
     try {
       const scopeData = await fetchComponentScope(selectedDbId, componentId, parentScope);
@@ -498,6 +696,7 @@ export default function App() {
 
   const handleNavigateBreadcrumb = async (item) => {
     if (!selectedDbId) return;
+    setIsDetailsPanelCollapsed(true);
     if (item.id === 'macro') {
       handleRestoreMacroView();
     } else {
@@ -506,6 +705,7 @@ export default function App() {
   };
 
   const handleGoBackScope = async () => {
+    setIsDetailsPanelCollapsed(true);
     if (!breadcrumbs || breadcrumbs.length <= 1) {
       handleRestoreMacroView();
       return;
@@ -515,6 +715,7 @@ export default function App() {
   };
 
   const handleRestoreMacroView = () => {
+    setIsDetailsPanelCollapsed(true);
     if (backupGraphData) {
       setGraphData(backupGraphData);
       setBackupGraphData(null);
@@ -533,168 +734,156 @@ export default function App() {
 
   return (
     <div className="flex h-screen w-screen overflow-hidden bg-dark-950 text-slate-100 font-sans">
-      {/* Sidebar (Collapsible) */}
-      {!isSidebarCollapsed && (
-        <Sidebar
+      {/* Full-Screen Workspace (Graph is the absolute protagonist) */}
+      <div className="flex-1 flex flex-col h-full relative overflow-hidden min-w-0">
+        {/* Unified Single Header */}
+        <Header
+          currentDb={currentDb}
           databases={databases}
-          selectedDb={currentDb}
           onSelectDb={(id) => setSelectedDbId(id)}
-          onReprocessDb={(id) => handleReprocess(id)}
           onDeleteDb={handleDeleteDb}
           currentProjectPath={currentProjectPath}
           onLinkProject={handleLinkProject}
           onScanAndIndex={handleScanAndIndex}
-          isProcessing={isProcessing}
-          onToggleSidebar={() => setIsSidebarCollapsed(true)}
-        />
-      )}
-
-      {/* Main Workspace */}
-      <div className="flex-1 flex flex-col h-full relative overflow-hidden min-w-0">
-        {/* Header */}
-        <Header
-          currentDb={currentDb}
           searchQuery={searchQuery}
           onSearchChange={handleSearchChange}
-          filterStatus={filterStatus}
-          onFilterStatusChange={setFilterStatus}
-          filterLevel={filterLevel}
-          onFilterLevelChange={setFilterLevel}
-          onResetZoom={() => {
-            setZoomResetTrigger((prev) => prev + 1);
-            handleResetAllFilters();
-          }}
           onReprocess={() => handleReprocess()}
           isProcessing={isProcessing}
-          isSidebarCollapsed={isSidebarCollapsed}
-          onToggleSidebar={() => setIsSidebarCollapsed((prev) => !prev)}
           isDetailsPanelCollapsed={isDetailsPanelCollapsed}
           onToggleDetailsPanel={() => setIsDetailsPanelCollapsed((prev) => !prev)}
-          viewMode={viewMode}
-          onViewModeChange={setViewMode}
           activeLens={activeLens}
-          onActiveLensChange={setActiveLens}
+          onActiveLensChange={handleActiveLensChange}
           availableEntities={availableEntities}
           onSelectEntity={handleSelectEntity}
           activeEntity={activeEntity}
           onClearActiveEntity={handleClearActiveEntity}
+          graphNodes={graphData?.nodes || []}
+          onSelectNode={handleSelectNode}
+          selectedNode={selectedNode}
+          isElysCardOpen={elysCards.length > 0}
+          onToggleElysCard={() => handleOpenElysCard(selectedNode)}
         />
 
         {/* Error Toast */}
         {errorMessage && (
-          <div className="absolute top-20 left-6 right-6 z-30 p-4 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 font-mono text-xs flex items-center justify-between shadow-xl">
+          <div className="absolute top-16 left-6 right-6 z-40 p-3.5 rounded-xl bg-rose-500/15 border border-rose-500/35 text-rose-200 font-mono text-xs flex items-center justify-between shadow-2xl backdrop-blur-xl">
             <div className="flex items-center gap-2">
               <AlertCircle className="w-4 h-4 text-rose-400 flex-shrink-0" />
               <span>{errorMessage}</span>
             </div>
             <button
               onClick={() => setErrorMessage(null)}
-              className="text-rose-400 hover:text-white underline ml-4 font-bold"
+              className="text-rose-300 hover:text-white underline ml-4 font-bold cursor-pointer"
             >
               Fechar
             </button>
           </div>
         )}
 
-        {/* Canvas & Details Panel Container */}
+        {/* Full-Screen 3D Canvas + Contextual Floating Inspector Drawer */}
         <div className="flex-1 flex h-full relative overflow-hidden min-w-0">
-          {/* Interactive Graph Canvas (2D Tático Cytoscape vs 3D WebGL Spatial Tensor) */}
-          <main className="flex-1 h-full relative min-w-0 transition-all duration-300">
-            {viewMode === '2d' ? (
-              <GraphCanvas
-                graphData={graphData}
-                selectedNode={selectedNode}
-                onSelectNode={handleSelectNode}
-                onToggleExpandNode={handleToggleExpandNode}
-                onEnterScope={handleEnterScope}
-                onInvestigateImpact={handleInvestigateImpact}
-                currentScope={currentScope}
-                breadcrumbs={breadcrumbs}
-                onNavigateBreadcrumb={handleNavigateBreadcrumb}
-                onGoBackScope={handleGoBackScope}
-                onResetAllFilters={handleResetAllFilters}
-                searchQuery={searchQuery}
-                filterStatus={filterStatus}
-                filterLevel={filterLevel}
-                zoomResetTrigger={zoomResetTrigger}
-                databaseId={selectedDbId}
-                activeLens={activeLens}
-                tensorHighlight={tensorHighlight}
-                onClearActiveEntity={handleClearActiveEntity}
-                viewMode={viewMode}
-                onViewModeChange={setViewMode}
-              />
-            ) : (
-              <Tensor3DCanvas
-                graphData={graphData}
-                selectedNode={selectedNode}
-                onSelectNode={handleSelectNode}
-                onToggleExpandNode={handleToggleExpandNode}
-                onEnterScope={handleEnterScope}
-                onInvestigateImpact={handleInvestigateImpact}
-                currentScope={currentScope}
-                breadcrumbs={breadcrumbs}
-                onNavigateBreadcrumb={handleNavigateBreadcrumb}
-                onGoBackScope={handleGoBackScope}
-                onResetAllFilters={handleResetAllFilters}
-                searchQuery={searchQuery}
-                filterStatus={filterStatus}
-                filterLevel={filterLevel}
-                zoomResetTrigger={zoomResetTrigger}
-                databaseId={selectedDbId}
-                activeLens={activeLens}
-                tensorHighlight={tensorHighlight}
-                onClearActiveEntity={handleClearActiveEntity}
-                viewMode={viewMode}
-                onViewModeChange={setViewMode}
-              />
-            )}
-
-            {/* Floating Re-open Button when Details Panel is Collapsed */}
-            {isDetailsPanelCollapsed && (
-              <button
-                onClick={() => setIsDetailsPanelCollapsed(false)}
-                title="Expandir Painel de Detalhes & Visão Geral"
-                className="absolute top-16 right-4 z-20 flex items-center gap-2 px-3 py-2 rounded-xl bg-dark-950/90 border border-white/15 text-slate-300 hover:text-white backdrop-blur-md font-mono text-xs shadow-2xl hover:bg-dark-900 transition-all cursor-pointer group animate-fade-in"
-              >
-                <PanelRightOpen className="w-4 h-4 text-cyan-400 group-hover:scale-110 transition-transform" />
-                <span className="text-[11px] font-semibold tracking-wider uppercase">
-                  {selectedNode ? (selectedNode.name || 'Detalhes') : 'Visão Geral'}
-                </span>
-              </button>
-            )}
+          <main className="w-full h-full relative min-w-0">
+            <Tensor3DCanvas
+              graphData={graphData}
+              selectedNode={selectedNode}
+              onSelectNode={handleSelectNode}
+              onToggleExpandNode={handleToggleExpandNode}
+              onEnterScope={handleEnterScope}
+              onInvestigateImpact={handleInvestigateImpact}
+              currentScope={currentScope}
+              breadcrumbs={breadcrumbs}
+              onNavigateBreadcrumb={handleNavigateBreadcrumb}
+              onGoBackScope={handleGoBackScope}
+              onResetAllFilters={handleResetAllFilters}
+              searchQuery={searchQuery}
+              filterStatus={filterStatus}
+              filterLevel={filterLevel}
+              zoomResetTrigger={zoomResetTrigger}
+              databaseId={selectedDbId}
+              activeLens={activeLens}
+              tensorHighlight={tensorHighlight}
+              onClearActiveEntity={handleClearActiveEntity}
+              viewMode={viewMode}
+              onViewModeChange={setViewMode}
+              riskFieldData={riskFieldData}
+              showCognitiveRisk={showCognitiveRisk}
+              onToggleCognitiveRisk={() => setShowCognitiveRisk((prev) => !prev)}
+              cognitiveLens={cognitiveLens}
+              onChangeCognitiveLens={setCognitiveLens}
+              onOpenDialogue={handleOpenDialogue}
+              highlightedDialogueNodes={highlightedNodesFromDialogue}
+              selectedGitBranch={selectedGitBranch}
+              onChangeGitBranch={setSelectedGitBranch}
+              onGitSubgraphLoaded={setGitSubgraphInfo}
+              isDetailsPanelOpen={!isDetailsPanelCollapsed && activeLens === 'git'}
+              onOpenElysCard={(node) => handleOpenElysCard(node || selectedNode)}
+            />
           </main>
 
-          {/* Details Drawer (Always fixed w-80, min-w-[320px], flex-shrink-0) */}
-          {!isDetailsPanelCollapsed && (
-            <DetailsPanel
-              selectedNode={selectedNode}
-              nodeDetails={nodeDetails}
-              graphStats={graphData?.stats}
-              gitSummary={gitSummary}
-              isExpanded={selectedNode ? expandedNodeIds.has(selectedNode.id) : false}
-              isImpactView={isImpactView}
-              currentScope={currentScope}
-              onEnterScope={(id) => handleEnterScope(id)}
-              onGoBackScope={handleGoBackScope}
-              onExpandNode={(node) => handleExpandNode(node.id)}
-              onCollapseNode={(node) => handleCollapseNode(node.id)}
-              onInvestigateImpact={(node) => handleInvestigateImpact(node.id)}
-              onRestoreMacroView={handleRestoreMacroView}
-              onClose={() => handleSelectNode(null)}
-              onStatusChange={handleStatusChange}
+          {/* ELYS Floating Intelligence Cards (Multiple Simultaneous Draggable Cards) */}
+          {elysCards.map((card) => (
+            <ElysFloatingCard
+              key={card.id}
+              cardId={card.id}
+              isOpen={true}
+              isMinimized={card.isMinimized}
+              position={card.position}
+              zIndex={card.zIndex}
+              onClose={() => handleCloseElysCard(card.id)}
+              onToggleMinimize={() => handleToggleMinimizeCard(card.id)}
+              onBringToFront={() => handleBringCardToFront(card.id)}
+              onUpdatePosition={(newPos) => handleUpdateCardPosition(card.id, newPos)}
+              onOpenNewCard={handleSpawnNewCard}
+              databaseId={selectedDbId}
+              activeDatabaseId={selectedDbId}
+              projectName={currentDb?.title || selectedDbId}
+              selectedNode={card.node}
               onSelectNode={handleSelectNode}
               onInspectNode={(node) => setInspectingNode(node)}
-              onToggleCollapse={() => setIsDetailsPanelCollapsed(true)}
-              activeLens={activeLens}
-              availableEntities={availableEntities}
-              activeEntity={activeEntity}
-              flowEvents={tensorFlowEvents}
-              isLoadingFlow={isLoadingTensorFlow}
-              onSelectEntity={handleSelectEntity}
-              onClearActiveEntity={handleClearActiveEntity}
-              activeDatabaseId={selectedDbId}
+              initialQuestion={card.initialQuestion}
             />
+          ))}
+
+          {/* Painel Lateral Dedicado de Evolução Git (Aberto exclusivamente no modo Git) */}
+          {!isDetailsPanelCollapsed && activeLens === 'git' && (
+            <div className="absolute top-0 right-0 bottom-0 z-30 flex">
+              <DetailsPanel
+                selectedNode={selectedNode}
+                nodeDetails={nodeDetails}
+                graphStats={graphData?.stats}
+                gitSummary={gitSummary}
+                isExpanded={selectedNode ? expandedNodeIds.has(selectedNode.id) : false}
+                isImpactView={isImpactView}
+                currentScope={currentScope}
+                onEnterScope={(id) => handleEnterScope(id)}
+                onGoBackScope={handleGoBackScope}
+                onExpandNode={(node) => handleExpandNode(node.id)}
+                onCollapseNode={(node) => handleCollapseNode(node.id)}
+                onInvestigateImpact={(node) => handleInvestigateImpact(node.id)}
+                onRestoreMacroView={handleRestoreMacroView}
+                onClose={() => handleSelectNode(null)}
+                onStatusChange={handleStatusChange}
+                onSelectNode={handleSelectNode}
+                onInspectNode={(node) => setInspectingNode(node)}
+                onToggleCollapse={() => setIsDetailsPanelCollapsed(true)}
+                activeLens={activeLens}
+                availableEntities={availableEntities}
+                activeEntity={activeEntity}
+                flowEvents={tensorFlowEvents}
+                isLoadingFlow={isLoadingTensorFlow}
+                onSelectEntity={handleSelectEntity}
+                onClearActiveEntity={handleClearActiveEntity}
+                activeDatabaseId={selectedDbId}
+                riskFieldData={riskFieldData}
+                cognitiveLens={cognitiveLens}
+                onOpenDialogue={handleOpenDialogue}
+                onRiskFieldUpdated={handleRiskFieldUpdated}
+                onHighlightCommitFiles={setHighlightedNodesFromDialogue}
+                selectedGitBranch={selectedGitBranch}
+                onChangeGitBranch={setSelectedGitBranch}
+                gitSubgraphInfo={gitSubgraphInfo}
+              />
+            </div>
           )}
         </div>
       </div>
@@ -708,6 +897,17 @@ export default function App() {
         onClose={() => setInspectingNode(null)}
         node={inspectingNode}
         databaseId={selectedDbId}
+      />
+
+      {/* Cognitive 1st-Person Dialogue Drawer (3D Focus) */}
+      <CognitiveDialogueDrawer
+        isOpen={isDialogueOpen}
+        onClose={handleCloseDialogue}
+        node={dialogueNode || selectedNode}
+        activeDatabaseId={selectedDbId}
+        cognitiveLens={cognitiveLens}
+        onRiskFieldUpdated={handleRiskFieldUpdated}
+        onHighlightIn3D={handleDialogueHighlights}
       />
     </div>
   );

@@ -142,12 +142,19 @@ export const fetchComponentScope = async (databaseId, componentId, parentScope =
   return res.data;
 };
 
-export const fetchGitSubgraph = async (databaseId, visibleFilePaths = [], limitPerFile = 3, maxTotalCommits = 15) => {
+export const fetchGitBranches = async (databaseId = 'current') => {
+  const dbId = databaseId || 'current';
+  const res = await api.get(`/databases/${dbId}/git/branches`);
+  return res.data;
+};
+
+export const fetchGitSubgraph = async (databaseId, visibleFilePaths = [], limitPerFile = 3, maxTotalCommits = 15, branch = null) => {
   const dbId = databaseId || 'current';
   const res = await api.post(`/databases/${dbId}/git/subgraph`, {
     visible_file_paths: visibleFilePaths,
     limit_per_file: limitPerFile,
-    max_total_commits: maxTotalCommits
+    max_total_commits: maxTotalCommits,
+    branch: branch || null
   });
   return res.data;
 };
@@ -285,7 +292,105 @@ export const fetchAllCognitiveRegions = async (databaseId = null) => {
   return res.data;
 };
 
+export const learnAllCognitiveRegions = async (databaseId = null, maxRegions = 5, roundsPerRegion = 2) => {
+  const url = databaseId
+    ? `/databases/${encodeURIComponent(databaseId)}/cognitive/learn-all`
+    : '/databases/cognitive/learn-all';
+  const res = await api.post(url, { max_regions: maxRegions, rounds_per_region: roundsPerRegion });
+  return res.data;
+};
+
+export const fetchCognitiveRiskField = async (databaseId = null, lens = 'all') => {
+  const url = databaseId
+    ? `/databases/${encodeURIComponent(databaseId)}/cognitive/risk-field?lens=${encodeURIComponent(lens)}`
+    : `/databases/cognitive/risk-field?lens=${encodeURIComponent(lens)}`;
+  const res = await api.get(url);
+  return res.data;
+};
+
+export const fetchCognitiveEnrichment = async (databaseId = null) => {
+  const url = databaseId
+    ? `/databases/${encodeURIComponent(databaseId)}/cognitive/enrichment`
+    : '/databases/cognitive/enrichment';
+  const res = await api.get(url);
+  return res.data;
+};
+
+export const triggerRegionEnrichment = async (databaseId = null, regionId) => {
+  const url = databaseId
+    ? `/databases/${encodeURIComponent(databaseId)}/cognitive/regions/${encodeURIComponent(regionId)}/enrich`
+    : `/databases/cognitive/regions/${encodeURIComponent(regionId)}/enrich`;
+  const res = await api.post(url);
+  return res.data;
+};
+
+export const updateCognitiveRelationStatus = async (databaseId = null, relationId, payload) => {
+  const url = databaseId
+    ? `/databases/${encodeURIComponent(databaseId)}/cognitive/relations/${relationId}/status`
+    : `/databases/cognitive/relations/${relationId}/status`;
+  const res = await api.put(url, payload);
+  return res.data;
+};
+
+// =========================================================================
+// Diálogo Cognitivo & Resolução de Lacunas (Foco 100% 3D)
+// =========================================================================
+
+export const resolveCognitiveGap = async (databaseId = null, regionId, payload) => {
+  const url = databaseId
+    ? `/databases/${encodeURIComponent(databaseId)}/cognitive/regions/${encodeURIComponent(regionId)}/resolve-gap`
+    : `/databases/cognitive/regions/${encodeURIComponent(regionId)}/resolve-gap`;
+  const res = await api.post(url, payload);
+  return res.data;
+};
+
+export const chatWithCognitiveNode = async (databaseId = null, nodeId, payload) => {
+  const url = databaseId
+    ? `/databases/${encodeURIComponent(databaseId)}/cognitive/nodes/${encodeURIComponent(nodeId)}/chat`
+    : `/databases/cognitive/nodes/${encodeURIComponent(nodeId)}/chat`;
+  const res = await api.post(url, payload);
+  return res.data;
+};
+
+export const surgicalInvestigateNode = async (databaseId = null, nodeId, payload) => {
+  const url = databaseId
+    ? `/databases/${encodeURIComponent(databaseId)}/cognitive/nodes/${encodeURIComponent(nodeId)}/surgical-investigate`
+    : `/databases/cognitive/nodes/${encodeURIComponent(nodeId)}/surgical-investigate`;
+  const res = await api.post(url, payload);
+  return res.data;
+};
 
 
 
 
+
+
+
+// =========================================================================
+// ELYS — Inteligência Contextual (Ctrl+K) & Prisma de Investigação Efêmero
+// =========================================================================
+
+export const fetchElysContext = async (databaseId = null, nodeId = null, question = null, history = []) => {
+  const url = databaseId
+    ? `/databases/${encodeURIComponent(databaseId)}/elys/context`
+    : '/databases/elys/context';
+  const res = await api.post(url, { node_id: nodeId, question, history });
+  return res.data;
+};
+
+export const investigateElysPrism = async (databaseId = null, nodeIds = [], question = null) => {
+  const url = databaseId
+    ? `/databases/${encodeURIComponent(databaseId)}/elys/investigate-prism`
+    : '/databases/elys/investigate-prism';
+  const res = await api.post(url, { node_ids: nodeIds, question });
+  return res.data;
+};
+
+export const fetchContextIntelligence = async (databaseId = null, nodeId = null) => {
+  const effectiveDbId = databaseId || 'inspecflow_ai';
+  const url = nodeId
+    ? `/databases/${encodeURIComponent(effectiveDbId)}/context-intelligence?node_id=${encodeURIComponent(nodeId)}`
+    : `/databases/${encodeURIComponent(effectiveDbId)}/context-intelligence`;
+  const res = await api.get(url);
+  return res.data;
+};

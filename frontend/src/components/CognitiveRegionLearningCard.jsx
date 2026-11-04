@@ -9,14 +9,18 @@ import {
   ChevronUp,
   RefreshCw,
   Play,
-  FileText
+  FileText,
+  MessageSquare,
+  CornerDownRight
 } from 'lucide-react';
 import {
   startCognitiveCycle,
   executeCognitiveCycleStep,
   runCognitiveCycleToCompletion,
   fetchCognitiveRegionKnowledge,
-  fetchCognitiveCycleDetail
+  fetchCognitiveCycleDetail,
+  learnAllCognitiveRegions,
+  resolveCognitiveGap
 } from '../services/api';
 
 /**
@@ -27,18 +31,43 @@ import {
  * - Permite disparar novas rodadas de investigação progressiva com controle de orçamento.
  * - Apresenta o conhecimento segregado: Fatos Comprovados, Inferências, Desconhecido e Perguntas.
  * - Trilha de auditoria das rodadas com decisões e justificativas.
+ * - Diálogo vivo e resolução instantânea de lacunas com dissipação térmica.
  */
-export const CognitiveRegionLearningCard = ({ selectedNode, activeDatabaseId }) => {
+export const CognitiveRegionLearningCard = ({
+  selectedNode,
+  activeDatabaseId,
+  onOpenDialogue,
+  onRiskFieldUpdated
+}) => {
   const [knowledge, setKnowledge] = useState(null);
   const [activeCycle, setActiveCycle] = useState(null);
   const [cycleDetail, setCycleDetail] = useState(null);
   const [isLoading, setIsLoading] = useState(false);
   const [isRunningCycle, setIsRunningCycle] = useState(false);
+  const [isLearningAll, setIsLearningAll] = useState(false);
   const [expandedSection, setExpandedSection] = useState('facts');
   const [showHistory, setShowHistory] = useState(false);
+  const [resolvingGapIdx, setResolvingGapIdx] = useState(null);
+  const [gapResolutionInput, setGapResolutionInput] = useState('');
+  const [isResolvingGapInline, setIsResolvingGapInline] = useState(false);
 
   const regionId = selectedNode?.id;
   const regionName = selectedNode?.name || selectedNode?.label || regionId;
+
+  const handleLearnAll = async () => {
+    setIsLearningAll(true);
+    try {
+      await learnAllCognitiveRegions(activeDatabaseId, 5, 2);
+      if (regionId) {
+        const kn = await fetchCognitiveRegionKnowledge(activeDatabaseId, regionId);
+        setKnowledge(kn);
+      }
+    } catch (err) {
+      console.error('Erro ao aprender todas as regiões:', err);
+    } finally {
+      setIsLearningAll(false);
+    }
+  };
 
   // Carrega conhecimento consolidado e ciclo ativo ao selecionar um nó
   useEffect(() => {
@@ -117,6 +146,28 @@ export const CognitiveRegionLearningCard = ({ selectedNode, activeDatabaseId }) 
       console.error('Erro ao avançar rodada cognitiva:', err);
     } finally {
       setIsRunningCycle(false);
+    }
+  };
+
+  const handleInlineResolve = async (gapText) => {
+    if (!gapResolutionInput.trim() || isResolvingGapInline) return;
+    setIsResolvingGapInline(true);
+    try {
+      await resolveCognitiveGap(activeDatabaseId, regionId, {
+        gap_text: gapText,
+        resolution_text: gapResolutionInput.trim(),
+        resolution_type: 'architect_input',
+        node_id: regionId
+      });
+      const kn = await fetchCognitiveRegionKnowledge(activeDatabaseId, regionId);
+      setKnowledge(kn);
+      setResolvingGapIdx(null);
+      setGapResolutionInput('');
+      if (onRiskFieldUpdated) onRiskFieldUpdated();
+    } catch (err) {
+      console.error('Erro ao resolver lacuna:', err);
+    } finally {
+      setIsResolvingGapInline(false);
     }
   };
 
@@ -237,11 +288,40 @@ export const CognitiveRegionLearningCard = ({ selectedNode, activeDatabaseId }) 
                 {expandedSection === 'unknown' ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
               </button>
               {expandedSection === 'unknown' && (
-                <div className="p-2 pt-0 text-[10px] text-slate-300 space-y-1 max-h-32 overflow-y-auto">
+                <div className="p-2 pt-0 text-[10px] text-slate-300 space-y-1.5 max-h-48 overflow-y-auto">
                   {knowledge.unknown?.length > 0 ? (
                     knowledge.unknown.map((u, i) => (
-                      <div key={i} className="pl-2 border-l border-amber-500/40 text-slate-300 leading-snug">
-                        {u}
+                      <div key={i} className="p-1.5 rounded bg-black/40 border border-white/5 text-slate-300 leading-snug space-y-1">
+                        <div className="flex items-start justify-between gap-1.5">
+                          <span className="text-[10px] text-slate-200">{u}</span>
+                          <button
+                            onClick={() => {
+                              setResolvingGapIdx(resolvingGapIdx === i ? null : i);
+                              setGapResolutionInput('');
+                            }}
+                            className="shrink-0 px-1.5 py-0.5 rounded bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 text-[9px] font-mono cursor-pointer transition-colors"
+                          >
+                            {resolvingGapIdx === i ? 'Cancelar' : '💡 Esclarecer'}
+                          </button>
+                        </div>
+                        {resolvingGapIdx === i && (
+                          <div className="pt-1.5 flex flex-col gap-1 border-t border-white/5">
+                            <input
+                              type="text"
+                              value={gapResolutionInput}
+                              onChange={(e) => setGapResolutionInput(e.target.value)}
+                              placeholder="Digite a resposta do arquiteto..."
+                              className="w-full px-2 py-1 text-[10px] bg-slate-900 border border-amber-500/40 rounded text-white focus:outline-none focus:border-amber-300"
+                            />
+                            <button
+                              onClick={() => handleInlineResolve(u)}
+                              disabled={!gapResolutionInput.trim() || isResolvingGapInline}
+                              className="self-end px-2 py-0.5 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-mono text-[9px] font-bold cursor-pointer disabled:opacity-50 transition-colors"
+                            >
+                              {isResolvingGapInline ? 'Salvando...' : 'Salvar & Esfriar'}
+                            </button>
+                          </div>
+                        )}
                       </div>
                     ))
                   ) : (
@@ -252,22 +332,48 @@ export const CognitiveRegionLearningCard = ({ selectedNode, activeDatabaseId }) 
             </div>
           </div>
 
-          {/* Ações de Investigação Iterativa */}
-          <div className="pt-2 flex gap-1.5">
+          {/* Ações de Investigação & Diálogo */}
+          <div className="pt-2 flex flex-col gap-1.5">
+            <button
+              onClick={() => onOpenDialogue && onOpenDialogue(selectedNode)}
+              className="w-full py-1.5 px-2 rounded-lg bg-emerald-600/30 hover:bg-emerald-600/50 text-emerald-200 font-mono text-[10px] font-semibold flex items-center justify-center gap-1.5 border border-emerald-500/40 transition-all cursor-pointer shadow-lg shadow-emerald-950/40"
+            >
+              <MessageSquare className="w-3.5 h-3.5 text-emerald-400" />
+              <span>💬 Diálogo Cognitivo com o Nó</span>
+            </button>
+
             <button
               onClick={() => handleStartCycle(true)}
-              disabled={isRunningCycle}
-              className="flex-1 py-1.5 px-2 rounded-lg bg-cyan-600/30 hover:bg-cyan-600/50 text-cyan-200 font-mono text-[10px] font-semibold flex items-center justify-center gap-1.5 border border-cyan-500/40 transition-all cursor-pointer disabled:opacity-50"
+              disabled={isRunningCycle || isLearningAll}
+              className="w-full py-1.5 px-2 rounded-lg bg-cyan-600/30 hover:bg-cyan-600/50 text-cyan-200 font-mono text-[10px] font-semibold flex items-center justify-center gap-1.5 border border-cyan-500/40 transition-all cursor-pointer disabled:opacity-50"
             >
               {isRunningCycle ? (
                 <>
-                  <RefreshCw className="w-3 h-3 animate-spin" />
-                  <span>Investigando...</span>
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                  <span>Investigando Região...</span>
                 </>
               ) : (
                 <>
-                  <Play className="w-3 h-3" />
-                  <span>Novo Ciclo Completo</span>
+                  <Play className="w-3.5 h-3.5" />
+                  <span>Novo Ciclo na Região</span>
+                </>
+              )}
+            </button>
+            <button
+              onClick={handleLearnAll}
+              disabled={isLearningAll || isRunningCycle}
+              className="w-full py-1.5 px-2 rounded-lg bg-indigo-900/30 hover:bg-indigo-900/50 text-indigo-300 font-mono text-[10px] font-medium flex items-center justify-center gap-1.5 border border-indigo-500/30 transition-all cursor-pointer disabled:opacity-50"
+              title="Investiga autonomamente as principais regiões de código do projeto"
+            >
+              {isLearningAll ? (
+                <>
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin text-indigo-300" />
+                  <span>Investigando Todas as Regiões...</span>
+                </>
+              ) : (
+                <>
+                  <Sparkles className="w-3 h-3 text-indigo-400" />
+                  <span>Investigar Todo o Software</span>
                 </>
               )}
             </button>
@@ -279,23 +385,51 @@ export const CognitiveRegionLearningCard = ({ selectedNode, activeDatabaseId }) 
           <p className="text-[11px] text-slate-300 leading-relaxed font-sans">
             Esta região ainda não foi investigada pela Mente Cognitiva do DNA Graph.
           </p>
-          <button
-            onClick={() => handleStartCycle(true)}
-            disabled={isRunningCycle}
-            className="w-full py-2 px-3 rounded-lg bg-gradient-to-r from-cyan-600/40 to-blue-600/40 hover:from-cyan-600/60 hover:to-blue-600/60 text-cyan-200 font-mono text-xs font-semibold flex items-center justify-center gap-2 border border-cyan-500/40 transition-all shadow-md cursor-pointer disabled:opacity-50 active:scale-[0.98]"
-          >
-            {isRunningCycle ? (
-              <>
-                <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                <span>Investigando Região...</span>
-              </>
-            ) : (
-              <>
-                <Brain className="w-3.5 h-3.5 text-cyan-300" />
-                <span>Iniciar Ciclo Cognitivo</span>
-              </>
-            )}
-          </button>
+          <div className="space-y-1.5">
+            <button
+              onClick={() => onOpenDialogue && onOpenDialogue(selectedNode)}
+              className="w-full py-1.5 px-2 rounded-lg bg-emerald-600/30 hover:bg-emerald-600/50 text-emerald-200 font-mono text-[10px] font-semibold flex items-center justify-center gap-1.5 border border-emerald-500/40 transition-all cursor-pointer shadow-lg shadow-emerald-950/40"
+            >
+              <MessageSquare className="w-3.5 h-3.5 text-emerald-400" />
+              <span>💬 Diálogo Cognitivo com o Nó</span>
+            </button>
+
+            <button
+              onClick={() => handleStartCycle(true)}
+              disabled={isRunningCycle || isLearningAll}
+              className="w-full py-2 px-3 rounded-lg bg-gradient-to-r from-cyan-600/40 to-blue-600/40 hover:from-cyan-600/60 hover:to-blue-600/60 text-cyan-200 font-mono text-xs font-semibold flex items-center justify-center gap-2 border border-cyan-500/40 transition-all shadow-md cursor-pointer disabled:opacity-50 active:scale-[0.98]"
+            >
+              {isRunningCycle ? (
+                <>
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                  <span>Investigando Região...</span>
+                </>
+              ) : (
+                <>
+                  <Brain className="w-3.5 h-3.5 text-cyan-300" />
+                  <span>Iniciar Ciclo Cognitivo</span>
+                </>
+              )}
+            </button>
+            <button
+              onClick={handleLearnAll}
+              disabled={isLearningAll || isRunningCycle}
+              className="w-full py-1.5 px-2 rounded-lg bg-indigo-900/30 hover:bg-indigo-900/50 text-indigo-300 font-mono text-[10px] font-medium flex items-center justify-center gap-1.5 border border-indigo-500/30 transition-all cursor-pointer disabled:opacity-50"
+              title="Investiga autonomamente as principais regiões de código do projeto"
+            >
+              {isLearningAll ? (
+                <>
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin text-indigo-300" />
+                  <span>Investigando Todas as Regiões...</span>
+                </>
+              ) : (
+                <>
+                  <Sparkles className="w-3 h-3 text-indigo-400" />
+                  <span>Investigar Todo o Software</span>
+                </>
+              )}
+            </button>
+          </div>
         </div>
       )}
 

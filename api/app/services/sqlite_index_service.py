@@ -132,10 +132,15 @@ class SQLiteIndexService:
                     layer TEXT NOT NULL, -- 'overview', 'domains', etc.
                     file_path TEXT NOT NULL,
                     content_hash TEXT NOT NULL,
+                    content TEXT,
                     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                     UNIQUE(project_id, layer)
                 );
             """)
+            try:
+                conn.execute("ALTER TABLE cognitive_memory ADD COLUMN content TEXT;")
+            except Exception:
+                pass
             conn.execute("CREATE INDEX IF NOT EXISTS idx_cognitive_memory_project_layer ON cognitive_memory(project_id, layer);")
 
             conn.execute("""
@@ -148,6 +153,7 @@ class SQLiteIndexService:
                     committed_at TIMESTAMP NOT NULL,
                     message TEXT NOT NULL,
                     files_changed_count INTEGER DEFAULT 0,
+                    is_fix INTEGER NOT NULL DEFAULT 0,
                     UNIQUE(project_id, commit_hash)
                 );
             """)
@@ -164,8 +170,14 @@ class SQLiteIndexService:
                     lines_deleted INTEGER NOT NULL DEFAULT 0,
                     last_commit_hash TEXT,
                     last_committed_at TIMESTAMP,
+                    first_commit_at TIMESTAMP,
                     last_author TEXT,
+                    fix_commits_count INTEGER DEFAULT 0,
+                    fix_ratio REAL DEFAULT NULL,
+                    recency REAL DEFAULT NULL,
+                    trend REAL DEFAULT NULL,
                     risk_score REAL DEFAULT 0.0,
+                    git_risk_100 REAL DEFAULT NULL,
                     risk_level TEXT DEFAULT 'low',
                     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                     UNIQUE(project_id, relative_path)
@@ -181,6 +193,8 @@ class SQLiteIndexService:
                     file_a TEXT NOT NULL,
                     file_b TEXT NOT NULL,
                     co_commit_count INTEGER NOT NULL DEFAULT 1,
+                    strength REAL DEFAULT NULL,
+                    has_structural_edge INTEGER NOT NULL DEFAULT 0,
                     UNIQUE(project_id, file_a, file_b)
                 );
             """)
@@ -195,6 +209,7 @@ class SQLiteIndexService:
                     relative_path TEXT NOT NULL,
                     lines_added INTEGER DEFAULT 0,
                     lines_deleted INTEGER DEFAULT 0,
+                    is_fix INTEGER NOT NULL DEFAULT 0,
                     UNIQUE(project_id, commit_hash, relative_path)
                 );
             """)
@@ -345,6 +360,47 @@ class SQLiteIndexService:
             """)
             conn.execute("CREATE INDEX IF NOT EXISTS idx_cog_reg_proj_reg ON cognitive_regions_knowledge(project_id, region_id);")
 
+            # Tabelas do Enriquecimento Cognitivo da Topologia (Relações e Nós Propostos com Rastreabilidade Epistêmica)
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS cognitive_relations (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    project_id TEXT NOT NULL,
+                    source_id TEXT NOT NULL,
+                    target_id TEXT NOT NULL,
+                    relation_type TEXT NOT NULL,
+                    epistemic_state TEXT NOT NULL DEFAULT 'inferred', -- 'observed', 'inferred', 'corroborated', 'contradicted', 'invalidated', 'unknown'
+                    confidence_score REAL NOT NULL DEFAULT 0.5,
+                    justification TEXT NOT NULL,
+                    evidence_reference TEXT,
+                    cycle_id TEXT,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    UNIQUE(project_id, source_id, target_id, relation_type)
+                );
+            """)
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_cog_rel_proj_state ON cognitive_relations(project_id, epistemic_state);")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_cog_rel_source ON cognitive_relations(project_id, source_id);")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_cog_rel_target ON cognitive_relations(project_id, target_id);")
+
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS cognitive_nodes (
+                    id TEXT PRIMARY KEY,
+                    project_id TEXT NOT NULL,
+                    name TEXT NOT NULL,
+                    node_category TEXT NOT NULL, -- 'code_entity', 'architectural_concept', 'business_knowledge'
+                    description TEXT NOT NULL,
+                    region TEXT NOT NULL DEFAULT 'backend',
+                    file_path TEXT,
+                    epistemic_state TEXT NOT NULL DEFAULT 'inferred', -- 'observed', 'inferred', 'corroborated'
+                    evidence_reference TEXT,
+                    cycle_id TEXT,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                );
+            """)
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_cog_nodes_proj_reg ON cognitive_nodes(project_id, region);")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_cog_nodes_cat ON cognitive_nodes(project_id, node_category);")
+
             conn.commit()
 
     def _ensure_migrated(self, conn: sqlite3.Connection):
@@ -381,6 +437,81 @@ class SQLiteIndexService:
                 conn.execute("ALTER TABLE files ADD COLUMN capabilities TEXT;")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_files_project_region ON files(project_id, region);")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_files_project_level ON files(project_id, level);")
+
+        # Migrations idempotentes das tabelas Git (Fase 1 - Métricas Inteligentes Git)
+        if "git_commits" in table_names:
+            gc_cols = [r[1] for r in conn.execute("PRAGMA table_info(git_commits)").fetchall()]
+            if "is_fix" not in gc_cols:
+                conn.execute("ALTER TABLE git_commits ADD COLUMN is_fix INTEGER NOT NULL DEFAULT 0;")
+
+        if "git_file_churn" in table_names:
+            gfc_cols = [r[1] for r in conn.execute("PRAGMA table_info(git_file_churn)").fetchall()]
+            if "first_commit_at" not in gfc_cols:
+                conn.execute("ALTER TABLE git_file_churn ADD COLUMN first_commit_at TIMESTAMP;")
+            if "fix_commits_count" not in gfc_cols:
+                conn.execute("ALTER TABLE git_file_churn ADD COLUMN fix_commits_count INTEGER DEFAULT 0;")
+            if "fix_ratio" not in gfc_cols:
+                conn.execute("ALTER TABLE git_file_churn ADD COLUMN fix_ratio REAL DEFAULT NULL;")
+            if "recency" not in gfc_cols:
+                conn.execute("ALTER TABLE git_file_churn ADD COLUMN recency REAL DEFAULT NULL;")
+            if "trend" not in gfc_cols:
+                conn.execute("ALTER TABLE git_file_churn ADD COLUMN trend REAL DEFAULT NULL;")
+            if "git_risk_100" not in gfc_cols:
+                conn.execute("ALTER TABLE git_file_churn ADD COLUMN git_risk_100 REAL DEFAULT NULL;")
+
+        if "git_co_commits" in table_names:
+            gcc_cols = [r[1] for r in conn.execute("PRAGMA table_info(git_co_commits)").fetchall()]
+            if "strength" not in gcc_cols:
+                conn.execute("ALTER TABLE git_co_commits ADD COLUMN strength REAL DEFAULT NULL;")
+            if "has_structural_edge" not in gcc_cols:
+                conn.execute("ALTER TABLE git_co_commits ADD COLUMN has_structural_edge INTEGER NOT NULL DEFAULT 0;")
+
+        if "git_commit_files" in table_names:
+            gcf_cols = [r[1] for r in conn.execute("PRAGMA table_info(git_commit_files)").fetchall()]
+            if "is_fix" not in gcf_cols:
+                conn.execute("ALTER TABLE git_commit_files ADD COLUMN is_fix INTEGER NOT NULL DEFAULT 0;")
+
+        if "cognitive_relations" not in table_names:
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS cognitive_relations (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    project_id TEXT NOT NULL,
+                    source_id TEXT NOT NULL,
+                    target_id TEXT NOT NULL,
+                    relation_type TEXT NOT NULL,
+                    epistemic_state TEXT NOT NULL DEFAULT 'inferred',
+                    confidence_score REAL NOT NULL DEFAULT 0.5,
+                    justification TEXT NOT NULL,
+                    evidence_reference TEXT,
+                    cycle_id TEXT,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    UNIQUE(project_id, source_id, target_id, relation_type)
+                );
+            """)
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_cog_rel_proj_state ON cognitive_relations(project_id, epistemic_state);")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_cog_rel_source ON cognitive_relations(project_id, source_id);")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_cog_rel_target ON cognitive_relations(project_id, target_id);")
+
+        if "cognitive_nodes" not in table_names:
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS cognitive_nodes (
+                    id TEXT PRIMARY KEY,
+                    project_id TEXT NOT NULL,
+                    name TEXT NOT NULL,
+                    node_category TEXT NOT NULL,
+                    description TEXT NOT NULL,
+                    region TEXT NOT NULL DEFAULT 'backend',
+                    file_path TEXT,
+                    epistemic_state TEXT NOT NULL DEFAULT 'inferred',
+                    evidence_reference TEXT,
+                    cycle_id TEXT,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                );
+            """)
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_cog_nodes_proj_reg ON cognitive_nodes(project_id, region);")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_cog_nodes_cat ON cognitive_nodes(project_id, node_category);")
 
         needs_files_migration = "project_id" not in file_cols
         needs_cm_migration = "project_id" not in cm_cols if "cognitive_memory" in table_names else False
@@ -574,6 +705,17 @@ class SQLiteIndexService:
             ).fetchone()
             conn.commit()
             return row["id"]
+
+    def get_project_files(self, project_id: str) -> List[Dict[str, Any]]:
+        """Retorna todos os arquivos registrados de um projeto."""
+        with self.get_connection() as conn:
+            rows = conn.execute("""
+                SELECT id, project_id, relative_path, language, file_type, region, level
+                FROM files
+                WHERE project_id = ?
+                ORDER BY relative_path ASC;
+            """, (project_id,)).fetchall()
+            return [dict(r) for r in rows]
 
     def backfill_regions_and_levels(self, force: bool = False) -> int:
         """Preenche deterministicamente region e level para arquivos existentes."""
@@ -799,25 +941,59 @@ class SQLiteIndexService:
                 cursor.execute("DROP TABLE temp_active_paths;")
             conn.commit()
 
-    def save_cognitive_memory(self, project_id: str, layer: str, file_path: str, content_hash: str):
+    def save_cognitive_memory(self, project_id: str, layer: str, file_path: str, content_hash: str, content: Optional[str] = None):
         with self.get_connection() as conn:
             conn.execute("""
-                INSERT INTO cognitive_memory (project_id, layer, file_path, content_hash, updated_at)
-                VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)
+                INSERT INTO cognitive_memory (project_id, layer, file_path, content_hash, content, updated_at)
+                VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
                 ON CONFLICT(project_id, layer) DO UPDATE SET
                     file_path = excluded.file_path,
                     content_hash = excluded.content_hash,
+                    content = COALESCE(excluded.content, cognitive_memory.content),
                     updated_at = CURRENT_TIMESTAMP;
-            """, (project_id, layer, file_path, content_hash))
+            """, (project_id, layer, file_path, content_hash, content))
             conn.commit()
 
-    def get_cognitive_memory(self, project_id: str, layer: str) -> Optional[Dict[str, Any]]:
+    def get_cognitive_memory(self, project_id: str, layer: str, project_path: Optional[Path] = None) -> Optional[Dict[str, Any]]:
         with self.get_connection() as conn:
             row = conn.execute(
                 "SELECT * FROM cognitive_memory WHERE project_id = ? AND layer = ?",
                 (project_id, layer)
             ).fetchone()
-            return dict(row) if row else None
+            if not row:
+                # Se não está registrado na tabela mas o arquivo existe no disco, auto-registra
+                if project_path:
+                    p_path = Path(project_path)
+                    cand = p_path / ".dna-graph" / f"{layer}.md"
+                    if cand.exists():
+                        try:
+                            txt = cand.read_text(encoding="utf-8", errors="ignore")
+                            chash = hashlib.sha256(txt.encode("utf-8")).hexdigest()
+                            self.save_cognitive_memory(project_id, layer, f".dna-graph/{layer}.md", chash, content=txt)
+                            return {
+                                "project_id": project_id,
+                                "layer": layer,
+                                "file_path": f".dna-graph/{layer}.md",
+                                "content_hash": chash,
+                                "content": txt
+                            }
+                        except Exception:
+                            pass
+                return None
+
+            d = dict(row)
+            # Se a coluna content estiver vazia mas tivermos o caminho em disco, carrega e atualiza
+            if not d.get("content") and project_path:
+                cand = project_path / d.get("file_path", f".dna-graph/{layer}.md")
+                if cand.exists():
+                    try:
+                        txt = cand.read_text(encoding="utf-8", errors="ignore")
+                        d["content"] = txt
+                        conn.execute("UPDATE cognitive_memory SET content = ? WHERE project_id = ? AND layer = ?", (txt, project_id, layer))
+                        conn.commit()
+                    except Exception:
+                        pass
+            return d
 
     def get_all_cognitive_memories(self, project_id: str) -> List[Dict[str, Any]]:
         with self.get_connection() as conn:
@@ -825,6 +1001,113 @@ class SQLiteIndexService:
                 "SELECT * FROM cognitive_memory WHERE project_id = ? ORDER BY id ASC",
                 (project_id,)
             ).fetchall()
+            return [dict(r) for r in rows]
+
+    def get_full_cognitive_context(self, project_id: str, project_path: Optional[Path] = None) -> Dict[str, Any]:
+        """
+        Retorna a síntese unificada das camadas cognitivas e territórios.
+        Lê tanto do SQLite quanto dos arquivos em .dna-graph/ garantindo robustez universal.
+        """
+        proj_id = self.normalize_project_id(project_id or (project_path.name if project_path else "default"))
+
+        layers: Dict[str, str] = {}
+        for layer_name in ("overview", "domains", "architecture", "components"):
+            mem = self.get_cognitive_memory(proj_id, layer_name, project_path=project_path)
+            layers[layer_name] = (mem.get("content") or "").strip() if mem else ""
+
+        regions_knowledge = self.get_all_regions_knowledge(proj_id)
+        capabilities = self.get_project_capabilities(proj_id)
+        multi_tenant = self.get_multi_tenant_pattern(proj_id)
+
+        with self.get_connection() as conn:
+            # Classes de negócio centrais (Services, Handlers, Providers, Managers, Engines, UseCases)
+            services_rows = conn.execute("""
+                SELECT s.name, s.symbol_type, f.relative_path
+                FROM symbols s
+                JOIN files f ON s.file_id = f.id
+                WHERE f.project_id = ?
+                  AND s.symbol_type IN ('class', 'interface', 'trait')
+                  AND (
+                      LOWER(f.relative_path) LIKE '%service%'
+                      OR LOWER(f.relative_path) LIKE '%domain%'
+                      OR LOWER(f.relative_path) LIKE '%provider%'
+                      OR LOWER(f.relative_path) LIKE '%usecase%'
+                      OR LOWER(f.relative_path) LIKE '%handler%'
+                      OR LOWER(f.relative_path) LIKE '%manager%'
+                      OR LOWER(f.relative_path) LIKE '%engine%'
+                      OR LOWER(f.relative_path) LIKE '%client%'
+                  )
+                ORDER BY s.id ASC LIMIT 30;
+            """, (proj_id,)).fetchall()
+            core_services = [dict(r) for r in services_rows]
+
+            # Bibliotecas e integrações externas principais
+            ext_rows = conn.execute("""
+                SELECT target_name, COUNT(*) as refs_count
+                FROM relations
+                WHERE project_id = ? AND is_external = 1
+                GROUP BY target_name
+                ORDER BY refs_count DESC LIMIT 20;
+            """, (proj_id,)).fetchall()
+            external_integrations = [dict(r) for r in ext_rows]
+
+        return {
+            "layers": layers,
+            "regions_knowledge": regions_knowledge,
+            "capabilities": capabilities,
+            "multi_tenant": multi_tenant,
+            "core_services": core_services,
+            "external_integrations": external_integrations
+        }
+
+    def search_relevant_symbols(self, project_id: str, query: str, limit: int = 25) -> List[Dict[str, Any]]:
+        """
+        Busca deterministicamente símbolos e contratos relevantes no SQLite a partir de termos de uma pergunta.
+        Totalmente genérico, agnóstico a linguagem, framework e domínio.
+        """
+        import re
+        if not query or not query.strip():
+            return []
+
+        stopwords = {
+            "como", "funciona", "qual", "quais", "esse", "essa", "este", "esta", "projeto",
+            "para", "tem", "mais", "sobre", "onde", "quem", "porque", "por", "que", "pra",
+            "com", "sem", "uma", "uns", "umas", "dos", "das", "pelo", "pela", "pelos", "pelas",
+            "what", "how", "does", "this", "project", "work", "where", "which", "why", "who", "the",
+            "and", "with", "from", "into", "that", "have", "has", "can", "about", "uau", "algo"
+        }
+        tokens = [
+            t.lower() for t in re.findall(r"[a-zA-Z0-9_\u00C0-\u00FF]{2,}", query)
+            if t.lower() not in stopwords
+        ]
+        if not tokens:
+            return []
+
+        proj_id = self.normalize_project_id(project_id)
+        with self.get_connection() as conn:
+            conditions = []
+            params: List[Any] = [proj_id]
+            for tok in tokens[:6]:
+                conditions.append("(LOWER(s.name) LIKE ? OR LOWER(f.relative_path) LIKE ? OR LOWER(COALESCE(s.signature, '')) LIKE ?)")
+                p = f"%{tok}%"
+                params.extend([p, p, p])
+
+            sql = f"""
+                SELECT s.name, s.symbol_type, s.signature, s.line_start, s.line_end, f.relative_path, f.language
+                FROM symbols s
+                JOIN files f ON s.file_id = f.id
+                WHERE f.project_id = ? AND ({" OR ".join(conditions)})
+                ORDER BY 
+                    CASE 
+                        WHEN s.symbol_type IN ('class', 'interface', 'trait') THEN 1
+                        WHEN s.symbol_type IN ('function', 'route') THEN 2
+                        WHEN s.symbol_type = 'table' THEN 3
+                        ELSE 4
+                    END ASC,
+                    s.id ASC
+                LIMIT {limit};
+            """
+            rows = conn.execute(sql, tuple(params)).fetchall()
             return [dict(r) for r in rows]
 
     def get_index_summary(self, project_id: Optional[str] = None) -> Dict[str, Any]:
@@ -860,6 +1143,38 @@ class SQLiteIndexService:
                 "config_files": config_files,
                 "total_symbols": total_symbols,
                 "total_relations": total_relations
+            }
+
+    def get_summary_stats(self, project_id: Optional[str] = None) -> Dict[str, Any]:
+        """
+        Retorna contadores consolidados de arquivos e tipos de símbolos (classes, funções, rotas, tabelas, componentes).
+        """
+        base = self.get_index_summary(project_id)
+        norm_proj = self.normalize_project_id(project_id) if project_id else None
+        with self.get_connection() as conn:
+            if norm_proj:
+                sym_rows = conn.execute("""
+                    SELECT s.symbol_type, COUNT(*) as cnt
+                    FROM symbols s
+                    JOIN files f ON s.file_id = f.id
+                    WHERE f.project_id = ?
+                    GROUP BY s.symbol_type
+                """, (norm_proj,)).fetchall()
+            else:
+                sym_rows = conn.execute("""
+                    SELECT symbol_type, COUNT(*) as cnt
+                    FROM symbols
+                    GROUP BY symbol_type
+                """).fetchall()
+
+            type_counts = {r["symbol_type"]: r["cnt"] for r in sym_rows}
+            return {
+                **base,
+                "total_classes": type_counts.get("class", 0),
+                "total_functions": type_counts.get("function", 0),
+                "total_routes": type_counts.get("route", 0),
+                "total_tables": type_counts.get("table", 0),
+                "total_components": type_counts.get("component", 0),
             }
 
     def get_all_symbols(self, project_id: Optional[str] = None) -> List[Dict[str, Any]]:
@@ -948,6 +1263,81 @@ class SQLiteIndexService:
                 row = conn.execute(sql, params).fetchone()
             return dict(row) if row else None
 
+    def _get_structural_file_pairs_conn(self, conn: sqlite3.Connection, project_id: str) -> set:
+        """
+        Retorna o conjunto de pares (file_a, file_b) em ambas as direções que possuem
+        relação estrutural observada/confirmada/inferida no AST ou na Mente Cognitiva,
+        excluindo relações puramente temporais ou invalidadas.
+        """
+        pairs = set()
+
+        # 1. Relações estruturais na tabela relations (com target_file_id resolvido)
+        rel_rows = conn.execute("""
+            SELECT f1.relative_path as src_path, f2.relative_path as tgt_path
+            FROM relations r
+            JOIN files f1 ON r.source_file_id = f1.id
+            JOIN files f2 ON r.target_file_id = f2.id
+            WHERE f1.project_id = ? AND f2.project_id = ?
+              AND r.is_external = 0
+              AND COALESCE(r.confidence, 'confirmed') != 'unresolved'
+              AND r.relation_type NOT IN ('comitado_junto', 'co_commit', 'temporal_coupling')
+        """, (project_id, project_id)).fetchall()
+
+        for r in rel_rows:
+            sa = (r["src_path"] or "").replace("\\", "/")
+            sb = (r["tgt_path"] or "").replace("\\", "/")
+            if sa and sb and sa != sb:
+                pairs.add((sa, sb))
+                pairs.add((sb, sa))
+
+        # 2. Caso existam relações cujo target_name seja diretamente o relative_path de um arquivo do projeto
+        unresolved_target_rows = conn.execute("""
+            SELECT f1.relative_path as src_path, r.target_name
+            FROM relations r
+            JOIN files f1 ON r.source_file_id = f1.id
+            WHERE f1.project_id = ? AND r.target_file_id IS NULL
+              AND r.is_external = 0
+              AND COALESCE(r.confidence, 'confirmed') != 'unresolved'
+              AND r.relation_type NOT IN ('comitado_junto', 'co_commit', 'temporal_coupling')
+        """, (project_id,)).fetchall()
+
+        if unresolved_target_rows:
+            proj_files = {
+                row["relative_path"].replace("\\", "/")
+                for row in conn.execute("SELECT relative_path FROM files WHERE project_id = ?", (project_id,)).fetchall()
+            }
+            for r in unresolved_target_rows:
+                sa = (r["src_path"] or "").replace("\\", "/")
+                t_cand = (r["target_name"] or "").replace("\\", "/").removeprefix("file:")
+                if t_cand in proj_files and sa != t_cand:
+                    pairs.add((sa, t_cand))
+                    pairs.add((t_cand, sa))
+
+        # 3. Relações cognitivas válidas (observed, inferred, corroborated)
+        try:
+            cog_rows = conn.execute("""
+                SELECT source_id, target_id, relation_type, epistemic_state
+                FROM cognitive_relations
+                WHERE project_id = ?
+                  AND epistemic_state IN ('observed', 'inferred', 'corroborated')
+                  AND relation_type NOT IN ('comitado_junto', 'co_commit', 'temporal_coupling')
+            """, (project_id,)).fetchall()
+            for cr in cog_rows:
+                sa = (cr["source_id"] or "").removeprefix("file:").replace("\\", "/")
+                sb = (cr["target_id"] or "").removeprefix("file:").replace("\\", "/")
+                if sa and sb and sa != sb:
+                    pairs.add((sa, sb))
+                    pairs.add((sb, sa))
+        except Exception:
+            pass
+
+        return pairs
+
+    def get_structural_file_pairs(self, project_id: str) -> set:
+        """Retorna todos os pares (path_a, path_b) com aresta estrutural em qualquer direção."""
+        with self.get_connection() as conn:
+            return self._get_structural_file_pairs_conn(conn, project_id)
+
     def save_git_analysis(
         self,
         project_id: str,
@@ -957,17 +1347,26 @@ class SQLiteIndexService:
         commit_files: Optional[List[Dict[str, Any]]] = None
     ):
         with self.get_connection() as conn:
+            structural_pairs = self._get_structural_file_pairs_conn(conn, project_id)
+            commit_fix_map: Dict[str, int] = {}
+
             # 1. Upsert Commits
             for c in commits:
+                is_fix_val = 1 if c.get("is_fix") else 0
+                commit_fix_map[c["commit_hash"]] = is_fix_val
                 conn.execute("""
-                    INSERT INTO git_commits (project_id, commit_hash, author_name, author_email, committed_at, message, files_changed_count)
-                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                    INSERT INTO git_commits (
+                        project_id, commit_hash, author_name, author_email,
+                        committed_at, message, files_changed_count, is_fix
+                    )
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                     ON CONFLICT(project_id, commit_hash) DO UPDATE SET
                         author_name = excluded.author_name,
                         author_email = excluded.author_email,
                         committed_at = excluded.committed_at,
                         message = excluded.message,
-                        files_changed_count = excluded.files_changed_count;
+                        files_changed_count = excluded.files_changed_count,
+                        is_fix = excluded.is_fix;
                 """, (
                     project_id,
                     c["commit_hash"],
@@ -975,69 +1374,121 @@ class SQLiteIndexService:
                     c.get("author_email", ""),
                     c["committed_at"],
                     c["message"],
-                    c.get("files_changed_count", 0)
+                    c.get("files_changed_count", 0),
+                    is_fix_val
                 ))
 
             # 2. Upsert File Churn
+            churn_count_by_file: Dict[str, int] = {}
             for fc in file_churns:
+                rel_p = fc["relative_path"].replace("\\", "/")
+                c_count = fc.get("commit_count", 0)
+                churn_count_by_file[rel_p] = c_count
+                r_score = fc.get("risk_score", 0.0)
+                g_risk_100 = fc.get("git_risk_100")
+                if g_risk_100 is None and r_score is not None:
+                    g_risk_100 = round(float(r_score) * 100.0, 1)
+
                 conn.execute("""
                     INSERT INTO git_file_churn (
                         project_id, relative_path, commit_count, lines_added, lines_deleted,
-                        last_commit_hash, last_committed_at, last_author, risk_score, risk_level, updated_at
+                        last_commit_hash, last_committed_at, first_commit_at, last_author,
+                        fix_commits_count, fix_ratio, recency, trend,
+                        risk_score, git_risk_100, risk_level, updated_at
                     )
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
                     ON CONFLICT(project_id, relative_path) DO UPDATE SET
                         commit_count = excluded.commit_count,
                         lines_added = excluded.lines_added,
                         lines_deleted = excluded.lines_deleted,
                         last_commit_hash = excluded.last_commit_hash,
                         last_committed_at = excluded.last_committed_at,
+                        first_commit_at = COALESCE(excluded.first_commit_at, git_file_churn.first_commit_at),
                         last_author = excluded.last_author,
+                        fix_commits_count = excluded.fix_commits_count,
+                        fix_ratio = excluded.fix_ratio,
+                        recency = excluded.recency,
+                        trend = excluded.trend,
                         risk_score = excluded.risk_score,
+                        git_risk_100 = excluded.git_risk_100,
                         risk_level = excluded.risk_level,
                         updated_at = CURRENT_TIMESTAMP;
                 """, (
                     project_id,
-                    fc["relative_path"],
-                    fc.get("commit_count", 0),
+                    rel_p,
+                    c_count,
                     fc.get("lines_added", 0),
                     fc.get("lines_deleted", 0),
                     fc.get("last_commit_hash", ""),
                     fc.get("last_committed_at"),
+                    fc.get("first_commit_at"),
                     fc.get("last_author", ""),
-                    fc.get("risk_score", 0.0),
+                    fc.get("fix_commits_count", 0),
+                    fc.get("fix_ratio"),
+                    fc.get("recency"),
+                    fc.get("trend"),
+                    r_score,
+                    g_risk_100,
                     fc.get("risk_level", "low")
                 ))
 
-            # 3. Upsert Co-commits (Temporal Coupling)
+            # 3. Upsert Co-commits (Temporal Coupling + Structural Edge Crossing)
             for cc in co_commits:
+                fa = cc["file_a"].replace("\\", "/")
+                fb = cc["file_b"].replace("\\", "/")
+                co_cnt = cc.get("co_commit_count", cc.get("co_count", 1))
+                strength = cc.get("strength")
+                if strength is None:
+                    ca = churn_count_by_file.get(fa, 0)
+                    cb = churn_count_by_file.get(fb, 0)
+                    if ca > 0 and cb > 0:
+                        denom = max(min(ca, cb), co_cnt, 1)
+                        strength = round(min(max(co_cnt / denom, 0.0), 1.0), 4)
+
+                if "has_structural_edge" in cc and cc["has_structural_edge"] is not None:
+                    has_struct = 1 if cc["has_structural_edge"] else 0
+                else:
+                    has_struct = 1 if (fa, fb) in structural_pairs else 0
+
                 conn.execute("""
-                    INSERT INTO git_co_commits (project_id, file_a, file_b, co_commit_count)
-                    VALUES (?, ?, ?, ?)
+                    INSERT INTO git_co_commits (
+                        project_id, file_a, file_b, co_commit_count, strength, has_structural_edge
+                    )
+                    VALUES (?, ?, ?, ?, ?, ?)
                     ON CONFLICT(project_id, file_a, file_b) DO UPDATE SET
-                        co_commit_count = excluded.co_commit_count;
+                        co_commit_count = excluded.co_commit_count,
+                        strength = COALESCE(excluded.strength, git_co_commits.strength),
+                        has_structural_edge = excluded.has_structural_edge;
                 """, (
                     project_id,
-                    cc["file_a"],
-                    cc["file_b"],
-                    cc["co_commit_count"]
+                    fa,
+                    fb,
+                    co_cnt,
+                    strength,
+                    has_struct
                 ))
 
             # 4. Upsert Commit Files Junction Table
             if commit_files:
                 for cf in commit_files:
+                    c_hash = cf["commit_hash"]
+                    cf_is_fix = 1 if cf.get("is_fix", commit_fix_map.get(c_hash, 0)) else 0
                     conn.execute("""
-                        INSERT INTO git_commit_files (project_id, commit_hash, relative_path, lines_added, lines_deleted)
-                        VALUES (?, ?, ?, ?, ?)
+                        INSERT INTO git_commit_files (
+                            project_id, commit_hash, relative_path, lines_added, lines_deleted, is_fix
+                        )
+                        VALUES (?, ?, ?, ?, ?, ?)
                         ON CONFLICT(project_id, commit_hash, relative_path) DO UPDATE SET
                             lines_added = excluded.lines_added,
-                            lines_deleted = excluded.lines_deleted;
+                            lines_deleted = excluded.lines_deleted,
+                            is_fix = excluded.is_fix;
                     """, (
                         project_id,
-                        cf["commit_hash"],
-                        cf["relative_path"],
+                        c_hash,
+                        cf["relative_path"].replace("\\", "/"),
                         cf.get("lines_added", 0),
-                        cf.get("lines_deleted", 0)
+                        cf.get("lines_deleted", 0),
+                        cf_is_fix
                     ))
 
             conn.commit()
@@ -1061,6 +1512,7 @@ class SQLiteIndexService:
             placeholders = ",".join("?" for _ in file_paths)
             query = f"""
                 SELECT cf.commit_hash, cf.relative_path, cf.lines_added, cf.lines_deleted,
+                       COALESCE(cf.is_fix, c.is_fix, 0) as is_fix,
                        c.author_name, c.author_email, c.committed_at, c.message, c.files_changed_count
                 FROM git_commit_files cf
                 JOIN git_commits c ON cf.project_id = c.project_id AND cf.commit_hash = c.commit_hash
@@ -1070,6 +1522,7 @@ class SQLiteIndexService:
             params = [project_id] + file_paths
             rows = cursor.execute(query, params).fetchall()
 
+            from app.services.git_analyzer_service import git_analyzer_service
             commit_map: Dict[str, Dict[str, Any]] = {}
             edges: List[Dict[str, Any]] = []
             commits_per_file = defaultdict(int)
@@ -1086,6 +1539,7 @@ class SQLiteIndexService:
                     continue
 
                 commits_per_file[rel_path] += 1
+                is_fix_flag = bool(r["is_fix"]) or git_analyzer_service.is_fix_commit(r["message"] or "")
 
                 if c_hash not in commit_map:
                     commit_map[c_hash] = {
@@ -1095,18 +1549,26 @@ class SQLiteIndexService:
                         "name": f"commit {c_hash[:8]}",
                         "label": c_hash[:8],
                         "type": "commit",
+                        "is_fix": is_fix_flag,
                         "author_name": r["author_name"],
                         "author_email": r["author_email"],
                         "committed_at": r["committed_at"],
                         "message": r["message"],
-                        "files_changed_count": r["files_changed_count"]
+                        "files_changed_count": r["files_changed_count"],
+                        "total_lines_added": 0,
+                        "total_lines_deleted": 0
                     }
+
+                commit_map[c_hash]["total_lines_added"] += int(r["lines_added"] or 0)
+                commit_map[c_hash]["total_lines_deleted"] += int(r["lines_deleted"] or 0)
 
                 edges.append({
                     "id": f"rel:commit:{c_hash}->file:{rel_path}",
                     "source": f"commit:{c_hash}",
                     "target": f"file:{rel_path}",
+                    "relative_path": rel_path,
                     "type": "modifica",
+                    "is_fix": is_fix_flag,
                     "label": f"+{r['lines_added']}/-{r['lines_deleted']}",
                     "lines_added": r["lines_added"],
                     "lines_deleted": r["lines_deleted"]
@@ -1133,6 +1595,7 @@ class SQLiteIndexService:
         with self.get_connection() as conn:
             rows = conn.execute("""
                 SELECT c.commit_hash, c.author_name, c.author_email, c.committed_at, c.message,
+                       COALESCE(cf.is_fix, c.is_fix, 0) as is_fix,
                        cf.lines_added, cf.lines_deleted
                 FROM git_commit_files cf
                 JOIN git_commits c ON cf.project_id = c.project_id AND cf.commit_hash = c.commit_hash
@@ -1140,7 +1603,12 @@ class SQLiteIndexService:
                 ORDER BY c.committed_at DESC
                 LIMIT ?
             """, (project_id, relative_path, limit)).fetchall()
-            return [dict(r) for r in rows]
+            res = []
+            for r in rows:
+                d = dict(r)
+                d["is_fix"] = bool(d.get("is_fix"))
+                res.append(d)
+            return res
 
     def get_git_summary(self, project_id: str) -> Dict[str, Any]:
         with self.get_connection() as conn:
@@ -1155,7 +1623,7 @@ class SQLiteIndexService:
             ).fetchone()["count"]
 
             last_commit = conn.execute("""
-                SELECT commit_hash, author_name, committed_at, message
+                SELECT commit_hash, author_name, committed_at, message, is_fix
                 FROM git_commits
                 WHERE project_id = ?
                 ORDER BY committed_at DESC
@@ -1172,7 +1640,10 @@ class SQLiteIndexService:
             """, (project_id,)).fetchall()
 
             top_hotspots = conn.execute("""
-                SELECT relative_path, commit_count, lines_added, lines_deleted, risk_score, risk_level, last_committed_at
+                SELECT relative_path, commit_count, lines_added, lines_deleted,
+                       risk_score, git_risk_100, risk_level,
+                       last_committed_at, first_commit_at,
+                       fix_commits_count, fix_ratio, recency, trend
                 FROM git_file_churn
                 WHERE project_id = ?
                 ORDER BY risk_score DESC, commit_count DESC
@@ -1191,7 +1662,10 @@ class SQLiteIndexService:
     def get_all_hotspots(self, project_id: str, limit: int = 50) -> List[Dict[str, Any]]:
         with self.get_connection() as conn:
             rows = conn.execute("""
-                SELECT relative_path, commit_count, lines_added, lines_deleted, risk_score, risk_level, last_author, last_committed_at
+                SELECT relative_path, commit_count, lines_added, lines_deleted,
+                       risk_score, git_risk_100, risk_level, last_author,
+                       last_commit_hash, last_committed_at, first_commit_at,
+                       fix_commits_count, fix_ratio, recency, trend
                 FROM git_file_churn
                 WHERE project_id = ?
                 ORDER BY risk_score DESC, commit_count DESC
@@ -1214,34 +1688,70 @@ class SQLiteIndexService:
         limit: int = 20
     ) -> List[Dict[str, Any]]:
         with self.get_connection() as conn:
+            structural_pairs = self._get_structural_file_pairs_conn(conn, project_id)
+            churn_rows = conn.execute(
+                "SELECT relative_path, commit_count FROM git_file_churn WHERE project_id = ?",
+                (project_id,)
+            ).fetchall()
+            commits_by_file = {r["relative_path"]: r["commit_count"] for r in churn_rows}
+
             if file_path:
+                clean_fp = file_path.replace("\\", "/")
                 rows = conn.execute("""
-                    SELECT file_a, file_b, co_commit_count
+                    SELECT file_a, file_b, co_commit_count, strength, has_structural_edge
                     FROM git_co_commits
                     WHERE project_id = ? AND (file_a = ? OR file_b = ?)
-                    ORDER BY co_commit_count DESC
+                    ORDER BY co_commit_count DESC, COALESCE(strength, 0.0) DESC
                     LIMIT ?
-                """, (project_id, file_path, file_path, limit)).fetchall()
+                """, (project_id, clean_fp, clean_fp, limit)).fetchall()
             else:
                 rows = conn.execute("""
-                    SELECT file_a, file_b, co_commit_count
+                    SELECT file_a, file_b, co_commit_count, strength, has_structural_edge
                     FROM git_co_commits
                     WHERE project_id = ?
-                    ORDER BY co_commit_count DESC
+                    ORDER BY co_commit_count DESC, COALESCE(strength, 0.0) DESC
                     LIMIT ?
                 """, (project_id, limit)).fetchall()
-            return [dict(r) for r in rows]
+
+            results = []
+            for r in rows:
+                fa = r["file_a"]
+                fb = r["file_b"]
+                co_cnt = r["co_commit_count"]
+                strength = r["strength"]
+                if strength is None:
+                    ca = commits_by_file.get(fa, 0)
+                    cb = commits_by_file.get(fb, 0)
+                    if ca > 0 and cb > 0:
+                        denom = max(min(ca, cb), co_cnt, 1)
+                        strength = round(min(max(co_cnt / denom, 0.0), 1.0), 4)
+
+                has_struct = bool(r["has_structural_edge"]) or ((fa, fb) in structural_pairs)
+                results.append({
+                    "file_a": fa,
+                    "file_b": fb,
+                    "co_commit_count": co_cnt,
+                    "co_count": co_cnt,
+                    "strength": strength,
+                    "has_structural_edge": has_struct
+                })
+            return results
 
     def get_project_commits(self, project_id: str, limit: int = 50) -> List[Dict[str, Any]]:
         with self.get_connection() as conn:
             rows = conn.execute("""
-                SELECT commit_hash, author_name, author_email, committed_at, message, files_changed_count
+                SELECT commit_hash, author_name, author_email, committed_at, message, files_changed_count, is_fix
                 FROM git_commits
                 WHERE project_id = ?
                 ORDER BY committed_at DESC
                 LIMIT ?
             """, (project_id, limit)).fetchall()
-            return [dict(r) for r in rows]
+            res = []
+            for r in rows:
+                d = dict(r)
+                d["is_fix"] = bool(d.get("is_fix"))
+                res.append(d)
+            return res
 
     def resolve_and_link_relations(self, project_id: str) -> Dict[str, int]:
         """
@@ -1999,6 +2509,254 @@ class SQLiteIndexService:
                 d["open_questions"] = json.loads(d.get("open_questions_json") or "[]")
                 result.append(d)
             return result
+
+    # =========================================================================
+    # Enriquecimento Cognitivo da Topologia (Relações & Nós Propostos com Rastreabilidade)
+    # =========================================================================
+
+    def replace_cognitive_relation(
+        self,
+        project_id: str,
+        source_id: str,
+        target_id: str,
+        relation_type: str,
+        epistemic_state: str = "inferred",
+        confidence_score: float = 0.6,
+        justification: str = "",
+        evidence_reference: Optional[str] = None,
+        cycle_id: Optional[str] = None
+    ) -> Dict[str, Any]:
+        """
+        Insere ou atualiza de forma idempotente uma relação enriquecida cognitivamente.
+        Preserva a proveniência, o estado epistêmico e a justificativa técnica.
+        """
+        project_id = self.normalize_project_id(project_id)
+        with self.get_connection() as conn:
+            conn.execute("""
+                INSERT INTO cognitive_relations (
+                    project_id, source_id, target_id, relation_type,
+                    epistemic_state, confidence_score, justification,
+                    evidence_reference, cycle_id, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+                ON CONFLICT(project_id, source_id, target_id, relation_type) DO UPDATE SET
+                    epistemic_state = excluded.epistemic_state,
+                    confidence_score = excluded.confidence_score,
+                    justification = excluded.justification,
+                    evidence_reference = coalesce(excluded.evidence_reference, cognitive_relations.evidence_reference),
+                    cycle_id = coalesce(excluded.cycle_id, cognitive_relations.cycle_id),
+                    updated_at = CURRENT_TIMESTAMP;
+            """, (
+                project_id, source_id, target_id, relation_type,
+                epistemic_state, confidence_score, justification,
+                evidence_reference, cycle_id
+            ))
+            conn.commit()
+            row = conn.execute("""
+                SELECT * FROM cognitive_relations 
+                WHERE project_id = ? AND source_id = ? AND target_id = ? AND relation_type = ?;
+            """, (project_id, source_id, target_id, relation_type)).fetchone()
+            return dict(row) if row else {}
+
+    def replace_cognitive_node(
+        self,
+        project_id: str,
+        node_id: str,
+        name: str,
+        node_category: str = "architectural_concept",
+        description: str = "",
+        region: str = "backend",
+        file_path: Optional[str] = None,
+        epistemic_state: str = "inferred",
+        evidence_reference: Optional[str] = None,
+        cycle_id: Optional[str] = None
+    ) -> Dict[str, Any]:
+        """
+        Insere ou atualiza de forma idempotente um nó conceitual ou de código identificado.
+        """
+        project_id = self.normalize_project_id(project_id)
+        with self.get_connection() as conn:
+            conn.execute("""
+                INSERT INTO cognitive_nodes (
+                    id, project_id, name, node_category, description,
+                    region, file_path, epistemic_state, evidence_reference,
+                    cycle_id, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+                ON CONFLICT(id) DO UPDATE SET
+                    name = excluded.name,
+                    node_category = excluded.node_category,
+                    description = excluded.description,
+                    region = excluded.region,
+                    file_path = coalesce(excluded.file_path, cognitive_nodes.file_path),
+                    epistemic_state = excluded.epistemic_state,
+                    evidence_reference = coalesce(excluded.evidence_reference, cognitive_nodes.evidence_reference),
+                    cycle_id = coalesce(excluded.cycle_id, cognitive_nodes.cycle_id),
+                    updated_at = CURRENT_TIMESTAMP;
+            """, (
+                node_id, project_id, name, node_category, description,
+                region, file_path, epistemic_state, evidence_reference, cycle_id
+            ))
+            conn.commit()
+            row = conn.execute("SELECT * FROM cognitive_nodes WHERE id = ?;", (node_id,)).fetchone()
+            return dict(row) if row else {}
+
+    def get_cognitive_relations(
+        self,
+        project_id: str,
+        epistemic_state: Optional[str] = None,
+        exclude_invalidated: bool = True
+    ) -> List[Dict[str, Any]]:
+        """Recupera todas as relações cognitivas do projeto."""
+        project_id = self.normalize_project_id(project_id)
+        query = "SELECT * FROM cognitive_relations WHERE project_id = ?"
+        params: List[Any] = [project_id]
+
+        if epistemic_state:
+            query += " AND epistemic_state = ?"
+            params.append(epistemic_state)
+        elif exclude_invalidated:
+            query += " AND epistemic_state != 'invalidated'"
+
+        query += " ORDER BY confidence_score DESC, updated_at DESC;"
+
+        with self.get_connection() as conn:
+            rows = conn.execute(query, params).fetchall()
+            return [dict(r) for r in rows]
+
+    def get_cognitive_nodes(
+        self,
+        project_id: str,
+        region: Optional[str] = None
+    ) -> List[Dict[str, Any]]:
+        """Recupera os nós conceituais e arquiteturais registrados pela mente."""
+        project_id = self.normalize_project_id(project_id)
+        query = "SELECT * FROM cognitive_nodes WHERE project_id = ?"
+        params: List[Any] = [project_id]
+
+        if region:
+            query += " AND region = ?"
+            params.append(region)
+
+        query += " ORDER BY node_category ASC, name ASC;"
+
+        with self.get_connection() as conn:
+            rows = conn.execute(query, params).fetchall()
+            return [dict(r) for r in rows]
+
+    def corroborate_cognitive_relation(
+        self,
+        project_id: str,
+        source_id: str,
+        target_id: str,
+        relation_type: str,
+        evidence_reference: str,
+        confidence_score: float = 0.92
+    ) -> bool:
+        """Promove uma hipótese de 'inferred' para 'corroborated' com base em evidência técnica."""
+        project_id = self.normalize_project_id(project_id)
+        with self.get_connection() as conn:
+            cur = conn.execute("""
+                UPDATE cognitive_relations
+                SET epistemic_state = 'corroborated',
+                    confidence_score = max(confidence_score, ?),
+                    evidence_reference = ?,
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE project_id = ? AND source_id = ? AND target_id = ? AND relation_type = ?;
+            """, (confidence_score, evidence_reference, project_id, source_id, target_id, relation_type))
+            conn.commit()
+            return cur.rowcount > 0
+
+    def invalidate_cognitive_relation(
+        self,
+        project_id: str,
+        source_id: str,
+        target_id: str,
+        relation_type: str,
+        reason: str
+    ) -> bool:
+        """Invalida uma relação cognitiva em caso de evidência contraditória."""
+        project_id = self.normalize_project_id(project_id)
+        with self.get_connection() as conn:
+            cur = conn.execute("""
+                UPDATE cognitive_relations
+                SET epistemic_state = 'invalidated',
+                    confidence_score = 0.0,
+                    justification = justification || ' [INVALIDADO: ' || ? || ']',
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE project_id = ? AND source_id = ? AND target_id = ? AND relation_type = ?;
+            """, (reason, project_id, source_id, target_id, relation_type))
+            conn.commit()
+            return cur.rowcount > 0
+
+    def update_cognitive_relation_status_by_id(
+        self,
+        relation_id: int,
+        status: str,
+        evidence_reference: Optional[str] = None,
+        reason: Optional[str] = None
+    ) -> bool:
+        """Atualiza o estado epistêmico de uma relação cognitiva por ID."""
+        with self.get_connection() as conn:
+            if status == "corroborated":
+                cur = conn.execute("""
+                    UPDATE cognitive_relations
+                    SET epistemic_state = 'corroborated',
+                        confidence_score = max(confidence_score, 0.92),
+                        evidence_reference = coalesce(?, evidence_reference),
+                        updated_at = CURRENT_TIMESTAMP
+                    WHERE id = ?;
+                """, (evidence_reference, relation_id))
+            elif status == "invalidated":
+                cur = conn.execute("""
+                    UPDATE cognitive_relations
+                    SET epistemic_state = 'invalidated',
+                        confidence_score = 0.0,
+                        justification = justification || ' [INVALIDADO: ' || ? || ']',
+                        updated_at = CURRENT_TIMESTAMP
+                    WHERE id = ?;
+                """, (reason or "Invalidado pelo desenvolvedor ou agente", relation_id))
+            else:
+                cur = conn.execute("""
+                    UPDATE cognitive_relations
+                    SET epistemic_state = ?,
+                        updated_at = CURRENT_TIMESTAMP
+                    WHERE id = ?;
+                """, (status, relation_id))
+            conn.commit()
+            return cur.rowcount > 0
+
+    def get_cognitive_summary(self, project_id: str) -> Dict[str, Any]:
+        """Retorna contadores de saúde e maturidade do conhecimento cognitivo."""
+        project_id = self.normalize_project_id(project_id)
+        with self.get_connection() as conn:
+            rel_rows = conn.execute("""
+                SELECT epistemic_state, COUNT(*) as cnt
+                FROM cognitive_relations
+                WHERE project_id = ?
+                GROUP BY epistemic_state;
+            """, (project_id,)).fetchall()
+
+            node_rows = conn.execute("""
+                SELECT node_category, COUNT(*) as cnt
+                FROM cognitive_nodes
+                WHERE project_id = ?
+                GROUP BY node_category;
+            """, (project_id,)).fetchall()
+
+            counts_by_state = {r["epistemic_state"]: r["cnt"] for r in rel_rows}
+            counts_by_cat = {r["node_category"]: r["cnt"] for r in node_rows}
+
+            return {
+                "total_cognitive_relations": sum(counts_by_state.values()),
+                "observed": counts_by_state.get("observed", 0),
+                "inferred": counts_by_state.get("inferred", 0),
+                "corroborated": counts_by_state.get("corroborated", 0),
+                "contradicted": counts_by_state.get("contradicted", 0),
+                "invalidated": counts_by_state.get("invalidated", 0),
+                "total_cognitive_nodes": sum(counts_by_cat.values()),
+                "concepts_count": counts_by_cat.get("architectural_concept", 0),
+                "business_rules_count": counts_by_cat.get("business_knowledge", 0),
+                "discovered_code_nodes": counts_by_cat.get("code_entity", 0)
+            }
 
     def get_project_capabilities(self, project_id: str) -> List[str]:
         """Recupera lista de capacidades funcionais detectadas nos arquivos do projeto."""

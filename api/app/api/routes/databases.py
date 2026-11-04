@@ -1,6 +1,9 @@
+import logging
 from typing import List, Optional, Dict, Any
 from pathlib import Path
 from fastapi import APIRouter, HTTPException, Query
+
+logger = logging.getLogger(__name__)
 from app.core.config import settings
 from app.schemas.graph import (
     Node,
@@ -28,7 +31,22 @@ from app.schemas.graph import (
     CognitiveCycleResponse,
     CognitiveRoundResponse,
     CognitiveCycleDetailResponse,
-    CognitiveRegionKnowledgeResponse
+    CognitiveRegionKnowledgeResponse,
+    CognitiveLearnAllRequest,
+    CognitiveLearnAllResponse,
+    CognitiveRiskFieldResponse,
+    CognitiveEnrichmentResponse,
+    CognitiveRelationStatusUpdate,
+    ResolveGapRequest,
+    ResolveGapResponse,
+    NodeChatRequest,
+    NodeChatResponse,
+    SurgicalInvestigateRequest,
+    SurgicalInvestigateResponse,
+    ElysContextRequest,
+    ElysContextResponse,
+    ElysPrismInvestigationRequest,
+    ElysPrismInvestigationResponse
 )
 from app.services.rag_service import RAGService
 from app.services.graph_service import GraphService
@@ -36,6 +54,8 @@ from app.services.topology_engine_service import topology_engine_service
 from app.services.sqlite_index_service import sqlite_index_service
 from app.services.cognitive_orchestrator_service import cognitive_orchestrator
 from app.services.iterative_cognitive_service import iterative_cognitive_service
+from app.services.risk_engine_service import risk_engine_service
+from app.services.cognitive_dialogue_service import cognitive_dialogue_service
 
 router = APIRouter(prefix="/databases", tags=["databases"])
 
@@ -1020,14 +1040,33 @@ def get_component_scope_default(
     project_id = sqlite_index_service.normalize_project_id(target_path)
     return get_component_scope(project_id, component_id, parent_scope=parent_scope)
 
+@router.get("/{database_id}/git/branches")
+def get_git_branches(database_id: str):
+    """Lista todas as branches locais e remotas do projeto Git vinculado."""
+    from app.services.git_analyzer_service import git_analyzer_service
+    target_path = settings.get_target_project_path()
+    return git_analyzer_service.get_branches(target_path)
+
+@router.get("/git/branches")
+def get_git_branches_default():
+    """Alias para listar branches no projeto corrente."""
+    from app.services.git_analyzer_service import git_analyzer_service
+    target_path = settings.get_target_project_path()
+    return git_analyzer_service.get_branches(target_path)
+
 @router.post("/{database_id}/git/subgraph", response_model=GitSubgraphResponse)
 def get_git_subgraph(database_id: str, payload: GitSubgraphRequest):
     """
     Retorna subgrafo histórico conectando commits orbitais aos arquivos visíveis.
-    Garante deduplicação de nós de commits que tocam múltiplos arquivos visíveis.
+    Suporta alternância dinâmica de branch e garante deduplicação de nós de commits.
     """
+    from app.services.git_analyzer_service import git_analyzer_service
     target_path = settings.get_target_project_path()
     project_id = sqlite_index_service.normalize_project_id(target_path) if database_id in ("default", "current", target_path.name) else database_id
+
+    branches_info = git_analyzer_service.get_branches(target_path)
+    current_branch = branches_info.get("current_branch")
+    requested_branch = (payload.branch or "").strip() or None
 
     # Normaliza caminhos retirando prefixo 'file:' se houver
     clean_paths = []
@@ -1062,31 +1101,115 @@ def get_git_subgraph(database_id: str, payload: GitSubgraphRequest):
 
     clean_paths = list(set(clean_paths))
 
-    subgraph = sqlite_index_service.get_commits_for_files(
-        project_id=project_id,
-        file_paths=clean_paths,
-        limit_per_file=payload.limit_per_file,
-        max_total_commits=payload.max_total_commits
-    )
+    subgraph = None
+    if requested_branch:
+        subgraph = git_analyzer_service.get_commits_for_branch(
+            project_path=target_path,
+            branch=requested_branch,
+            file_paths=clean_paths,
+            limit_per_file=payload.limit_per_file,
+            max_total_commits=payload.max_total_commits
+        )
+
+    if not subgraph or not subgraph.get("commits"):
+        subgraph = sqlite_index_service.get_commits_for_files(
+            project_id=project_id,
+            file_paths=clean_paths,
+            limit_per_file=payload.limit_per_file,
+            max_total_commits=payload.max_total_commits
+        )
+
+    touched_paths = set()
+    enriched_edges = []
+    for edge in subgraph.get("edges", []):
+        rel_p = edge.get("relative_path") or edge.get("target", "").removeprefix("file:")
+        parent_comp = topology_engine_service.get_structural_component_for_path(rel_p) if rel_p else None
+        enriched_edges.append({
+            **edge,
+            "parent_component_id": parent_comp
+        })
+        if rel_p:
+            touched_paths.add(rel_p)
 
     clean_set = set(clean_paths)
     all_co_commits = sqlite_index_service.get_temporal_coupling(project_id, limit=100)
     co_commit_edges = []
     for cc in all_co_commits:
         if cc["file_a"] in clean_set and cc["file_b"] in clean_set:
+            p_src = topology_engine_service.get_structural_component_for_path(cc["file_a"])
+            p_tgt = topology_engine_service.get_structural_component_for_path(cc["file_b"])
             co_commit_edges.append({
                 "id": f"cocommit:{cc['file_a']}--{cc['file_b']}",
                 "source": f"file:{cc['file_a']}",
                 "target": f"file:{cc['file_b']}",
+                "parent_source_id": p_src,
+                "parent_target_id": p_tgt,
                 "type": "comitado_junto",
                 "label": f"co-commit ({cc['co_commit_count']}x)",
-                "co_commit_count": cc["co_commit_count"]
+                "co_commit_count": cc["co_commit_count"],
+                "co_count": cc.get("co_count", cc["co_commit_count"]),
+                "strength": cc.get("strength"),
+                "has_structural_edge": bool(cc.get("has_structural_edge", False))
             })
+            if not cc.get("has_structural_edge", False) and (cc.get("strength") or 0) >= 0.5:
+                touched_paths.add(cc["file_a"])
+                touched_paths.add(cc["file_b"])
+
+    # Constrói sub-nós e arestas internas ("Grafo dentro de Grafo") para arquivos tocados
+    inner_nodes = []
+    inner_edges = []
+    if touched_paths:
+        churn_lookup = {c["relative_path"]: c for c in sqlite_index_service.get_all_hotspots(project_id, limit=5000)}
+        for tp in sorted(touched_paths):
+            parent_comp = topology_engine_service.get_structural_component_for_path(tp)
+            c_info = churn_lookup.get(tp, {})
+            inner_nodes.append({
+                "id": f"file:{tp}",
+                "name": Path(tp).name,
+                "label": Path(tp).name,
+                "file_path": tp,
+                "parent_component_id": parent_comp,
+                "type": "inner_file",
+                "fix_ratio": c_info.get("fix_ratio"),
+                "trend": c_info.get("trend"),
+                "risk_level": c_info.get("risk_level", "low"),
+                "commit_count": c_info.get("commit_count", 0)
+            })
+
+        with sqlite_index_service.get_connection() as conn:
+            t_list = list(touched_paths)
+            ph = ",".join("?" for _ in t_list)
+            rel_rows = conn.execute(f"""
+                SELECT f1.relative_path as src_path, f2.relative_path as tgt_path, r.relation_type
+                FROM relations r
+                JOIN files f1 ON r.source_file_id = f1.id
+                JOIN files f2 ON r.target_file_id = f2.id
+                WHERE f1.project_id = ? AND f2.project_id = ?
+                  AND f1.relative_path IN ({ph})
+                  AND f2.relative_path IN ({ph})
+                  AND r.is_external = 0
+            """, [project_id, project_id] + t_list + t_list).fetchall()
+            seen_ie = set()
+            for rr in rel_rows:
+                sp, tp_rel = rr["src_path"], rr["tgt_path"]
+                if sp != tp_rel and (sp, tp_rel) not in seen_ie:
+                    seen_ie.add((sp, tp_rel))
+                    inner_edges.append({
+                        "id": f"inner_rel:{sp}->{tp_rel}",
+                        "source": f"file:{sp}",
+                        "target": f"file:{tp_rel}",
+                        "type": rr["relation_type"] or "depends_on"
+                    })
 
     return GitSubgraphResponse(
         commits=subgraph.get("commits", []),
-        edges=subgraph.get("edges", []),
-        co_commit_edges=co_commit_edges
+        edges=enriched_edges,
+        co_commit_edges=co_commit_edges,
+        inner_nodes=inner_nodes,
+        inner_edges=inner_edges,
+        branch=requested_branch or current_branch,
+        current_branch=current_branch,
+        branches=branches_info.get("branches", [])
     )
 
 @router.post("/git/subgraph", response_model=GitSubgraphResponse)
@@ -1322,20 +1445,22 @@ def get_cognitive_cycle_detail_default(cycle_id: str):
     project_id = sqlite_index_service.normalize_project_id(target_path)
     return get_cognitive_cycle_detail(project_id, cycle_id)
 
-@router.get("/{database_id}/cognitive/regions/{region_id:path}/knowledge", response_model=CognitiveRegionKnowledgeResponse)
+@router.get("/{database_id}/cognitive/regions/{region_id:path}/knowledge", response_model=Optional[CognitiveRegionKnowledgeResponse])
 def get_cognitive_region_knowledge(database_id: str, region_id: str):
     """
     Retorna o conhecimento cognitivo consolidado de uma região específica.
+    Se a região ainda não foi investigada por ciclos cognitivos autônomos,
+    retorna null com 200 OK em vez de lançar 404.
     """
     target_path = settings.get_target_project_path()
     project_id = sqlite_index_service.normalize_project_id(target_path) if database_id in ("default", "current", target_path.name) else database_id
 
     knowledge = sqlite_index_service.get_region_knowledge(project_id, region_id)
     if not knowledge:
-        raise HTTPException(status_code=404, detail=f"Nenhum conhecimento consolidado encontrado para região '{region_id}'.")
+        return None
     return CognitiveRegionKnowledgeResponse(**knowledge)
 
-@router.get("/cognitive/regions/{region_id:path}/knowledge", response_model=CognitiveRegionKnowledgeResponse)
+@router.get("/cognitive/regions/{region_id:path}/knowledge", response_model=Optional[CognitiveRegionKnowledgeResponse])
 def get_cognitive_region_knowledge_default(region_id: str):
     """Alias para get_cognitive_region_knowledge no projeto corrente."""
     target_path = settings.get_target_project_path()
@@ -1360,5 +1485,340 @@ def get_all_cognitive_regions_default():
     project_id = sqlite_index_service.normalize_project_id(target_path)
     return get_all_cognitive_regions(project_id)
 
+@router.post("/{database_id}/cognitive/learn-all", response_model=CognitiveLearnAllResponse)
+async def learn_all_cognitive_regions(database_id: str, payload: Optional[CognitiveLearnAllRequest] = None):
+    """
+    Descobre e aprende autonomamente as principais regiões do projeto em profundidade,
+    executando rodadas investigativas com leitura de trechos cirúrgicos de código e
+    consolidando a memória viva em .dna-graph/regions/*.md e o MOC em README.md.
+    """
+    target_path = settings.get_target_project_path()
+    project_id = sqlite_index_service.normalize_project_id(target_path) if database_id in ("default", "current", target_path.name) else database_id
 
+    max_reg = payload.max_regions if payload else 5
+    rounds = payload.rounds_per_region if payload else 2
+
+    try:
+        res = await iterative_cognitive_service.learn_primary_regions(
+            project_path=target_path,
+            project_id=project_id,
+            max_regions=max_reg,
+            rounds_per_region=rounds
+        )
+        return CognitiveLearnAllResponse(**res)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Erro ao executar aprendizado autônomo de regiões: {str(e)}")
+
+@router.post("/cognitive/learn-all", response_model=CognitiveLearnAllResponse)
+async def learn_all_cognitive_regions_default(payload: Optional[CognitiveLearnAllRequest] = None):
+    """Alias para learn_all_cognitive_regions no projeto corrente."""
+    target_path = settings.get_target_project_path()
+    project_id = sqlite_index_service.normalize_project_id(target_path)
+    return await learn_all_cognitive_regions(project_id, payload)
+
+@router.get("/{database_id}/cognitive/risk-field", response_model=CognitiveRiskFieldResponse)
+def get_cognitive_risk_field(database_id: str, lens: str = "all"):
+    """
+    Retorna o Campo Radiativo de Criticidade Cognitiva (Heat Field) para o projeto.
+    Calcula a gravidade composta por nó, difusão térmica e estresse de arestas
+    unificando AST, Git Churn e a Mente Declarativa (.dna-graph/regions/).
+    Lentes: 'all', 'governance', 'resilience', 'opacity'.
+    """
+    target_path = settings.get_target_project_path()
+    project_id = sqlite_index_service.normalize_project_id(target_path) if database_id in ("default", "current", target_path.name) else database_id
+
+    try:
+        data = risk_engine_service.compute_risk_field(
+            project_id=project_id,
+            project_path=target_path,
+            lens=lens
+        )
+        return CognitiveRiskFieldResponse(**data)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Erro ao calcular campo de risco cognitivo: {str(e)}")
+
+@router.get("/cognitive/risk-field", response_model=CognitiveRiskFieldResponse)
+def get_cognitive_risk_field_default(lens: str = "all"):
+    """Alias para get_cognitive_risk_field no projeto corrente."""
+    target_path = settings.get_target_project_path()
+    project_id = sqlite_index_service.normalize_project_id(target_path)
+    return get_cognitive_risk_field(project_id, lens=lens)
+
+# =========================================================================
+# Endpoints de Enriquecimento Cognitivo da Topologia
+# =========================================================================
+
+@router.get("/{database_id}/cognitive/enrichment", response_model=CognitiveEnrichmentResponse)
+def get_cognitive_enrichment(database_id: str):
+    """
+    Retorna todo o enriquecimento cognitivo (relações e nós propostos pela mente cognitiva)
+    com seus estados epistêmicos (observed, inferred, corroborated, etc.).
+    """
+    target_path = settings.get_target_project_path()
+    project_id = sqlite_index_service.normalize_project_id(target_path) if database_id in ("default", "current", target_path.name) else database_id
+
+    rels = sqlite_index_service.get_cognitive_relations(project_id, exclude_invalidated=False)
+    nodes = sqlite_index_service.get_cognitive_nodes(project_id)
+    summary = sqlite_index_service.get_cognitive_summary(project_id)
+
+    return CognitiveEnrichmentResponse(
+        project_id=project_id,
+        relations=rels,
+        nodes=nodes,
+        summary=summary
+    )
+
+@router.get("/cognitive/enrichment", response_model=CognitiveEnrichmentResponse)
+def get_cognitive_enrichment_default():
+    """Alias para get_cognitive_enrichment no projeto corrente."""
+    target_path = settings.get_target_project_path()
+    project_id = sqlite_index_service.normalize_project_id(target_path)
+    return get_cognitive_enrichment(project_id)
+
+@router.post("/{database_id}/cognitive/regions/{region_id:path}/enrich")
+async def trigger_region_enrichment(database_id: str, region_id: str):
+    """
+    Dispara uma rodada focada de enriquecimento cognitivo sobre uma região específica,
+    identificando lacunas arquiteturais, formulando hipóteses e validando nós e arestas.
+    """
+    target_path = settings.get_target_project_path()
+    project_id = sqlite_index_service.normalize_project_id(target_path) if database_id in ("default", "current", target_path.name) else database_id
+
+    reg_name = region_id.split(":")[-1]
+    cycle = iterative_cognitive_service.start_cycle(
+        project_id=project_id,
+        region_id=region_id,
+        region_name=reg_name,
+        objective=f"Identificar conexões arquiteturais, contratos implícitos e relações de dados em '{reg_name}'.",
+        max_rounds=2,
+        budget_tokens=16000
+    )
+
+    step_result = await iterative_cognitive_service.execute_step(cycle["id"], target_path)
+    return step_result
+
+@router.post("/cognitive/regions/{region_id:path}/enrich")
+async def trigger_region_enrichment_default(region_id: str):
+    """Alias para trigger_region_enrichment no projeto corrente."""
+    target_path = settings.get_target_project_path()
+    project_id = sqlite_index_service.normalize_project_id(target_path)
+    return await trigger_region_enrichment(project_id, region_id)
+
+@router.put("/{database_id}/cognitive/relations/{relation_id}/status")
+def update_cognitive_relation_status_endpoint(database_id: str, relation_id: int, payload: CognitiveRelationStatusUpdate):
+    """
+    Atualiza o estado epistêmico de uma relação cognitiva (ex: promover para 'corroborated' com evidência técnica ou 'invalidated' com motivo).
+    """
+    target_path = settings.get_target_project_path()
+    project_id = sqlite_index_service.normalize_project_id(target_path) if database_id in ("default", "current", target_path.name) else database_id
+
+    success = sqlite_index_service.update_cognitive_relation_status_by_id(
+        relation_id=relation_id,
+        status=payload.status,
+        evidence_reference=payload.evidence_reference,
+        reason=payload.reason
+    )
+    if not success:
+        raise HTTPException(status_code=404, detail=f"Relação cognitiva {relation_id} não encontrada.")
+    return {"status": "success", "relation_id": relation_id, "new_state": payload.status}
+
+@router.put("/cognitive/relations/{relation_id}/status")
+def update_cognitive_relation_status_default(relation_id: int, payload: CognitiveRelationStatusUpdate):
+    """Alias para update_cognitive_relation_status_endpoint no projeto corrente."""
+    target_path = settings.get_target_project_path()
+    project_id = sqlite_index_service.normalize_project_id(target_path)
+    return update_cognitive_relation_status_endpoint(project_id, relation_id, payload)
+
+# =========================================================================
+# Endpoints de Diálogo Cognitivo com o Software & Resolução de Lacunas
+# =========================================================================
+
+@router.post("/{database_id}/cognitive/regions/{region_id:path}/resolve-gap", response_model=ResolveGapResponse)
+def resolve_region_gap_endpoint(database_id: str, region_id: str, payload: ResolveGapRequest):
+    """
+    Resolve uma lacuna de incerteza [Desconhecido] através de input do desenvolvedor ou investigação.
+    Consolida na memória declarativa (.dna-graph/regions/*.md), salva no SQLite e recalcula o calor térmico.
+    """
+    target_path = settings.get_target_project_path()
+    project_id = sqlite_index_service.normalize_project_id(target_path) if database_id in ("default", "current", target_path.name) else database_id
+
+    try:
+        res = cognitive_dialogue_service.resolve_gap(
+            project_id=project_id,
+            project_path=target_path,
+            region_id=region_id,
+            gap_text=payload.gap_text,
+            resolution_text=payload.resolution_text,
+            resolution_type=payload.resolution_type,
+            node_id=payload.node_id
+        )
+        return ResolveGapResponse(**res)
+    except Exception as e:
+        logger.error(f"Erro em resolve_region_gap_endpoint: {e}")
+        raise HTTPException(status_code=500, detail=f"Erro ao resolver lacuna cognitiva: {str(e)}")
+
+@router.post("/cognitive/regions/{region_id:path}/resolve-gap", response_model=ResolveGapResponse)
+def resolve_region_gap_default(region_id: str, payload: ResolveGapRequest):
+    """Alias para resolve_region_gap_endpoint no projeto corrente."""
+    target_path = settings.get_target_project_path()
+    project_id = sqlite_index_service.normalize_project_id(target_path)
+    return resolve_region_gap_endpoint(project_id, region_id, payload)
+
+@router.post("/{database_id}/cognitive/nodes/{node_id:path}/chat", response_model=NodeChatResponse)
+async def chat_with_node_endpoint(database_id: str, node_id: str, payload: NodeChatRequest):
+    """
+    Diálogo contextual em primeira pessoa com o nó/componente de código no espaço 3D.
+    Fundamentado na Tríade (AST, Git Churn, Memória Cognitiva).
+    """
+    target_path = settings.get_target_project_path()
+    project_id = sqlite_index_service.normalize_project_id(target_path) if database_id in ("default", "current", target_path.name) else database_id
+
+    try:
+        res = await cognitive_dialogue_service.chat_with_node(
+            project_id=project_id,
+            project_path=target_path,
+            node_id=node_id,
+            message=payload.message,
+            lens=payload.lens,
+            history=payload.history
+        )
+        return NodeChatResponse(**res)
+    except Exception as e:
+        logger.error(f"Erro em chat_with_node_endpoint: {e}")
+        raise HTTPException(status_code=500, detail=f"Erro ao dialogar com o componente: {str(e)}")
+
+@router.post("/cognitive/nodes/{node_id:path}/chat", response_model=NodeChatResponse)
+async def chat_with_node_default(node_id: str, payload: NodeChatRequest):
+    """Alias para chat_with_node_endpoint no projeto corrente."""
+    target_path = settings.get_target_project_path()
+    project_id = sqlite_index_service.normalize_project_id(target_path)
+    return await chat_with_node_endpoint(project_id, node_id, payload)
+
+@router.post("/{database_id}/cognitive/nodes/{node_id:path}/surgical-investigate", response_model=SurgicalInvestigateResponse)
+async def surgical_investigate_endpoint(database_id: str, node_id: str, payload: SurgicalInvestigateRequest):
+    """
+    Dispara leitura e inspeção cirúrgica no código real de um nó para verificar fatos (try/catch, transações, etc.).
+    """
+    target_path = settings.get_target_project_path()
+    project_id = sqlite_index_service.normalize_project_id(target_path) if database_id in ("default", "current", target_path.name) else database_id
+
+    try:
+        res = await cognitive_dialogue_service.surgical_investigate(
+            project_id=project_id,
+            project_path=target_path,
+            node_id=node_id,
+            gap_text=payload.gap_text,
+            target_method=payload.target_method
+        )
+        return SurgicalInvestigateResponse(**res)
+    except Exception as e:
+        logger.error(f"Erro em surgical_investigate_endpoint: {e}")
+        raise HTTPException(status_code=500, detail=f"Erro ao executar investigação cirúrgica: {str(e)}")
+
+@router.post("/cognitive/nodes/{node_id:path}/surgical-investigate", response_model=SurgicalInvestigateResponse)
+async def surgical_investigate_default(node_id: str, payload: SurgicalInvestigateRequest):
+    """Alias para surgical_investigate_endpoint no projeto corrente."""
+    target_path = settings.get_target_project_path()
+    project_id = sqlite_index_service.normalize_project_id(target_path)
+    return await surgical_investigate_endpoint(project_id, node_id, payload)
+
+
+# =========================================================================
+# Endpoints ELYS — Inteligência Contextual (Ctrl+K) & Prisma de Investigação
+# =========================================================================
+
+@router.post("/{database_id}/elys/context", response_model=ElysContextResponse)
+async def elys_context_endpoint(database_id: str, payload: ElysContextRequest):
+    """
+    Retorna a síntese contextual da ELYS para o card Ctrl+K:
+    - Sem nó selecionado: Visão Global condensada do projeto.
+    - Com nó selecionado: Conhecimento específico do elemento + Análise Preventiva de Problemas.
+    """
+    target_path = settings.get_target_project_path()
+    project_id = sqlite_index_service.normalize_project_id(target_path) if database_id in ("default", "current", target_path.name) else database_id
+    try:
+        res = await cognitive_dialogue_service.get_elys_contextual_intelligence(
+            project_id=project_id,
+            project_path=target_path,
+            node_id=payload.node_id,
+            question=payload.question,
+            history=payload.history
+        )
+        return ElysContextResponse(**res)
+    except Exception as e:
+        logger.error(f"Erro em elys_context_endpoint: {e}")
+        raise HTTPException(status_code=500, detail=f"Erro ao consultar ELYS: {str(e)}")
+
+@router.post("/elys/context", response_model=ElysContextResponse)
+async def elys_context_default(payload: ElysContextRequest):
+    """Alias para elys_context_endpoint no projeto corrente."""
+    target_path = settings.get_target_project_path()
+    project_id = sqlite_index_service.normalize_project_id(target_path)
+    return await elys_context_endpoint(project_id, payload)
+
+@router.post("/{database_id}/elys/investigate-prism", response_model=ElysPrismInvestigationResponse)
+async def elys_investigate_prism_endpoint(database_id: str, payload: ElysPrismInvestigationRequest):
+    """
+    Analisa os elementos reunidos no Prisma de Investigação Temporário (100% efêmero, zero persistência).
+    Descobre relações diretas, caminhos intermediários, compartilhamento de dados e acoplamento Git.
+    """
+    target_path = settings.get_target_project_path()
+    project_id = sqlite_index_service.normalize_project_id(target_path) if database_id in ("default", "current", target_path.name) else database_id
+    try:
+        res = await cognitive_dialogue_service.investigate_prism_relations(
+            project_id=project_id,
+            project_path=target_path,
+            node_ids=payload.node_ids,
+            question=payload.question
+        )
+        return ElysPrismInvestigationResponse(**res)
+    except Exception as e:
+        logger.error(f"Erro em elys_investigate_prism_endpoint: {e}")
+        raise HTTPException(status_code=500, detail=f"Erro ao investigar Prisma com ELYS: {str(e)}")
+
+@router.post("/elys/investigate-prism", response_model=ElysPrismInvestigationResponse)
+async def elys_investigate_prism_default(payload: ElysPrismInvestigationRequest):
+    """Alias para elys_investigate_prism_endpoint no projeto corrente."""
+    target_path = settings.get_target_project_path()
+    project_id = sqlite_index_service.normalize_project_id(target_path)
+    return await elys_investigate_prism_endpoint(project_id, payload)
+
+
+@router.get("/{database_id}/context-intelligence")
+async def context_intelligence_endpoint(
+    database_id: str,
+    node_id: Optional[str] = Query(None, description="Identificador do nó ou None para visão global")
+):
+    """
+    Retorna a inteligência contextual imediata e sem atrito para o Inspector Contextual.
+    Se node_id for fornecido, retorna o papel, conhecimento da ELYS, pontos de atenção e histórico do elemento.
+    Se node_id for None, retorna a visão global e holística do projeto.
+    """
+    target_path = settings.get_target_project_path()
+    project_id = sqlite_index_service.normalize_project_id(target_path) if database_id in ("default", "current", target_path.name) else database_id
+    try:
+        if node_id and node_id.strip():
+            res = cognitive_dialogue_service.get_node_context_intelligence(
+                project_id=project_id,
+                project_path=target_path,
+                node_id=node_id.strip()
+            )
+        else:
+            res = cognitive_dialogue_service.get_global_context_intelligence(
+                project_id=project_id,
+                project_path=target_path
+            )
+        return res
+    except Exception as e:
+        logger.error(f"Erro em context_intelligence_endpoint: {e}")
+        raise HTTPException(status_code=500, detail=f"Erro ao obter inteligência contextual: {str(e)}")
+
+@router.get("/context-intelligence")
+async def context_intelligence_default(
+    node_id: Optional[str] = Query(None, description="Identificador do nó ou None para visão global")
+):
+    """Alias para context_intelligence_endpoint no projeto corrente."""
+    target_path = settings.get_target_project_path()
+    project_id = sqlite_index_service.normalize_project_id(target_path)
+    return await context_intelligence_endpoint(project_id, node_id)
 

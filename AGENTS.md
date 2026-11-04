@@ -42,6 +42,8 @@ Este arquivo serve como guia de contexto, regras de desenvolvimento e registro c
 2. **Compatibilidade**: Garantir que alterações no backend reflitam com precisão nos schemas Pydantic e nos serviços frontend.
 3. **Validação**: Executar testes / chamadas de verificação após cada módulo modificado.
 4. **Documentação**: Manter este arquivo `AGENTS.md` atualizado com as decisões tomadas e os próximos passos alinhados.
+5. **Controle de Versão Local**: NÃO realizar `git push` para o GitHub/remoto sem autorização explícita do usuário. Todas as alterações e commits devem permanecer estritamente locais.
+6. **Foco Exclusivo no Espaço 3D (Descontinuação do 2D)**: Todo o trabalho visual, semiótico, de manchas térmicas e de diálogo cognitivo foca 100% no visualizador tridimensional (`Tensor3DCanvas.jsx`). O visualizador 2D legado (`GraphCanvas.jsx` / Cytoscape) está deprecado, não receberá novas features e será futuramente removido.
 
 ---
 
@@ -69,6 +71,9 @@ Este arquivo serve como guia de contexto, regras de desenvolvimento e registro c
   - **Estratos Semânticos Adaptativos por Nível de Escopo (Hierarquia Fractal 3D)**: [`plan/estratos_adaptativos_multiescala_3d.md`](file:///c:/Users/leona/ws-antigravity/dna-graph/plan/estratos_adaptativos_multiescala_3d.md).
   - **Mente Cognitiva Universal & Memória Declarativa .dna-graph/ (Fase 5 - Alinhada com ideia.md)**: [`plan/plano_fase05_mente_cognitiva_universal.md`](file:///c:/Users/leona/ws-antigravity/dna-graph/plan/plano_fase05_mente_cognitiva_universal.md).
   - **Ciclo Cognitivo Iterativo & Aprendizado Progressivo por Regiões Topológicas**: [`plan/ciclo_cognitivo_iterativo.md`](file:///c:/Users/leona/ws-antigravity/dna-graph/plan/ciclo_cognitivo_iterativo.md).
+  - **Manchas Visuais de Criticidade Cognitiva (Campo Radiativo de Risco 2D/3D)**: [`plan/manchas_criticidade_cognitiva_visual.md`](file:///c:/Users/leona/ws-antigravity/dna-graph/plan/manchas_criticidade_cognitiva_visual.md).
+  - **Enriquecimento Cognitivo da Topologia (Relações e Nós Propostos pela Mente com Rastreabilidade Epistêmica)**: [`plan/enriquecimento_cognitivo_topologia_dna_graph.md`](file:///c:/Users/leona/ws-antigravity/dna-graph/plan/enriquecimento_cognitivo_topologia_dna_graph.md).
+  - **Diálogo Cognitivo com o Software (Sanando o Desconhecido & Dissipando Manchas Térmicas)**: [`plan/dialogo_cognitivo_sanar_desconhecido.md`](file:///c:/Users/leona/ws-antigravity/dna-graph/plan/dialogo_cognitivo_sanar_desconhecido.md).
 
 - [x] **Fase 1: Mapeador Sintático (AST Engine) + Hashes SQLite + Grafo Mínimo + Overview Agent (Piloto)**
   - Implementado indexador estático determinístico ([`code_parser_service.py`](file:///c:/Users/leona/ws-antigravity/dna-graph/api/app/services/code_parser_service.py)) e persistência em SQLite ([`sqlite_index_service.py`](file:///c:/Users/leona/ws-antigravity/dna-graph/api/app/services/sqlite_index_service.py) -> `.cache/index.db`).
@@ -764,3 +769,420 @@ Este arquivo serve como guia de contexto, regras de desenvolvimento e registro c
       - DTOs identificados com precisão (`LlmResponse`, `FruitCountResult`, etc.).
       - Contratos de serviço identificados (`LlmProviderInterface`, `TranscriberInterface`).
 
+- [x] **Fase 5.1: Aprendizado Cognitivo Profundo de Regiões & MOC Obsidian (`guia.txt`)**:
+  - **Amostragem Cirúrgica de Código**: `gather_region_evidences` agora extrai fatias atômicas de 30-40 linhas ao redor de classes, traits e métodos-chave relacionados à pergunta da rodada, permitindo ao LLM inspecionar mecânicas reais de execução sem estouro de tokens.
+  - **MOC Obsidian (`.dna-graph/regions/README.md`)**:
+    - Centraliza e indexa todas as regiões aprendidas (`[[apphttp|app/Http]]`, `[[appmodels|app/Models]]`, `[[appservices|app/Services]]`, `[[applivewire|app/Livewire]]`).
+    - Formatação estrita com frontmatter (`type: moc`), tags Obsidian e links bidirecionais com `overview.md`, `domains.md`, `architecture.md` e `components.md`.
+    - `overview.md` agora referencia automaticamente o MOC de regiões cognitivas quando disponível.
+  - **Investigação Autônoma Global (`POST /databases/cognitive/learn-all`)**:
+    - Dispara ciclos cognitivos para todos os componentes estruturais primários descobertos pelo SQLite.
+    - Botão "Investigar Todo o Software" incorporado ao card "Mente Cognitiva" ([`CognitiveRegionLearningCard.jsx`](file:///c:/Users/leona/ws-antigravity/dna-graph/frontend/src/components/CognitiveRegionLearningCard.jsx)).
+  - **Validação no InspecFlow AI**:
+    - 4 regiões primárias investigadas com 100% de sucesso:
+      - `app/Services`: inspecionou `AiCostCalculator`, `CompanySetupService`, `ClientFilterService`, `FruitDetectionService`.
+      - `app/Livewire`: inspecionou `InspectionForm`, traits `HandlesVoiceInput`, `HandlesPhotos`, `HandlesStepState` e `DynamicTable`.
+      - `app/Models` e `app/Http`: controllers, rotas e mapeamento relacional.
+  - **Validação Automatizada**: **44/44 testes aprovados no pytest (100% de sucesso)** e compilação de produção Vite (`npm run build`) concluída com 0 erros (`✓ built in 1m 5s`, 2.245 módulos transformados).
+
+- [x] **Fase 5.2: Motor de Risco Gravitacional & Manchas Visuais de Criticidade Cognitiva (2D & 3D)**:
+  - **Especificação Arquitetural**: [`plan/manchas_criticidade_cognitiva_visual.md`](file:///c:/Users/leona/ws-antigravity/dna-graph/plan/manchas_criticidade_cognitiva_visual.md).
+  - **Motor Tensorial de Risco no Backend ([`risk_engine_service.py`](file:///c:/Users/leona/ws-antigravity/dna-graph/api/app/services/risk_engine_service.py))**:
+    - Ponderação multi-fatorial com difusão de calor:
+      - Centralidade AST (grau de entrada, saída e pontes orbitais inter-regiões).
+      - Churn & Recência Git (`lines_added`, `lines_deleted`, frequência).
+      - Conhecimento da Mente Cognitiva (anti-patterns, complexidade e densidade de `[Desconhecido]` extraídos de `.dna-graph/regions/*.md`).
+      - Difusão térmica (condução de calor ao longo das arestas de dependência no grafo).
+    - Lentes Cognitivas Reconfiguráveis via Query Param (`?lens=`):
+      - `all` (Equilíbrio Geral: AST 25%, Git 30%, Mente 30%, Gaps 15%).
+      - `resilience` (Foco em Falhas & Efeitos Colaterais).
+      - `governance` (Foco em Regras de Negócio e Acoplamento).
+      - `opacity` (Foco em Zonas Cegas e Lacunas de Conhecimento).
+    - Mapeamento de Tensão de Arestas (`EdgeStressData`):
+      - Cálculo de estresse relacional entre nós quentes, determinando velocidade de partículas (`0.015` a `0.08`) e cor térmica (`#ef4444`, `#f97316`).
+    - Agregação por macro-regiões e ranqueamento de Top Hotspots Cognitivos.
+  - **Endpoints REST FastAPI ([`databases.py`](file:///c:/Users/leona/ws-antigravity/dna-graph/api/app/api/routes/databases.py))**:
+    - `GET /databases/{id}/cognitive/risk-field` e `GET /databases/cognitive/risk-field`.
+  - **Visualização 3D Espacial (Three.js + ForceGraph3D) ([`Tensor3DCanvas.jsx`](file:///c:/Users/leona/ws-antigravity/dna-graph/frontend/src/components/Tensor3DCanvas.jsx))**:
+    - **Manchas Volumétricas de Calor via `THREE.AdditiveBlending`**:
+      - Malhas esféricas invertidas com `side: THREE.BackSide` ao redor de nós quentes ($\text{risco} \ge 20$).
+      - Nós críticos próximos acumulam energia luminosa no fragment shader, criando uma nebulosa/mancha orgânica contínua de calor sem shaders pós-processamento pesados.
+    - **Arestas Térmicas & Fótons Rápidos**:
+      - Arestas de alta tensão acendem em vermelho/laranja com fótons de trânsito em alta velocidade (`particleSpeed: 0.08`).
+    - **Snippet de Gravidade Cognitiva no Hover (`nodeLabel`)**:
+      - Exibição em tempo real do Total Risk, Risk Level e fatores contribuintes (AST, Git, Mente, Gaps).
+    - **Controle Flutuante de Camadas**:
+      - Botão `[ 🧠 Manchas Cognitivas ]` com seletor de lentes (`Geral`, `Resiliência`, `Governança`, `Opacidade`).
+  - **Visualização 2D Tática (Cytoscape) ([`GraphCanvas.jsx`](file:///c:/Users/leona/ws-antigravity/dna-graph/frontend/src/components/GraphCanvas.jsx))**:
+    - Halos térmicos incandescentes e bordas destacadas refletindo a temperatura de risco.
+    - Botão de ativação e seletor de lentes no topo direito.
+  - **Painel Lateral & Raio-X Cognitivo ([`DetailsPanel.jsx`](file:///c:/Users/leona/ws-antigravity/dna-graph/frontend/src/components/DetailsPanel.jsx))**:
+    - **Visão Geral**: "Radar de Gravidade Cognitiva" listando os Top Hotspots com navegação direta por clique.
+    - **Nó Selecionado**: Card "Raio-X de Criticidade Cognitiva" com barra de progresso térmica, matriz 2x2 de fatores e lista de motivos de tensão.
+  - **Validação Automatizada & Benchmark**:
+    - **46/46 testes aprovados no pytest (100% de sucesso)** em 125s (incluindo testes dedicados do motor de risco em [`test_risk_engine_service.py`](file:///c:/Users/leona/ws-antigravity/dna-graph/api/tests/test_risk_engine_service.py)).
+    - Compilação de produção Vite (`npm run build`) concluída com 0 erros (`✓ built in 23.84s`, 2.245 módulos transformados).
+
+- [x] **Fase 5.3: Correção Crítica & Motor de Nebulosa Volumétrica 3D Real (Névoa & Manchas de Calor)**:
+  - **Diagnóstico de Raiz Identificado**:
+    1. *Descompasso de Escopo Macro*: Na visão Macro, os nós em tela são componentes estruturais (`comp:app/Http/Controllers`, `comp:app/Services`, etc.). O backend inicialmente calculava apenas nós de arquivos (`file:...`), deixando `riskInfo = null` para 100% dos nós visíveis.
+    2. *Ciclo de Vida Three.js no ForceGraph3D*: `nodeThreeObject` só era invocado na montagem inicial dos nós. Como o payload de risco carrega assincronamente (2s), os nós eram construídos com risco nulo. O método `.refresh()` subsequente não recriava os objetos Three.js.
+    3. *Escala Visual Inadequada*: O halo antigo possuía apenas ~12 unidades de raio, sendo invisível à distância da câmera (~800 unidades) dentro de caixas de 350x350.
+  - **Solução Implementada**:
+    - **Agregação Componente no Backend ([`risk_engine_service.py`](file:///c:/Users/leona/ws-antigravity/dna-graph/api/app/services/risk_engine_service.py))**:
+      - Mapeamento determinístico de arquivos para componentes via `topology_engine_service`.
+      - Risco do componente calibrado por $0.70 \times \text{pico} + 0.30 \times \text{média}$.
+      - No InspecFlow AI: `comp:app/Http/Controllers` (75.7, crítico `#ef4444`), `comp:routes` (84.0, crítico `#ef4444`), `comp:app/Models` (54.9, alto `#f97316`), `comp:app/Services` (41.6, médio `#eab308`).
+      - Mapeamento de arestas de estresse macro entre componentes.
+    - **Nebulosa Volumétrica 3D em 4 Camadas ([`Tensor3DCanvas.jsx`](file:///c:/Users/leona/ws-antigravity/dna-graph/frontend/src/components/Tensor3DCanvas.jsx))**:
+      1. *Billboard Radial Heat Sprite*: Gradiente radial suave 128x128 gerado via Canvas dinâmico, com `THREE.AdditiveBlending` e diâmetro de 65 a 160 unidades. A sobreposição de sprites entre nós vizinhos soma a intensidade de fótons, gerando uma névoa luminosa contínua e orgânica sobre o setor crítico.
+      2. *Esfera Atmosférica 3D*: Malha esférica invertida (`side: THREE.BackSide`, raio 35 a 65 unidades, blend aditivo) conferindo profundidade espacial e paralaxe reais na órbita 3D.
+      3. *Núcleo de Plasma Incandescente*: Esfera interna emissiva de alta concentração térmica.
+      4. *Anel de Onda de Choque Equatorial*: Anel horizontal de dispersão térmica.
+      5. *Iluminação de Piso do Território*: O piso do prisma arquitetural (ex: Backend) acende com plano de luz térmico aditivo quando o risco médio $\ge 30$.
+      6. *Animação de Respiração a 60 FPS*: Pulso orgânico suave no loop `animateConstellations`.
+    - **Gatilho Reativo de Recriação**: `graphInstanceRef.current.nodeThreeObject(createNodeObjectRef.current)` e `.refresh()` ao carregar os dados de risco ou alternar lentes.
+    - **Resolução Resiliente de Nós**: Lookup unificado `resolveRiskInfo(node)` suportando `comp:...`, `file:...` e caminhos relativos em `Tensor3DCanvas`, `GraphCanvas` e `DetailsPanel`.
+  - **Validação Automatizada**:
+    - **46/46 testes aprovados no pytest (100% de sucesso)**.
+    - Build Vite de produção aprovado com 0 erros.
+
+- [x] **Fase 5.4: Refinamento Estético & Óptico do Calor Tensorial (Eliminação de Discos & Hierarquia Visual)**:
+  - **Problemas Abordados a Partir do Feedback Visual do Usuário**:
+    1. *Manchas pareciam discos e esferas empilhadas*: Bordas circulares e contornos de anéis cortavam o efeito de calor fluídico.
+    2. *Paleta competindo com arco-íris*: Vermelho, laranja, amarelo, ciano, verde e rosa disputavam atenção simultaneamente.
+    3. *Falta de hierarquia térmica*: Todos os nós brilhavam com tamanho e intensidade parecidos, sem contraste de epicentro.
+    4. *Esferas opacas grandes em vez de Bloom*: Faltava radiação óptica natural e profundidade com névoa cósmica.
+    5. *Arestas dominando a cena*: Feixes e arcos longos e grossos atraíam mais foco que as próprias manchas de criticidade.
+    6. *Prismas e rótulos colidindo*: Linhas fortes de wireframe e rótulos de regiões (ex: Frontend & QA) sobrepondo-se.
+    7. *Movimento sem propósito*: Pulso indiscriminado em nós de menor relevância.
+  - **Soluções Implementadas**:
+    1. **Splat Gaussiano Puro com Zero Borda Circular**:
+       - Função de decaimento estritamente gaussiana $\alpha = \frac{\exp(-r^2 \cdot k) - \exp(-k)}{1 - \exp(-k)}$ com $k=4.8$. Chega a exatamente zero no raio limite $r=1.0$, eliminando qualquer degrau ou anel de disco.
+       - Removidos `shockRing` (`RingGeometry`) e cascas esféricas invertidas tangentes (`atmMesh`) no modo de calor.
+       - `THREE.AdditiveBlending` com `depthWrite: false` para fusão de fótons entre vizinhos sem descontinuidades.
+    2. **Rampa Canônica Única de Calor & Dessaturação de Fundo**:
+       - Rampa única: Transparente $\to$ Violeta Profundo (`#6d28d9`) $\to$ Magenta Radiante (`#db2777`) $\to$ Laranja Quente (`#ea580c`) $\to$ Âmbar Solar (`#f59e0b`) $\to$ Branco Solar Incandescente (`#ffffff`).
+       - Quando a camada de manchas está ativa, nós frios ($T < 30$) são totalmente dessaturados para um Slate-600 azulado discreto (`#475569`) com opacidade 0.45 e emissivo 0.05.
+       - Lentes específicas (`governance`, `opacity`) só ativam seus espectros dedicados quando explicitamente selecionadas.
+    3. **Hierarquia Espacial Não-Linear**:
+       - Corte estrito: nós com $T < 30$ têm zero emissão térmica e zero mancha.
+       - Escalonamento exponencial $u^{1.35}$ do diâmetro (de 24 a 150 unidades) e opacidade das nebulosas, garantindo contraste dramático entre "frio/invisível" e "epicentro cósmico".
+    4. **UnrealBloomPass Pós-Processamento & Fog de Cena**:
+       - `UnrealBloomPass` integrado nativamente ao `postProcessingComposer` do Three.js / ForceGraph3D.
+       - Núcleos solares pequenos e super-emissivos (esfera branca no epicentro $T \ge 82$) que ativam o Bloom por luminescência óptica real sem necessidade de esferas translúcidas pesadas.
+       - Névoa exponencial suave `THREE.FogExp2('#030712', 0.00065)` para sensação de profundidade estelar.
+    5. **Arestas de Estresse Subordinadas ao Calor**:
+       - Arestas só acendem quando **AMBOS os extremos estão quentes** ($T_{\text{src}} \ge 30 \land T_{\text{tgt}} \ge 30$).
+       - Conexões com extremos frios ou comuns têm opacidade rebaixada para quase zero (`0.04`), espessura fina (`0.2`) e zero partículas.
+       - Curvatura rebaixada para `0.03` no modo de calor (arestas retas e tensas, eliminando arcos gigantescos pelo cenário).
+    6. **Prismas Suaves, Rótulos com Halo e Separação Espacial**:
+       - Opacidade das arestas de wireframe rebaixada para `0.05` (whisper quiet) e pilares para `0.06`.
+       - Rótulos com pill de vidro escuro (`rgba(3,7,18,0.90)`), borda sutil, drop shadow e `depthTest: true` (evitando sobreposição transparente de textos distantes).
+       - Centróides cardeais reposicionados com separação ampla de 500+ unidades em triângulo equilátero, eliminando cruzamento dos prismas Frontend e QA.
+       - Piso de fundação arquitetural acende suavemente com calor acumulado do setor (`floorScore`).
+    7. **Respiração Focada Apenas nos Epicentros**:
+       - Pulsação lenta e majestosa (1.2 rad/s, $\pm 4.5\%$) restrita estritamente a nós com $T \ge 80$. Nós moderados e frios permanecem perfeitamente serenos e estáveis.
+  - **Validação Automatizada**:
+    - Build Vite de produção concluído com sucesso (`✓ built in 31.15s`, 0 erros).
+
+- [x] **Fase 5.5: Resolução de Colisão de Prismas & Calibração Não-Obstrutiva das Manchas Térmicas**:
+  - **Problemas Identificados a Partir de Feedback Visual Real**:
+    1. *Prisma dentro de outro prisma*: Em drill-down de escopo (`component` ou `file`), duas caixas delimitadoras apareciam aninhadas ou sobrepostas no mesmo espaço 3D, com linhas e rótulos colidindo.
+    2. *Mancha como obstáculo à visualização*: Em vez de destacar elegantemente o ponto de atenção, a mancha térmica estava estourada em um halo gigante (diâmetro de até 155 unidades) com núcleo esférico branco opaco de 95% de opacidade que cobria completamente o nó, seu ícone, seu rótulo e as arestas vizinhas.
+  - **Causas Raízes Diagnosticadas**:
+    1. *Classificação de Região Padrão em Ghosting*: Em `topology_engine_service.py`, `classify_region("infra/sample")` e `classify_region("qa/sample")` não possuíam `"infra"` e `"qa"` nas tuplas de detecção da primeira parte do path, caindo no default `"backend"` com centróide `{"x": 520, "y": 0, "z": -80}`. Quando `include_ghost_regions=True` era chamado no escopo de componente/arquivo, a região fantasma `infra` recebia o mesmo centróide de `backend`, gerando uma caixa fantasma menor dentro da caixa real de `backend` ("prisma dentro de prisma").
+    2. *Sobredimensionamento e Núcleo Opaco no Sprite Térmico*: Em `Tensor3DCanvas.jsx`, `buildHeatNebula` criava um `coreMesh` de raio maior que o próprio nó (`radius * 1.6`) com `MeshBasicMaterial('#ffffff')` e opacidade 0.95, além de um sprite com diâmetro até 35x maior que o nó e opacidade aditiva saturada.
+  - **Soluções Implementadas**:
+    1. **Dicionário Canônico Imutável & Mapeamento de Regiões**:
+       - Criado `CANONICAL_REGIONS` em `TopologyEngineService` com coordenadas cardeais únicas (`backend` a leste, `frontend` a oeste, `database` ao sul/nadir, `infra` ao zênite e `qa` ao norte).
+       - `classify_region` e `compute_territorial_bounding_boxes` utilizam diretamente `CANONICAL_REGIONS`, eliminando qualquer atribuição errônea.
+    2. **Deduplicação Espacial de Bounding Boxes (Backend & Frontend)**:
+       - No backend (`compute_territorial_bounding_boxes`): algoritmo de detecção de colisão espacial descarta qualquer caixa cujo centróide esteja a distância $< 60$ de outra caixa existente.
+       - No frontend (`Tensor3DCanvas.jsx` -> `renderBoundingBoxesInScene`): filtro preventivo de colisão 3D garante que nunca dois prismas ocupem as mesmas coordenadas.
+    3. **Calibração das Manchas como Pontos de Atenção Elegantes**:
+       - Redução do diâmetro do sprite térmico proporcional ao raio real do nó (`radius * 3.4` a `radius * 5.6`, tipicamente 14 a 28 unidades, em vez de 155 unidades).
+       - Opacidade suave (0.12 a 0.32 max) com blending aditivo e falloff gaussiano estrito, criando uma aura de brasa translúcida.
+       - Remoção do `coreMesh` branco opaco bloqueador: substituído por núcleo radiante interno (`radius * 0.72`) que não oculta a superfície do nó, complementado por um anel focal fino (`RingGeometry`) para nós de alto risco ($T \ge 75$).
+       - O nó, sua identificação, sua concha e suas conexões permanecem 100% legíveis e nítidos através da luminescência.
+  - **Validação Automatizada**:
+    - **46/46 testes aprovados no pytest (100% de sucesso)**.
+    - **Build Vite de produção concluído com sucesso (`✓ built in 46.71s`, 0 erros)**.
+
+- [x] **Fase 5.6: Redesenho dos Prismas Territoriais: Estética Arquitetural Sutil, Discreta e Sem Ruído Visual**:
+  - **Decisão de UX / Design**: Conforme alinhado com o usuário ("melhor deixar com os prismas, ficou muito morto sem ele, mas vamos deixar ele bem mais sutil e discreto"), os prismas voltaram a ser ativados por padrão (`showPrisms: true`), porém com sua geometria e materiais totalmente refinados para uma presença discreta, elegante e futurista que dá vida e profundidade à cena sem criar gaiolas ou poluição visual.
+  - **Refinamentos Implementados em [`Tensor3DCanvas.jsx`](file:///c:/Users/leona/ws-antigravity/dna-graph/frontend/src/components/Tensor3DCanvas.jsx)**:
+    1. **Fio de Laser Whisper-Quiet (Passada Única de Wireframe)**:
+       - Utilização direta de `EdgesGeometry` com opacidade suave (`0.045` normal, `0.018` ghost, `0.35` focado), substituindo linhas grossas saturadas.
+       - Remoção completa dos pilares verticais duplicados (`pillarCorners`) que antes desenhavam uma segunda camada de linhas sobre os cantos do prisma.
+       - Remoção do perímetro de chão duplicado (`baseGeo`), mantendo arestas nítidas de 1px.
+    2. **Eliminação dos Rebites Pesados (Corner Spheres)**:
+       - Removidas as 8 esferas volumosas (`jointGeo`) em cada vértice que atuavam como rebites de andaime, eliminando 40 esferas pesadas flutuando pelo cenário.
+    3. **Volume de Vidro Cristalino Ultra-Etéreo**:
+       - Redução da opacidade de `glassMat` para `0.008` (normal) e `0.028` (focado), garantindo sensação de volume e refração de profundidade sem bloquear a visão dos nós e arestas.
+    4. **Retícula Blueprint Minimalista no Chão**:
+       - `GridHelper` reduzido de 8 para 4 divisões com opacidade suave (`0.030`), servindo como marcação delicada de piso arquitetural no setor.
+    5. **Pílula de Cabeçalho Compacta e Suave**:
+       - Pílula do topo do prisma diminuída para proporções harmoniosas (`rgba(3, 7, 18, 0.50)` com borda hairline `${color}28` e tipografia `600 28px`), flutuando suavemente sem competir com as legendas dos nós.
+    6. **Controle Dinâmico Preservado**:
+       - Botão interativo `[ 📦 Prismas ]` ativo na barra de camadas permitindo ligar/desligar a visualização a qualquer momento.
+  - **Validação Automatizada**:
+    - **46/46 testes aprovados no pytest (100% de sucesso)**.
+    - **Build Vite de produção concluído com sucesso (`✓ built in 43.27s`, 0 erros)**.
+
+- [x] **Fase 5.7: Enriquecimento Cognitivo da Topologia (Epistemic Enrichment & Anti-Hallucination)**:
+  - **Especificação Arquitetural**: [`plan/enriquecimento_cognitivo_topologia_dna_graph.md`](file:///c:/Users/leona/ws-antigravity/dna-graph/plan/enriquecimento_cognitivo_topologia_dna_graph.md).
+  - **Regra de Ouro Epistêmica**: Fatos técnicos observados (`observed`) derivados do parser determinístico e Git nunca são confundidos com hipóteses cognitivas (`inferred`) geradas pela mente de IA. Hipóteses investigadas que acumulam novas evidências técnicas são promovidas a fatos corroborados (`corroborated`).
+  - **Camada de Persistência SQLite ([`sqlite_index_service.py`](file:///c:/Users/leona/ws-antigravity/dna-graph/api/app/services/sqlite_index_service.py))**:
+    - Novas tabelas relacionais dedicadas: `cognitive_relations` e `cognitive_nodes` com integridade referencial, `UNIQUE(project_id, source_id, target_id, relation_type)`, `updated_at` e índices por `project_id` e `epistemic_state`.
+    - Métodos CRUD atômicos e idempotentes: `replace_cognitive_relation`, `replace_cognitive_node`, `get_cognitive_relations`, `get_cognitive_nodes`, `corroborate_cognitive_relation`, `invalidate_cognitive_relation`, `update_cognitive_relation_status_by_id` e `get_cognitive_summary`.
+  - **Validador de Conhecimento e Anti-Alucinação ([`iterative_cognitive_service.py`](file:///c:/Users/leona/ws-antigravity/dna-graph/api/app/services/iterative_cognitive_service.py))**:
+    - `validate_and_persist_enrichment`: Valida nós de código contra arquivos físicos existentes no SQLite (`files`), descartando sumariamente alucinações de caminhos inventados.
+    - Promove automaticamente conexões para `observed` quando há correspondência direta com fatos AST e para `corroborated` quando cita trechos e linhas reais de código (`:L`, extensões de arquivos).
+    - Suporte determinístico e LLM para proposição de conceitos arquiteturais (`architectural_concept`, `business_knowledge`) e relações implícitas (`calls`, `persists`, `dispatches`, `authenticates`).
+  - **Injeção Topológica Transversal ([`topology_engine_service.py`](file:///c:/Users/leona/ws-antigravity/dna-graph/api/app/services/topology_engine_service.py))**:
+    - Método `_inject_cognitive_enrichment` injetado na macro topologia (`get_macro_topology`), escopo de componente (`get_component_scope`) e escopo atômico de arquivo (`get_file_scope`).
+    - Agregação correta de prefixos estruturais (`comp:...`) na visão macro e nós holográficos para conceitos no escopo.
+    - Enriquecimento dos dicionários de `stats` com contadores de saúde cognitiva (`cognitive_relations_count`, `inferred_relations_count`, `corroborated_relations_count`, `cognitive_nodes_count`).
+  - **Endpoints REST Dedicados ([`databases.py`](file:///c:/Users/leona/ws-antigravity/dna-graph/api/app/api/routes/databases.py))**:
+    - `GET /databases/{id}/cognitive/enrichment`: lista relações, nós e sumário do projeto.
+    - `POST /databases/{id}/cognitive/regions/{region_id}/enrich`: dispara rodada cirúrgica de enriquecimento para a região.
+    - `PUT /databases/{id}/cognitive/relations/{relation_id}/status`: corrobora ou invalida uma relação cognitiva com justificativa/evidência.
+  - **Renderização e Diferenciação Visual (3D e 2D)**:
+    - **Canvas 3D WebGL ([`Tensor3DCanvas.jsx`](file:///c:/Users/leona/ws-antigravity/dna-graph/frontend/src/components/Tensor3DCanvas.jsx))**:
+      - Arestas inferidas (`inferred`): linhas tracejadas âmbar (`#f59e0b`) discretas e elegantes.
+      - Arestas corroboradas (`corroborated`): linhas luminosas esmeralda (`#10b981`) com pulso contínuo de 3 fótons em trânsito.
+      - Nós conceituais e regras de negócio: renderizados como octaedros/diamantes holográficos translúcidos (`OctahedronGeometry`) com casca aramada brilhante violeta (`#c084fc`).
+      - Tooltips 3D dedicados ao passar o mouse em arestas cognitivas exibindo estado epistêmico, percentual de confiança e racional.
+    - **Canvas 2D Cytoscape ([`GraphCanvas.jsx`](file:///c:/Users/leona/ws-antigravity/dna-graph/frontend/src/components/GraphCanvas.jsx))**:
+      - Regras de stylesheet para `edge[isCognitive = 1]` (`line-style: 'dashed'`), `edge[epistemicState = "corroborated"]` (`line-color: '#10b981'`) e `node[isCognitive = 1]` (`shape: 'diamond'`).
+    - **Painel de Detalhes & Auditoria ([`DetailsPanel.jsx`](file:///c:/Users/leona/ws-antigravity/dna-graph/frontend/src/components/DetailsPanel.jsx))**:
+      - Card de Visão Geral com métricas de enriquecimento (`Hipóteses`, `Corroboradas`, `Conceitos Mapeados`).
+      - Card de Conhecimento e Relações Cognitivas para o nó selecionado exibindo badge do estado epistêmico, racional arquitetural e link de evidência.
+  - **Validação Automatizada Completa**:
+    - **Nova suite de testes em [`api/tests/test_cognitive_enrichment.py`](file:///c:/Users/leona/ws-antigravity/dna-graph/api/tests/test_cognitive_enrichment.py) (4/4 testes aprovados com 100% de sucesso)**.
+    - **Build de produção Vite concluído com sucesso (2.247 módulos, 0 erros, 0 warnings de esbuild)**.
+
+- [x] **Fase 5.8: ELYS — Diálogo Cognitivo de Alta Fidelidade & Interface Minimalista**:
+  - **Especificação Arquitetural**: [\plan/dialogo_cognitivo_sanar_desconhecido.md\](file:///c:/Users/leona/ws-antigravity/dna-graph/plan/dialogo_cognitivo_sanar_desconhecido.md).
+  - **Grounding Arquitetural Direto com Código & SQLite**:
+    - Ingestão determinística e indexação de \.dna-graph/overview.md\ e camadas cognitivas na coluna \content\ da tabela \cognitive_memory\.
+    - Implementação de \search_relevant_symbols\ em [\sqlite_index_service.py\](file:///c:/Users/leona/ws-antigravity/dna-graph/api/app/services/sqlite_index_service.py), recuperando classes, interfaces, métodos, rotas e tabelas relevantes via busca semântica determinística ponderada.
+    - Grounding cirúrgico em [\cognitive_dialogue_service.py\](file:///c:/Users/leona/ws-antigravity/dna-graph/api/app/services/cognitive_dialogue_service.py): respostas da ELYS citam serviços reais do repositório (\DamageDetectionService\, \FruitDetectionService\, \LlmProviderInterface\, \InspectionForm\, \BelongsToCompany\, etc.).
+  - **Redesenho Minimalista e Sóbrio do Card Flutuante ([\ElysFloatingCard.jsx\](file:///c:/Users/leona/ws-antigravity/dna-graph/frontend/src/components/ElysFloatingCard.jsx))**:
+    - Removidas sobreposições e poluição cromática de 'arco-íris' (roxos, rosas, cianos saturados).
+    - Paleta escura neutra (\g-slate-950/95\, bordas \order-slate-800\), com destaque visual sutil em âmbar exclusivamente para riscos e inconsistências preventivas (\order-amber-500/80\).
+    - Removidas todas as menções a atalhos de teclado (\Shift + K\) do cabeçalho do card e do botão no canvas 3D (exibindo apenas \ELYS\).
+    - Abas discretas e segmentadas (\Conhecimento\ / \Possíveis Erros\) e campo de perguntas de baixa fricção.
+  - **Validação Automatizada**:
+    - **25 testes de backend aprovados** (\pytest\).
+    - **Build Vite de produção concluído com sucesso (\✓ built in 30.11s\, 0 erros)**.
+
+- [x] **Fase 5.9: Inspector Contextual Puro & Aprendizado Cognitivo Autônomo da ELYS**:
+  - **Especificação & Filosofia de Produto**:
+    - O Inspector deixou de ser um painel de ferramentas/ações manuais e se tornou um **Painel Puro de Contexto Arquitetural**.
+    - Eliminadas totalmente mensagens de 'região ainda não investigada', botões 'Iniciar ciclo cognitivo', 'Investigar todo o software', e contadores de '27 dúvidas'.
+    - Eliminados botões operacionais duplicados ('Mergulhar Escopo', 'Raio de Impacto', 'Ver Código', abas 'Git/Relações/ELYS'). O motor calcula relações e impactos internamente, e a navegação continua fluida via duplo-clique no espaço 3D.
+  - **Modelo de Conhecimento Autônomo em Níveis (Projeto ➔ Domínio ➔ Componente ➔ Elemento)**:
+    - O motor determinístico fornece os dados estruturais (AST + Git) e a ELYS sintetiza o conhecimento imediatamente, sem exigir chamadas LLM nó a nó.
+    - Endpoints instantâneos \GET /{id}/context-intelligence?node_id=...\ e \GET /context-intelligence\.
+    - Ao selecionar qualquer nó (ex: outes\, \pp/Http/Controllers\, arquivos ou classes), o Inspector exibe imediatamente:
+      1. **Identificação do elemento** (\Componente Estrutural\, \Arquivo de Código\, etc.).
+      2. **Papel na Arquitetura & Responsabilidade**.
+      3. **Conhecimento da ELYS** (módulos conectados, endpoints, classes e governança).
+      4. **Pontos de Atenção Relevantes** (riscos arquiteturais e consistência com marcadores limpos).
+      5. **Histórico / Atividade Recente** (churn e commits do Git).
+      6. **Pergunte à ELYS** (sugestões de perguntas com 1 clique e input rápido de diálogo).
+  - **Visão Global do Projeto no Inspector**:
+    - Quando nenhum nó estiver selecionado, o Inspector exibe a visão holística do software, propósito do sistema, principais domínios mapeados, pontos de atenção globais e caixa de questionamento à ELYS.
+  - **Frontend Refatorado**:
+    - [\DetailsPanel.jsx\](file:///c:/Users/leona/ws-antigravity/dna-graph/frontend/src/components/DetailsPanel.jsx): transformado em painel contextual enxuto, sóbrio e sem poluição.
+    - [\ElysFloatingCard.jsx\](file:///c:/Users/leona/ws-antigravity/dna-graph/frontend/src/components/ElysFloatingCard.jsx): suporte a \initialQuestion\ com disparo imediato da resposta.
+    - [\App.jsx\](file:///c:/Users/leona/ws-antigravity/dna-graph/frontend/src/App.jsx): integração perfeita de perguntas do Inspector abrindo a ELYS já contextualizada.
+  - **Validação Automatizada**:
+    - 25 testes de backend aprovados (\pytest\).
+    - Build Vite de produção concluído com sucesso (\✓ built in 36.46s\, 0 erros).
+
+- [x] **Fase 5.10: Resolução Precisa de Símbolos, Classes e Métodos no Inspector Contextual**:
+  - Identificada e corrigida a causa raiz da exibição de '0 símbolos / 0 consumidores' em nós de símbolo (\symbol:path#SymbolName\).
+  - O analisador agora desmonta o identificador em caminho de arquivo e nome do símbolo (\ImageHelperService\), consultando o SQLite com precisão cirúrgica.
+  - Traz métodos internos da classe (ex: esizeImage\), módulos consumidores que a importam (\InspectionController\, \ServiceInspectionController\, \InspectionService\), dependências externas e o histórico de commits do arquivo.
+  - Validação 100% aprovada nos testes de backend ( passed\).
+
+- [x] **Fase 5.11: Voz Autêntica da ELYS (3ª Pessoa) & Atalhos de Investigação Rápida (/? e /fx)**:
+  - **Ajuste de Tom e Postura da ELYS**:
+    - Eliminado qualquer traço de personificação em primeira pessoa ('Eu sou o componente...').
+    - A ELYS agora responde exclusivamente como ela mesma: a arquiteta sênior analítica do DNA Graph, em terceira pessoa ('O InspectionService atua como...', 'Sua responsabilidade é...'), preservando autoridade técnica, clareza e elegância.
+  - **Atalhos de Comando na Caixa de Diálogo (\/?\ e \/fx\)**:
+    - \/?\: Exibe instantaneamente as dúvidas, premissas não formalizadas e lacunas arquiteturais que a ELYS mapeou sobre aquele elemento.
+    - \/fx\: Executa o diagnóstico preventivo de possíveis erros em tempo de execução (quebras silenciosas em consumidores, ausência de transações atômicas, tratamento de exceções e mitigações recomendadas).
+    - Chips de atalho rápido implementados tanto no card flutuante ([\ElysFloatingCard.jsx\](file:///c:/Users/leona/ws-antigravity/dna-graph/frontend/src/components/ElysFloatingCard.jsx)) quanto no Inspector Contextual ([\DetailsPanel.jsx\](file:///c:/Users/leona/ws-antigravity/dna-graph/frontend/src/components/DetailsPanel.jsx)).
+  - **Validação Automatizada**:
+    - Build Vite de produção concluído com sucesso (\✓ built in 24.29s\, 0 erros).
+    - 25 testes do backend aprovados (\pytest\).
+
+- [x] **Fase 5.12: Limpeza Visual do Header (Remoção dos Botões ELYS e Painel)**:
+  - Removidos os dois botões redundantes do topo em [\Header.jsx\](file:///c:/Users/leona/ws-antigravity/dna-graph/frontend/src/components/Header.jsx): o botão flutuante \ELYS (Shift+K)\ e o botão \Inspector\.
+  - O Inspector Contextual continua abrindo naturalmente sob demanda ao selecionar grafos ou via duplo clique.
+  - A ELYS permanece acessível com total agilidade via atalho de teclado global (\Shift + K\), pelos chips \/?\ e \/fx\ e pelas sugestões interativas no próprio painel contextual.
+  - Build de produção Vite concluído com sucesso (\✓ built in 36.16s\, 0 erros).
+
+- [x] **Fase 5.13: Header Minimalista & Painel Dedicado de Evolução Git (Zero Poluição de IA)**:
+  - **Filtro dos Modos de Investigação no Header**:
+    - Removidos os botões 'ELYS' e 'Fluxo & Impacto' de [Header.jsx](file:///c:/Users/leona/ws-antigravity/dna-graph/frontend/src/components/Header.jsx).
+    - Mantidos exclusivamente: [ Arquitetura ] e [ Git ].
+    - Estilo refinado e sóbrio em tons neutros dark slate (g-slate-800 text-slate-100 border-slate-700), eliminando badges coloridas.
+  - **Painel Lateral Dedicado de Evolução & Manutenção Git**:
+    - Ao clicar em Git no Header, o painel lateral abre automaticamente ([App.jsx](file:///c:/Users/leona/ws-antigravity/dna-graph/frontend/src/App.jsx)).
+    - Em vez de chat ou conversa com a ELYS, exibe exclusivamente telemetria real do Git:
+      - Métricas de Resumo: Commits totais, Hotspots identificados, Autores ativos e Branch atual.
+      - Aba Hotspots: Lista de arquivos com maior frequência e churn (+linhas / -linhas), com clique para foco.
+      - Aba Co-commits: Acoplamentos temporais (pares de arquivos que costumam ser alterados juntos).
+      - Aba Histórico: Linha do tempo dos commits recentes com hash, autor, mensagem e botão de Diff.
+    - Zero campos de texto ou chat com IA neste modo — foco estritamente técnico de evolução do software.
+
+- [x] **Fase 5.14: Atualização e Sincronização Completa das Legendas do Frontend**:
+  - **Legenda Arquitetural Universal ([TopologyLegend.jsx](file:///c:/Users/leona/ws-antigravity/dna-graph/frontend/src/components/TopologyLegend.jsx))**:
+    - Atualizada para refletir fielmente a ontologia determinística do DNA Graph:
+      - Elementos & Símbolos: Prisma de Diretório/Módulo, Arquivo de Código, Rotas (
+oute), Classes/Services (class), Funções (unction), Tabelas/Models (	able), Componentes UI (component).
+      - Andares Verticais do Prisma (Y): L1 (+110) Entrada & Telas, L2 (0) Services & Regras, L3 (-110) Dados & Persistência.
+      - Evolução Git: Commit orbital (#a855f7), Hotspots críticos (#ef4444), Alta rotatividade (#f97316), Co-commits temporais.
+      - Níveis de Confiança: N1 Confirmada (AST), N2 Inferida (Rotas/Framework), N3 Potencial (Git), Pontes Inter-região.
+    - Suporte a posicionamento reativo: desloca dinamicamente (
+ight: 25rem / 
+ight: 1rem) quando o painel lateral abre, evitando sobreposição com o Inspector.
+  - **Barra Territorial & Controles de Câmera ([Tensor3DCanvas.jsx](file:///c:/Users/leona/ws-antigravity/dna-graph/frontend/src/components/Tensor3DCanvas.jsx))**:
+    - Barra inferior de territórios (Visão Geral, Backend & Regras, Persistência & Dados, etc.) remodelada com acabamento dark slate sóbrio (g-slate-950/90, order-slate-800), sem cores berrantes ou anéis neon.
+    - Seletor de branches no modo Git e botão Regiões 3D integrados de forma discreta e elegante.
+
+- [x] **Fase 5.15: Animação de Síntese Sóbria com Prismas no Background & Descrições da Legenda**:
+  - **Prismas Wireframe 3D no Background ([DnaHelixCanvas.jsx](file:///c:/Users/leona/ws-antigravity/dna-graph/frontend/src/components/DnaHelixCanvas.jsx))**:
+    - Renderização isométrica de 4 prismas arquiteturais (cuboides de vidro com pisos em blueprint e vértices sutis) flutuando e rotacionando suavemente em 3D no fundo da animação:
+      - *L1: Entrada & Telas*
+      - *L2: Domínio & Regras*
+      - *L3: Dados & Tabelas*
+      - *Git & Histórico*
+  - **Paleta de Cores Sóbria e Refinada**:
+    - Eliminado o efeito arco-íris/neon saturado:
+    - Fita A em *Ice-Cyan* (#38bdf8), Fita B em *Architectural Slate* (#cbd5e1), nós em branco cristalino (#f8fafc).
+    - Partículas de poeira e faíscas monocromáticas em tons de ciano sutil e ardósia.
+  - **Descrições Arquiteturais Ricas Durante a Síntese ([ProcessingModal.jsx](file:///c:/Users/leona/ws-antigravity/dna-graph/frontend/src/components/ProcessingModal.jsx))**:
+    - A tela de carregamento/processamento agora exibe as etapas sincronizadas com as legendas:
+      1. *1. MAPEAMENTO DE SÍMBOLOS & AST*: Descoberta e extração sintática (rotas, controllers, services, models e views).
+      2. *2. ESTRATOS VERTICAIS DO PRISMA (Y)*: Organização das camadas em andares espaciais (+110, 0, -110).
+      3. *3. EVOLUÇÃO TEMPORAL & GIT*: Rotatividade de linhas (+/-), hotspots e co-commits.
+      4. *4. RESOLUÇÃO DE ARESTAS & PONTES*: N1 Confirmada (AST), N2 Inferida (Rotas), N3 Potencial (Git).
+      5. *DESDOBRAMENTO ESPACIAL*: Desdobramento final dos territórios no WebGL.
+  - **Validação Automatizada**:
+    - Build Vite de produção concluído com sucesso (✓ built in 36.19s, 0 erros).
+
+
+- [x] **Fase 5.16: Isolamento Estrito do Painel Git & Foco Luminoso Discreto (Spotlight 3D)**:
+  - **Isolamento Total do Painel Lateral (`DetailsPanel`)**:
+    - O painel lateral permanece estritamente recolhido durante qualquer navegação arquitetural (`handleEnterScope`, `handleNavigateBreadcrumb`, `handleGoBackScope`, `handleRestoreMacroView`, `handleSelectEntity`).
+    - No [App.jsx](file:///c:/Users/leona/ws-antigravity/dna-graph/frontend/src/App.jsx), `handleSelectNode` e `handleActiveLensChange` garantem que o painel lateral só se abre se o usuário estiver explicitamente na lente `git`.
+    - A prop `isDetailsPanelOpen={!isDetailsPanelCollapsed && activeLens === 'git'}` passada ao [Tensor3DCanvas.jsx](file:///c:/Users/leona/ws-antigravity/dna-graph/frontend/src/components/Tensor3DCanvas.jsx) e [TopologyLegend.jsx](file:///c:/Users/leona/ws-antigravity/dna-graph/frontend/src/components/TopologyLegend.jsx) impede qualquer deslocamento fantasma de margem (`25rem`) durante drill-downs ou exploração de subgrafos.
+  - **Foco e Diminuição de Luz Discreta dos Grafos Não Selecionados ([Tensor3DCanvas.jsx](file:///c:/Users/leona/ws-antigravity/dna-graph/frontend/src/components/Tensor3DCanvas.jsx))**:
+    - Ao selecionar qualquer nó/grafo, o sistema calcula o conjunto de vizinhança direta (`connectedNeighborIdsRef`).
+    - Loop 60 FPS GPU (`animateConstellations`) aplica atenuação suave (lerp exponencial) sem reconstruir a cena:
+      - **Nó selecionado**: Evidência total (`opacity: 1.0`, `emissiveIntensity: 1.35x`).
+      - **Vizinhos diretos conectados**: Contexto iluminado (`opacity: 0.85`, `emissiveIntensity: 0.65x`).
+      - **Grafos e nós não relacionados**: Luz e opacidade atenuadas suavemente (`opacity: 0.22`, `emissiveIntensity: 0.05`), deixando o elemento em questão em evidência de maneira sóbria e discreta.
+      - **Arestas**: Arestas conectadas mantêm opacidade 0.90 e espessura 1.35; arestas de grafos não relacionados recuam para opacidade 0.08 e espessura 0.28.
+      - **Prismas de Região 3D**: O prisma do território correspondente ao nó em foco permanece destacado enquanto os demais prismas diminuem suavemente sua presença de fundo.
+  - **Validação Automatizada**:
+    - Backend Pytest: 25 testes aprovados com 100% de sucesso ([`test_sqlite_index_service.py`](file:///c:/Users/leona/ws-antigravity/dna-graph/api/tests/test_sqlite_index_service.py) e [`test_topology_engine.py`](file:///c:/Users/leona/ws-antigravity/dna-graph/api/tests/test_topology_engine.py)).
+    - Frontend Vite: Build de produção concluído com sucesso (✓ built in 56.67s, 0 erros).
+
+- [x] **Fase 5.17: Correção Semântica da Região de Componentes de Apresentação (Frontend & UI)**:
+  - **Problema Identificado**: Classes em `app/View/Components/` (ex: `AppLayout.php`, `GuestLayout.php`, `PublicLayout.php`) estavam sendo classificadas na região `backend` (`Backend & Regras`) devido à pasta raiz `app/`.
+  - **Correção no Motor Topológico ([`topology_engine_service.py`](file:///c:/Users/leona/ws-antigravity/dna-graph/api/app/services/topology_engine_service.py))**:
+    - `classify_region` expandido para reconhecer padrões de apresentação do Laravel e frameworks modernos:
+      - `app/view` e `app/views` (View Components Blade)
+      - `app/livewire` e `app/http/livewire` (Componentes Livewire)
+      - `app/filament` (Painéis e Recursos Filament UI)
+      - Pastas contendo `/components/`, `/views/` e `/templates/`.
+    - `classify_level_with_confidence` atualizado para classificar layouts (`layout` / `layouts`) no **Nível 0 (L1: Andar 1 - Entrada & Telas)** e componentes interativos no **Nível 1 (Andar 2 - Componentes)**.
+  - **Propagação no Banco SQLite & Cache**:
+    - Executado `backfill_regions_and_levels(force=True)` atualizando 1.227 arquivos existentes em `.cache/index.db`.
+    - Regenerado `.cache/ate_o_altar_graph.json`, onde `comp:app/View` e `AppLayout` agora pertencem oficialmente à região `frontend` (`Frontend & UI`, cor `#38bdf8`, Andar 1: Rotas & Telas).
+  - **Validação Automatizada**:
+    - Suite de testes Pytest atualizada com novos casos de teste para componentes de View e Livewire (10/10 testes aprovados em [`test_topology_engine.py`](file:///c:/Users/leona/ws-antigravity/dna-graph/api/tests/test_topology_engine.py)).
+
+- [x] **Fase 5.18: Caixa de Diálogo Contínua da ELYS com Nomenclaturas Formatadas**:
+  - **Fluxo de Conversa Sequencial & Histórico Persistente ([`ElysFloatingCard.jsx`](file:///c:/Users/leona/ws-antigravity/dna-graph/frontend/src/components/ElysFloatingCard.jsx))**:
+    - O card flutuante agora opera como uma verdadeira **caixa de diálogo contínua** (`activeSection = 'dialogue'`), onde as perguntas do usuário e respostas da ELYS formam um thread visual permanente.
+    - **O que o usuário envia nunca some**: Cada mensagem é inserida no histórico com bolha discreta (`Você`) alinhada à direita, enquanto as respostas da ELYS (`Sparkles`) ficam à esquerda.
+    - Suporte a auto-scroll suave para o final da conversa e persistência do histórico por elemento selecionado.
+  - **Eliminação de Asteriscos Brutos (`**`) & Destaque Elegante de Nomenclaturas**:
+    - Implementado `FormattedMarkdown` e `parseInlineMarkdown`:
+      - Remove completamente asteriscos brutos `**texto**`, convertendo em `<strong>` tipográfico refinado.
+      - Nomenclaturas presentes no projeto ganham badges sutis estilo markdown:
+        - **Pastas** (ex: `app/View/Components/`, `resources/views/`): Badge com ícone suave `<Folder className="w-3 h-3 text-cyan-400" />`.
+        - **Arquivos** (ex: `AppLayout.php`, `web.php`): Badge com ícone suave `<FileCode className="w-3 h-3 text-slate-400" />`.
+        - **Classes / Funções / Símbolos** (ex: `AppLayout`, `handle()`): Badge com ícone suave `<Code className="w-3 h-3 text-emerald-400" />`.
+    - Estética visual sóbria e discreta em dark slate (`bg-slate-900 border border-slate-800 text-[11px] font-mono`), sem cores neon extravagantes.
+  - **Validação Automatizada**:
+    - Build de produção Vite concluído com sucesso (✓ built in 34.69s, 0 erros).
+
+- [x] **Fase 5.19: Eliminação de Vazamento de Frontmatter YAML e Mensagem Amigável da ELYS**:
+  - **Filtro Estrito de Metadados (.dna-graph/)**:
+    - Em [`cognitive_dialogue_service.py`](file:///c:/Users/leona/ws-antigravity/dna-graph/api/app/services/cognitive_dialogue_service.py), adicionado controle de bloco `in_frontmatter` para ignorar metadados técnicos YAML (`generated_at`, `project:`) ao extrair o propósito do projeto de `overview.md`.
+    - Sanitizado fallback de síntese caso nenhum parágrafo de texto corrido exista, gerando apresentação contextual natural.
+  - **Mensagem Amigável & Nome Real do Projeto ([`ElysFloatingCard.jsx`](file:///c:/Users/leona/ws-antigravity/dna-graph/frontend/src/components/ElysFloatingCard.jsx))**:
+    - Substituída a mensagem genérica/antiga (`Identifiquei o elemento do Sistema... generated_at...`).
+    - Quando um nó está selecionado:
+      * `"Olá! Estou analisando o elemento **{elementName}**.\n\n{purpose_summary}\n\nComo posso ajudar você a explorá-lo?"`
+    - Na visão geral (sem nó selecionado):
+      * `"Olá! Estou acompanhando a arquitetura de **{displayProjectName}**.\n\n{purpose_summary}\n\nComo posso ajudar você a explorá-lo?"`
+    - No cabeçalho do card, o título do projeto ativo é exibido em vez de `"Visão Global do Software"`.
+  - **Validação Automatizada**:
+    - Build Vite de produção concluído com sucesso (✓ built in 36.40s, 0 erros).
+
+- [x] **Fase 5.20: Múltiplos Cards ELYS Simultâneos, Minimizáveis e Móveis (Drag & Drop)**:
+  - **Múltiplos Cards Simultâneos sem Interferência ([`App.jsx`](file:///c:/Users/leona/ws-antigravity/dna-graph/frontend/src/App.jsx))**:
+    - Substituído o estado booleano singular por array reativo de cards `elysCards = []`.
+    - Cada card possui identificador lógico independente (`node:<id>` ou `global:<id>`), retendo seu próprio histórico de chat, input e contexto cognitivo.
+    - O usuário pode abrir conversas com a ELYS sobre múltiplos arquivos/componentes ao mesmo tempo sem que um interfira ou sobrescreva o outro.
+    - Se um card para o mesmo elemento for invocado novamente, o sistema o traz para o topo (`zIndex` elevado) e restaura caso estivesse minimizado, em vez de duplicar.
+    - Abertura de novos cards utiliza offset em cascata inteligente (`+36px, +32px`) para não cobrir totalmente janelas anteriores.
+  - **Minimização Elegante em Cápsula Dock ([`ElysFloatingCard.jsx`](file:///c:/Users/leona/ws-antigravity/dna-graph/frontend/src/components/ElysFloatingCard.jsx))**:
+    - Adicionado botão de minimizar (`Minus` / `Maximize2`) ao lado do botão fechar no cabeçalho.
+    - Ao minimizar, o card recolhe para uma cápsula discreta (`260px` x `38px`) exibindo o nome do elemento, badge com contagem de mensagens, botão de expandir e fechar.
+    - A cápsula minimizada também pode ser arrastada e posicionada livremente em qualquer canto da tela.
+  - **Arrasto Livre com Clamping na Tela (Drag & Drop)**:
+    - O cabeçalho do card (e da cápsula minimizada) suporta arrasto suave via eventos de ponteiro nativos (`onPointerDown`, `pointermove`, `pointerup`).
+    - Trava dinâmica de limites de viewport (`maxX`, `maxY`) impedindo que janelas saiam da tela.
+    - Trazer para frente instantâneo ao clicar em qualquer ponto do card (`onBringToFront`), elevando seu `zIndex`.
+  - **Integração no Canvas 3D ([`Tensor3DCanvas.jsx`](file:///c:/Users/leona/ws-antigravity/dna-graph/frontend/src/components/Tensor3DCanvas.jsx))**:
+    - Botão ELYS no HUD flutuante repassa diretamente o `selectedNode` ao invocar a abertura de card.
+    - Atalho global `Shift + K` abre/foca o card para o elemento selecionado, e `Escape` fecha o card do topo.
+  - **Validação Automatizada**:
+    - Build de produção do Vite compilado com 100% de sucesso (✓ built in 23.39s, 0 erros).
+
+- [x] **Fase 5.21: Sistema de Múltiplas Abas de Diálogo com Renomeação Manual & Auto-Naming pela ELYS**:
+  - **Barra de Abas Dinâmica no Card Flutuante ([`ElysFloatingCard.jsx`](file:///c:/Users/leona/ws-antigravity/dna-graph/frontend/src/components/ElysFloatingCard.jsx))**:
+    - Implementada barra de abas moderna no topo do card com abas roláveis, ícones suaves e botão `+` (Nova Aba).
+    - Cada aba retém seu próprio nó (`nodeId`, `nodeName`), histórico completo de mensagens (`chatHistory`), rascunho de pergunta (`questionInput`), dados contextuais (`contextData`) e seção ativa (`dialogue`, `context`, `preventive`).
+    - Alternância instantânea entre abas sem perda de rascunhos, histórico ou re-renderizações desnecessárias.
+    - Fechamento individual de abas com botão `x` (fechar a última aba fecha a janela).
+  - **Renomeação Manual (Duplo Clique & Lápis)**:
+    - O usuário pode dar duplo clique no título da aba ou clicar no ícone de lápis (`Edit2`) para digitar o nome que desejar.
+    - Salva ao pressionar `Enter` ou ao clicar fora (`onBlur`), marcando `isCustomTitle: true`.
+    - Ao cancelar com `Escape`, restaura o nome anterior.
+  - **Auto-Naming Inteligente pela ELYS (Para Nunca se Perder)**:
+    - Quando o usuário envia uma dúvida e a aba não foi renomeada manualmente, a ELYS nomeia a aba com base no tema real discutido (ex: `Funcionamento • AppLayout`, `Riscos • AppLayout`, `Métodos`, `Dependências`, `Contrato de Rotas`, `Fluxo de Dados`).
+    - Integração de `suggested_topic` no backend [`cognitive_dialogue_service.py`](file:///c:/Users/leona/ws-antigravity/dna-graph/api/app/services/cognitive_dialogue_service.py) e no schema [`ElysContextResponse`](file:///c:/Users/leona/ws-antigravity/dna-graph/api/app/schemas/graph.py).
+    - Se a aba foi nomeada pelo usuário, a ELYS **respeita 100% o nome customizado** e não o sobrescreve.
+  - **Abertura Contextual pelo Grafo 3D**:
+    - Ao selecionar um novo elemento no visualizador 3D e acionar a ELYS, o sistema adiciona uma nova aba para aquele elemento na janela ativa (ou foca na aba caso ela já exista).
+    - Botão de Nova Janela (`CopyPlus`) no cabeçalho permite abrir janelas flutuantes extras caso o usuário queira comparar conversas lado a lado.
+  - **Minimização com Indicador de Abas**:
+    - A cápsula dock minimizada agora exibe o título da aba ativa, a contagem de mensagens e o badge de outras abas abertas (ex: `+2 abas`).
+  - **Validação Automatizada**:
+    - Build Vite de produção concluído com sucesso (✓ built in 40.68s, 0 erros).
+    - 10/10 testes de backend pytest aprovados (100%).
+  - **Correção da Condição de Corrida no Carregamento Inicial (Fix Crítico)**:
+    - O hook `useEffect` de carregamento de inteligência em `ElysFloatingCard.jsx` dependia do objeto `activeTab`, que era recriado na primeira chamada de `setTabs(... loadingContext: true)`. Isso disparava a limpeza do effect prematuramente (`isCancelled = true`), impedindo que o retorno de `fetchElysContext` persistisse os dados no estado e travando a mensagem em *"Sintetizando inteligência arquitetural..."*.
+    - Corrigido desacoplando as dependências para `[isOpen, activeTabId, effectiveDbId]` e utilizando `loadingTabIdsRef` para proteção contra requisições simultâneas. O carregamento agora conclui e exibe a mensagem de abertura e os dados imediatamente.

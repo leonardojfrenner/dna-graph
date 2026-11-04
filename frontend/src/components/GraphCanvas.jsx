@@ -1,9 +1,9 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import cytoscape from 'cytoscape';
 import dagre from 'cytoscape-dagre';
-import { X, Flame, GitBranch, Zap, Info, ChevronDown, ChevronUp, Sparkles } from 'lucide-react';
+import { X, Flame, GitBranch, Zap, Info, ChevronDown, ChevronUp, Sparkles, Brain } from 'lucide-react';
 import { fetchGitSubgraph } from '../services/api';
-import { resolveColor } from './Tensor3DCanvas';
+import { resolveColor } from '../utils/colorUtils';
 import { TopologyLegend } from './TopologyLegend';
 
 if (!cytoscape.prototype._dagreRegistered) {
@@ -47,7 +47,12 @@ export const GraphCanvas = ({
   tensorHighlight = null,
   onClearActiveEntity = null,
   viewMode = '3d',
-  onViewModeChange = null
+  onViewModeChange = null,
+  riskFieldData = null,
+  showCognitiveRisk = true,
+  onToggleCognitiveRisk = null,
+  cognitiveLens = 'all',
+  onChangeCognitiveLens = null
 }) => {
   const containerRef = useRef(null);
   const cyRef = useRef(null);
@@ -383,7 +388,7 @@ export const GraphCanvas = ({
 
     const nodeElements = filteredNodes.map((node) => {
       const statusStyle = STATUS_NODE_STYLES[node.status] || STATUS_NODE_STYLES.pending;
-      const size = NODE_LEVEL_SIZES[node.level] || 64;
+      let size = NODE_LEVEL_SIZES[node.level] || 64;
       const isSearchMatch = searchQuery && node.name.toLowerCase().includes(searchQuery.toLowerCase());
       const isHotspot = node.id.includes('_hotspot_') || node.metadata?.risk_level === 'critical';
       const isStructural = node.type === 'structural_component';
@@ -442,6 +447,36 @@ export const GraphCanvas = ({
         borderWidth = 3;
       }
 
+      const isCognitiveNode = node.is_cognitive || node.type === 'architectural_concept' || node.type === 'business_rule';
+      if (isCognitiveNode) {
+        const isConcept = node.node_category === 'architectural_concept' || node.type === 'architectural_concept';
+        bg = isConcept ? '#2e1065' : '#451a03';
+        border = isSearchMatch ? '#fbbf24' : (isConcept ? '#c084fc' : '#f59e0b');
+        glow = isConcept ? 'rgba(192, 132, 252, 0.8)' : 'rgba(245, 158, 11, 0.8)';
+        borderWidth = 2.5;
+        size = 26;
+      }
+
+      // Cognitive Risk Field & Gravitational Radiative Stains
+      const lookupId = node.id || '';
+      const rawId = lookupId.replace('comp:', '').replace('file:', '');
+      const riskInfo = (showCognitiveRisk && riskFieldData?.nodes)
+        ? (riskFieldData.nodes[lookupId] ||
+           riskFieldData.nodes[`comp:${rawId}`] ||
+           riskFieldData.nodes[`file:${rawId}`] ||
+           riskFieldData.nodes[rawId] ||
+           (node.file_path && (
+             riskFieldData.nodes[node.file_path] ||
+             riskFieldData.nodes[`file:${node.file_path}`]
+           )))
+        : null;
+
+      if (riskInfo && riskInfo.total_risk >= 20) {
+        border = isSearchMatch ? '#fbbf24' : (riskInfo.heat_color || '#ef4444');
+        glow = `${riskInfo.heat_color || '#ef4444'}ee`;
+        borderWidth = Math.max(borderWidth, 3.2 + (riskInfo.total_risk / 100) * 2.8);
+      }
+
       const reg = node.region || (node.id?.startsWith('comp:') ? 'backend' : null);
       const parentId = (showPrisms && reg && regionsMap.has(reg) && !isCommit)
         ? `region_box_${reg}`
@@ -465,7 +500,8 @@ export const GraphCanvas = ({
           size: isCommit ? 24 : (isStructural ? Math.max(size, 30) : isAtomic ? 16 : size),
           glow: glow,
           isStructural: isStructural ? 1 : 0,
-          isCommit: isCommit ? 1 : 0
+          isCommit: isCommit ? 1 : 0,
+          isCognitive: isCognitiveNode ? 1 : 0
         }
       };
     });
@@ -478,31 +514,42 @@ export const GraphCanvas = ({
         const isTemporal = edge.type === 'comitado_junto';
         const isModifica = edge.type === 'modifica';
         const isBridge = edge.is_bridge || false;
-        const edgeColor =
-          isBridge
-            ? '#a855f7'
-            : edge.type === 'depende_de'
-            ? '#f59e0b'
-            : edge.type === 'bloqueia'
-            ? '#f43f5e'
-            : isTemporal
-            ? '#c084fc'
-            : isModifica
-            ? '#c084fc'
-            : '#38bdf8';
+        const isCognitive = edge.is_cognitive || false;
+        const epistemicState = edge.epistemic_state || 'observed';
 
-        const edgeLabel =
-          isBridge
-            ? `ponte (${edge.type})`
-            : edge.type === 'depende_de'
-            ? 'depende de'
-            : edge.type === 'bloqueia'
-            ? 'bloqueia'
-            : isTemporal
-            ? (edge.label || 'comitado junto')
-            : isModifica
-            ? (edge.label || 'modifica')
-            : (edge.label || '');
+        let edgeColor = '#38bdf8';
+        let edgeLabel = edge.label || '';
+
+        if (isCognitive) {
+          if (epistemicState === 'inferred') {
+            edgeColor = '#f59e0b';
+            edgeLabel = edge.label || `${edge.type} (hipótese IA)`;
+          } else if (epistemicState === 'corroborated') {
+            edgeColor = '#10b981';
+            edgeLabel = edge.label || `${edge.type} (corroborada)`;
+          } else if (epistemicState === 'contradicted') {
+            edgeColor = '#ef4444';
+            edgeLabel = edge.label || `${edge.type} (conflito)`;
+          } else {
+            edgeColor = '#c084fc';
+            edgeLabel = edge.label || `${edge.type} (cognitiva)`;
+          }
+        } else if (isBridge) {
+          edgeColor = '#a855f7';
+          edgeLabel = `ponte (${edge.type})`;
+        } else if (edge.type === 'depende_de') {
+          edgeColor = '#f59e0b';
+          edgeLabel = 'depende de';
+        } else if (edge.type === 'bloqueia') {
+          edgeColor = '#f43f5e';
+          edgeLabel = 'bloqueia';
+        } else if (isTemporal) {
+          edgeColor = '#c084fc';
+          edgeLabel = edge.label || 'comitado junto';
+        } else if (isModifica) {
+          edgeColor = '#c084fc';
+          edgeLabel = edge.label || 'modifica';
+        }
 
         return {
           data: {
@@ -512,7 +559,10 @@ export const GraphCanvas = ({
             edgeLabel: edgeLabel,
             edgeType: edge.type,
             edgeColor: edgeColor,
-            isBridge: isBridge ? 1 : 0
+            isBridge: isBridge ? 1 : 0,
+            isCognitive: isCognitive ? 1 : 0,
+            epistemicState: epistemicState,
+            rawEdge: edge
           }
         };
       })
@@ -640,6 +690,32 @@ export const GraphCanvas = ({
             'width': 2.5,
             'opacity': 0.9,
             'target-arrow-shape': 'none'
+          }
+        },
+        {
+          selector: 'edge[isCognitive = 1]',
+          style: {
+            'line-style': 'dashed',
+            'line-dash-pattern': [6, 4],
+            'width': 2.0,
+            'opacity': 0.95
+          }
+        },
+        {
+          selector: 'edge[isCognitive = 1][epistemicState = "corroborated"]',
+          style: {
+            'line-style': 'solid',
+            'width': 2.8,
+            'opacity': 1.0
+          }
+        },
+        {
+          selector: 'node[isCognitive = 1]',
+          style: {
+            'shape': 'diamond',
+            'border-width': 2.5,
+            'border-style': 'solid',
+            'font-size': '9px'
           }
         },
         {
@@ -1424,6 +1500,47 @@ export const GraphCanvas = ({
         >
           <span>Prismas 2D</span>
         </button>
+
+        {/* Manchas Cognitivas de Criticidade Toggle */}
+        <button
+          onClick={() => {
+            if (onToggleCognitiveRisk) onToggleCognitiveRisk();
+          }}
+          className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-all cursor-pointer ${
+            showCognitiveRisk
+              ? 'bg-rose-500/30 text-rose-200 border-rose-500/50 shadow-sm shadow-rose-950/40'
+              : 'text-slate-400 hover:text-white border-transparent hover:bg-white/10'
+          }`}
+          title="Ativar/Desativar campo de risco e manchas gravitacionais de calor cognitivo"
+        >
+          <Brain className="w-3.5 h-3.5 text-rose-400" />
+          <span>Manchas Cognitivas</span>
+        </button>
+
+        {/* Lentes Cognitivas (Geral / Resiliência / Governança / Opacidade) */}
+        {showCognitiveRisk && onChangeCognitiveLens && (
+          <div className="flex items-center gap-1 pl-1 border-l border-white/10">
+            {[
+              { id: 'all', label: 'Geral', title: 'Equilíbrio Total (AST + Git + Mente + Gaps)' },
+              { id: 'resilience', label: 'Resiliência', title: 'Falhas, Anti-patterns e Efeitos Colaterais' },
+              { id: 'governance', label: 'Governança', title: 'Regras de Negócio e Acoplamento' },
+              { id: 'opacity', label: 'Opacidade', title: 'Zonas Cegas e Lacunas de Conhecimento' }
+            ].map((lens) => (
+              <button
+                key={lens.id}
+                onClick={() => onChangeCognitiveLens(lens.id)}
+                title={lens.title}
+                className={`px-2 py-0.5 rounded text-[10px] font-mono transition-all cursor-pointer ${
+                  cognitiveLens === lens.id
+                    ? 'bg-rose-600/30 text-rose-200 border border-rose-500/40 font-semibold shadow-inner'
+                    : 'text-slate-400 hover:text-slate-200 hover:bg-white/5 border border-transparent'
+                }`}
+              >
+                {lens.label}
+              </button>
+            ))}
+          </div>
+        )}
 
         {/* Churn Heatmap Toggle */}
         <button

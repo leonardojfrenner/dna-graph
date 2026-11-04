@@ -354,5 +354,197 @@ class TestGitAnalyzerService(unittest.TestCase):
         self.assertEqual(ev_data["commit_hash"], "hash_123")
         self.assertEqual(len(ev_data["files_modified"]), 2)
 
+    def test_09_fix_ratio_recency_trend_and_first_commit(self):
+        """9. Valida fix_ratio, decaimento exponencial de recência, trend (30d vs 31-120d) e first_commit_at."""
+        import math
+        now = datetime(2026, 10, 31, 12, 0, 0)
+        d_10d = (now - timedelta(days=10)).strftime("%Y-%m-%d %H:%M:%S")
+        d_20d = (now - timedelta(days=20)).strftime("%Y-%m-%d %H:%M:%S")
+        d_60d = (now - timedelta(days=60)).strftime("%Y-%m-%d %H:%M:%S")
+        d_90d = (now - timedelta(days=90)).strftime("%Y-%m-%d %H:%M:%S")
+
+        mods = {
+            "heating_buggy.py": [
+                # 2 commits recentes (últimos 30d): 90 linhas (churn_30d = 90 -> 90/30 = 3.0)
+                {"commit_hash": "h1", "author_name": "Dev", "committed_at": d_10d, "message": "fix: null pointer", "added": 40, "deleted": 10},
+                {"commit_hash": "h2", "author_name": "Dev", "committed_at": d_20d, "message": "hotfix: corrige calculo", "added": 30, "deleted": 10},
+                # 1 commit antigo (31-120d): 45 linhas (churn_90d = 45 -> 45/90 = 0.5)
+                {"commit_hash": "h3", "author_name": "Dev", "committed_at": d_60d, "message": "feat: initial logic", "added": 45, "deleted": 0},
+            ],
+            "cooling_stable.py": [
+                # 0 linhas nos últimos 30d, 180 linhas entre 31-120d -> trend = 0 - (180/90) = -2.0
+                {"commit_hash": "c1", "author_name": "Dev", "committed_at": d_60d, "message": "refactor: clean code", "added": 80, "deleted": 10},
+                {"commit_hash": "c2", "author_name": "Dev", "committed_at": d_90d, "message": "feat: base module", "added": 90, "deleted": 0},
+            ]
+        }
+
+        records = self.git_service.calculate_churn_and_hotspots(mods, reference_now=now)
+        by_path = {r["relative_path"]: r for r in records}
+
+        hb = by_path["heating_buggy.py"]
+        self.assertEqual(hb["fix_commits_count"], 2)
+        self.assertAlmostEqual(hb["fix_ratio"], 2 / 3, places=3)
+        self.assertAlmostEqual(hb["recency"], math.exp(-10.0 / 45.0), places=3)
+        self.assertAlmostEqual(hb["trend"], (90.0 / 30.0) - (45.0 / 90.0), places=3)
+        self.assertGreater(hb["trend"], 0.0)
+        self.assertEqual(hb["first_commit_at"], d_60d)
+        self.assertEqual(hb["last_committed_at"], d_10d)
+
+        cs = by_path["cooling_stable.py"]
+        self.assertEqual(cs["fix_commits_count"], 0)
+        self.assertEqual(cs["fix_ratio"], 0.0)
+        self.assertAlmostEqual(cs["recency"], math.exp(-60.0 / 45.0), places=3)
+        self.assertAlmostEqual(cs["trend"], -2.0, places=3)
+        self.assertEqual(cs["first_commit_at"], d_90d)
+        self.assertEqual(cs["last_committed_at"], d_60d)
+        self.assertGreater(hb["risk_score"], cs["risk_score"])
+
+    def test_10_percentile_normalization_prevents_outlier_flattening(self):
+        """10. Garante que um arquivo outlier com churn massivo não achate os demais."""
+        now = datetime(2026, 10, 31, 12, 0, 0)
+        recent = (now - timedelta(days=5)).strftime("%Y-%m-%d %H:%M:%S")
+
+        mods = {
+            "outlier_dump.sql": [
+                {"commit_hash": "o1", "author_name": "Bot", "committed_at": recent, "message": "chore: dump", "added": 50000, "deleted": 10000}
+            ]
+        }
+        # Adiciona 8 arquivos normais com atividade moderada e correções
+        for i in range(1, 9):
+            mods[f"service_{i}.py"] = [
+                {"commit_hash": f"s{i}_1", "author_name": "Dev", "committed_at": recent, "message": "fix: erro de validacao", "added": 20 * i, "deleted": 5 * i},
+                {"commit_hash": f"s{i}_2", "author_name": "Dev", "committed_at": recent, "message": "feat: endpoint", "added": 15 * i, "deleted": 5 * i},
+            ]
+
+        records = self.git_service.calculate_churn_and_hotspots(mods, reference_now=now)
+        by_path = {r["relative_path"]: r for r in records}
+
+        # O arquivo service_8.py (com apenas 280 linhas vs 60.000 do outlier) não pode ser achatado para perto de zero
+        self.assertGreater(by_path["service_8.py"]["risk_score"], 0.65)
+        # E deve superar o outlier que teve apenas 1 commit sem fix
+        self.assertGreater(by_path["service_8.py"]["risk_score"], by_path["outlier_dump.sql"]["risk_score"])
+
+    def test_11_strength_and_has_structural_edge_crossing(self):
+        """11. Valida strength = co_count / min(commits_a, commits_b) e cruzamento estrutural em qualquer direção."""
+        proj_id = "proj_struct_cross"
+        # Registra 3 arquivos no índice SQLite
+        f_a = self.index_service.upsert_file(proj_id, self.temp_dir, "src/controller.py", "h1", "python", "code", 100)
+        f_b = self.index_service.upsert_file(proj_id, self.temp_dir, "src/service.py", "h2", "python", "code", 100)
+        f_c = self.index_service.upsert_file(proj_id, self.temp_dir, "src/legacy_helper.py", "h3", "python", "code", 100)
+
+        # Cria relação estrutural apenas entre controller.py -> service.py (B <- A)
+        with self.index_service.get_connection() as conn:
+            conn.execute("""
+                INSERT INTO relations (source_file_id, target_file_id, target_name, relation_type, project_id, confidence, is_external)
+                VALUES (?, ?, 'Service', 'import', ?, 'resolved', 0)
+            """, (f_a, f_b, proj_id))
+            conn.commit()
+
+        commit_sets = [
+            {"src/controller.py", "src/service.py", "src/legacy_helper.py"},
+            {"src/controller.py", "src/service.py", "src/legacy_helper.py"},
+            {"src/controller.py", "src/service.py"},
+            {"src/controller.py"},  # 4º commit só do controller
+        ]
+        # commits: controller=4, service=3, legacy_helper=2
+        # co_commits(controller, service) = 3 -> strength = 3 / min(4, 3) = 1.0 (has_structural_edge = True)
+        # co_commits(controller, legacy_helper) = 2 -> strength = 2 / min(4, 2) = 1.0 (has_structural_edge = False)
+        structural_pairs = self.index_service.get_structural_file_pairs(proj_id)
+        co_commits = self.git_service.calculate_temporal_coupling(
+            commit_sets,
+            min_co_commits=2,
+            structural_pairs=structural_pairs
+        )
+
+        self.index_service.save_git_analysis(proj_id, [], [], co_commits)
+        persisted = self.index_service.get_temporal_coupling(proj_id, limit=10)
+        pair_map = {(c["file_a"], c["file_b"]): c for c in persisted}
+
+        pair_ab = pair_map.get(("src/controller.py", "src/service.py"))
+        self.assertIsNotNone(pair_ab)
+        self.assertEqual(pair_ab["co_count"], 3)
+        self.assertAlmostEqual(pair_ab["strength"], 1.0, places=4)
+        self.assertTrue(pair_ab["has_structural_edge"])
+
+        pair_ac = pair_map.get(("src/controller.py", "src/legacy_helper.py"))
+        self.assertIsNotNone(pair_ac)
+        self.assertEqual(pair_ac["co_count"], 2)
+        self.assertAlmostEqual(pair_ac["strength"], 1.0, places=4)
+        self.assertFalse(pair_ac["has_structural_edge"])
+
+    def test_12_synthetic_git_repo_full_pipeline_and_risk_field(self):
+        """12. Executa pipeline Git completo em repositório Git sintético real e valida integração no risk-field."""
+        import subprocess
+        from app.services.risk_engine_service import risk_engine_service
+        from app.services.sqlite_index_service import sqlite_index_service
+
+        synth_dir = Path(self.temp_dir) / "synthetic_repo"
+        synth_dir.mkdir(parents=True, exist_ok=True)
+
+        def run_git(*args, env_date=None):
+            env = dict(os.environ)
+            if env_date:
+                env["GIT_AUTHOR_DATE"] = env_date
+                env["GIT_COMMITTER_DATE"] = env_date
+            subprocess.run(["git", *args], cwd=str(synth_dir), check=True, capture_output=True, env=env)
+
+        import os
+        run_git("init")
+        run_git("config", "user.name", "Test Architect")
+        run_git("config", "user.email", "arch@dnagraph.local")
+
+        file_a = synth_dir / "order_service.py"
+        file_b = synth_dir / "invoice_worker.py"
+
+        # Commit 1 (antigo: 65 dias atrás)
+        d1 = (datetime.now() - timedelta(days=65)).strftime("%Y-%m-%dT10:00:00")
+        file_a.write_text("def process():\n    return 1\n", encoding="utf-8")
+        file_b.write_text("def sync():\n    return 1\n", encoding="utf-8")
+        run_git("add", ".")
+        run_git("commit", "-m", "feat: initial order and invoice", env_date=d1)
+
+        # Commit 2 (recente: 5 dias atrás, com mensagem de fix)
+        d2 = (datetime.now() - timedelta(days=5)).strftime("%Y-%m-%dT14:00:00")
+        file_a.write_text("def process():\n    # fix bug\n    return 2\n" + ("# line\n" * 20), encoding="utf-8")
+        file_b.write_text("def sync():\n    return 2\n" + ("# line\n" * 10), encoding="utf-8")
+        run_git("add", ".")
+        run_git("commit", "-m", "fix: corrige erro no calculo de pedido", env_date=d2)
+
+        # Commit 3 (recente: 2 dias atrás, outro fix)
+        d3 = (datetime.now() - timedelta(days=2)).strftime("%Y-%m-%dT16:00:00")
+        file_a.write_text("def process():\n    return 3\n" + ("# line\n" * 40), encoding="utf-8")
+        file_b.write_text("def sync():\n    return 3\n" + ("# line\n" * 20), encoding="utf-8")
+        run_git("add", ".")
+        run_git("commit", "-m", "hotfix: bug critico de sincronizacao", env_date=d3)
+
+        proj_id = "synth_repo_test"
+        sqlite_index_service.upsert_file(proj_id, str(synth_dir), "order_service.py", "h1", "python", "code", 200)
+        sqlite_index_service.upsert_file(proj_id, str(synth_dir), "invoice_worker.py", "h2", "python", "code", 150)
+
+        global_git_service = GitAnalyzerService(index_service=sqlite_index_service)
+        summary = global_git_service.analyze_and_index_git(synth_dir, proj_id)
+        self.assertTrue(summary["is_git_repo"])
+        self.assertEqual(summary["total_commits"], 3)
+
+        churn_a = sqlite_index_service.get_file_churn(proj_id, "order_service.py")
+        self.assertIsNotNone(churn_a)
+        self.assertEqual(churn_a["commit_count"], 3)
+        self.assertEqual(churn_a["fix_commits_count"], 2)
+        self.assertAlmostEqual(churn_a["fix_ratio"], 2 / 3, places=3)
+        self.assertGreater(churn_a["trend"], 0.0)
+        self.assertIsNotNone(churn_a["first_commit_at"])
+        self.assertIsNotNone(churn_a["last_committed_at"])
+
+        # Verifica campo de risco cognitivo (H_git integrado + co_commits)
+        rf = risk_engine_service.compute_risk_field(proj_id, synth_dir, lens="git")
+        node_a = rf["nodes"].get("file:order_service.py")
+        self.assertIsNotNone(node_a)
+        self.assertAlmostEqual(node_a["fix_ratio"], 2 / 3, places=3)
+        self.assertGreater(node_a["trend"], 0.0)
+        self.assertGreater(node_a["git_risk"], 40.0)
+        self.assertEqual(len(rf["co_commits"]), 1)
+        self.assertAlmostEqual(rf["co_commits"][0]["strength"], 1.0, places=3)
+        self.assertFalse(rf["co_commits"][0]["has_structural_edge"])
+
 if __name__ == "__main__":
     unittest.main()

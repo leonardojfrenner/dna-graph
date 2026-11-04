@@ -16,7 +16,8 @@ import {
 import {
   fetchCognitiveMemoryStatus,
   fetchCognitiveLayerContent,
-  synthesizeCognitiveMemory
+  synthesizeCognitiveMemory,
+  learnAllCognitiveRegions
 } from '../services/api';
 
 const LAYER_CONFIG = {
@@ -61,6 +62,8 @@ export const CognitiveMemoryPanel = ({
   const [isLoading, setIsLoading] = useState(false);
   const [isSynthesizing, setIsSynthesizing] = useState(false);
   const [synthesizeSuccess, setSynthesizeSuccess] = useState(false);
+  const [isLearningAll, setIsLearningAll] = useState(false);
+  const [learnAllSuccess, setLearnAllSuccess] = useState(false);
 
   const loadStatus = async () => {
     try {
@@ -101,6 +104,22 @@ export const CognitiveMemoryPanel = ({
       console.error('Erro ao sintetizar memória cognitiva:', err);
     } finally {
       setIsSynthesizing(false);
+    }
+  };
+
+  const handleLearnAll = async () => {
+    setIsLearningAll(true);
+    setLearnAllSuccess(false);
+    try {
+      await learnAllCognitiveRegions(activeDatabaseId);
+      setLearnAllSuccess(true);
+      setTimeout(() => setLearnAllSuccess(false), 4000);
+      await loadStatus();
+      await loadLayer(activeLayer);
+    } catch (err) {
+      console.error('Erro ao investigar todas as regiões:', err);
+    } finally {
+      setIsLearningAll(false);
     }
   };
 
@@ -230,40 +249,71 @@ export const CognitiveMemoryPanel = ({
   return (
     <div className="flex flex-col h-full space-y-3">
       {/* Cabeçalho da Mente Cognitiva */}
-      <div className="flex items-center justify-between p-2.5 rounded-lg bg-white/5 border border-white/10">
-        <div className="flex items-center gap-2">
-          <Brain className="w-4 h-4 text-cyan-400" />
-          <div>
-            <div className="text-xs font-bold text-white tracking-wide">Mente Cognitiva</div>
-            <div className="text-[10px] text-slate-400 font-mono">Memória declarativa .dna-graph/</div>
+      <div className="p-2.5 rounded-lg bg-white/5 border border-white/10 space-y-2">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <Brain className="w-4 h-4 text-cyan-400" />
+            <div>
+              <div className="text-xs font-bold text-white tracking-wide">Mente Cognitiva</div>
+              <div className="text-[10px] text-slate-400 font-mono">Memória declarativa .dna-graph/</div>
+            </div>
           </div>
+          <button
+            onClick={() => handleSynthesize()}
+            disabled={isSynthesizing || isLearningAll}
+            className={`flex items-center gap-1.5 px-2.5 py-1 rounded text-[11px] font-medium transition-all cursor-pointer ${
+              isSynthesizing
+                ? 'bg-cyan-950 text-cyan-400 border border-cyan-800/60 animate-pulse'
+                : synthesizeSuccess
+                ? 'bg-emerald-900/60 text-emerald-300 border border-emerald-700/60'
+                : 'bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-300 border border-cyan-500/30'
+            }`}
+            title="Sintetizar as 4 camadas macro (Visão Geral, Domínios, Arquitetura, Componentes)"
+          >
+            {isSynthesizing ? (
+              <>
+                <RefreshCw className="w-3 h-3 animate-spin" />
+                <span>Sintetizando...</span>
+              </>
+            ) : synthesizeSuccess ? (
+              <>
+                <CheckCircle2 className="w-3 h-3 text-emerald-400" />
+                <span>Atualizado!</span>
+              </>
+            ) : (
+              <>
+                <Sparkles className="w-3 h-3 text-cyan-400" />
+                <span>Sintetizar Mente</span>
+              </>
+            )}
+          </button>
         </div>
+
+        {/* Botão de Investigação Profunda por Regiões */}
         <button
-          onClick={() => handleSynthesize()}
-          disabled={isSynthesizing}
-          className={`flex items-center gap-1.5 px-2.5 py-1 rounded text-[11px] font-medium transition-all cursor-pointer ${
-            isSynthesizing
-              ? 'bg-cyan-950 text-cyan-400 border border-cyan-800/60 animate-pulse'
-              : synthesizeSuccess
-              ? 'bg-emerald-900/60 text-emerald-300 border border-emerald-700/60'
-              : 'bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-300 border border-cyan-500/30'
+          onClick={handleLearnAll}
+          disabled={isLearningAll || isSynthesizing}
+          className={`w-full py-1.5 px-2.5 rounded-lg text-[11px] font-mono font-medium flex items-center justify-center gap-2 border transition-all cursor-pointer disabled:opacity-50 ${
+            learnAllSuccess
+              ? 'bg-emerald-900/40 text-emerald-300 border-emerald-500/40'
+              : 'bg-indigo-900/30 hover:bg-indigo-900/50 text-indigo-300 border-indigo-500/30 shadow-sm'
           }`}
-          title="Sintetizar todas as camadas cognitivas via Agentes IA"
+          title="Executa ciclos cognitivos iterativos autônomos em todas as regiões estruturais do software (.dna-graph/regions/)"
         >
-          {isSynthesizing ? (
+          {isLearningAll ? (
             <>
-              <RefreshCw className="w-3 h-3 animate-spin" />
-              <span>Sintetizando...</span>
+              <RefreshCw className="w-3.5 h-3.5 animate-spin text-indigo-300" />
+              <span>Investigando Todas as Regiões (AST + Código)...</span>
             </>
-          ) : synthesizeSuccess ? (
+          ) : learnAllSuccess ? (
             <>
-              <CheckCircle2 className="w-3 h-3 text-emerald-400" />
-              <span>Atualizado!</span>
+              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+              <span>Regiões Consolidadas em .dna-graph/regions/!</span>
             </>
           ) : (
             <>
-              <Sparkles className="w-3 h-3 text-cyan-400" />
-              <span>Sintetizar Mente</span>
+              <Sparkles className="w-3.5 h-3.5 text-indigo-400" />
+              <span>Investigar Todo o Software (Regiões AST)</span>
             </>
           )}
         </button>

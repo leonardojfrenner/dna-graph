@@ -31,12 +31,14 @@ class IterativeCognitiveService:
         project_id: str,
         region_id: str,
         question_focus: Optional[str] = None,
+        project_path: Optional[Path] = None,
         max_symbols: int = 40,
         max_relations: int = 40
     ) -> Dict[str, Any]:
         """
         Coleta cirúrgica de evidências para a região especificada sem varredura indiscriminada.
         Suporta macro regiões ('backend', 'frontend'), componentes ('comp:path') e arquivos ('file:path').
+        Quando project_path for informado, extrai trechos reais de código dos pontos investigados.
         """
         project_id = sqlite_index_service.normalize_project_id(project_id)
 
@@ -80,7 +82,8 @@ class IterativeCognitiveService:
                     "symbols": [],
                     "relations": [],
                     "data_flows": [],
-                    "hotspots": []
+                    "hotspots": [],
+                    "code_snippets": []
                 }
 
             # 2. Símbolos (Classes, Funções, Rotas, Tabelas)
@@ -175,6 +178,62 @@ class IterativeCognitiveService:
                 for r in churn_rows
             ]
 
+        # 6. Extração Cirúrgica de Trechos Reais de Código (Snippets)
+        code_snippets: List[Dict[str, Any]] = []
+        if project_path and Path(project_path).exists():
+            base_p = Path(project_path)
+            candidate_files = [p for p in target_relative_paths if p.endswith((".php", ".py", ".ts", ".js", ".go", ".java", ".blade.php"))]
+            
+            # Prioriza arquivos correspondentes ao foco da pergunta ou componentes centrais
+            q_words: List[str] = []
+            if question_focus:
+                q_words = [w.lower() for w in re.findall(r"\w+", question_focus) if len(w) > 3]
+                candidate_files.sort(key=lambda f: (
+                    -sum(1 for w in q_words if w in f.lower()),
+                    0 if any(k in f.lower() for k in ["service", "controller", "model", "trait", "interface", "livewire"]) else 1
+                ))
+
+            for rel_file in candidate_files[:4]:
+                full_f = base_p / rel_file
+                if full_f.is_file():
+                    try:
+                        content = full_f.read_text(encoding="utf-8", errors="replace")
+                        lines = content.splitlines()
+                        if not lines:
+                            continue
+
+                        # Identifica ponto de interesse (método ou classe principal)
+                        start_idx = 0
+                        matched_sym = None
+                        if q_words:
+                            for idx, line in enumerate(lines):
+                                line_lower = line.lower()
+                                if any(w in line_lower for w in q_words) and any(kw in line for kw in ["function ", "class ", "trait ", "interface ", "def "]):
+                                    start_idx = max(0, idx - 1)
+                                    matched_sym = line.strip()
+                                    break
+
+                        if not matched_sym:
+                            for idx, line in enumerate(lines[:60]):
+                                if any(kw in line for kw in ["class ", "trait ", "interface ", "function ", "def "]):
+                                    start_idx = max(0, idx - 1)
+                                    matched_sym = line.strip()
+                                    break
+
+                        snippet_slice = lines[start_idx:start_idx + 40]
+                        snippet_text = "\n".join(snippet_slice)
+                        if len(snippet_text) > 1800:
+                            snippet_text = snippet_text[:1800] + "\n... [truncado]"
+
+                        code_snippets.append({
+                            "file": rel_file,
+                            "symbol": matched_sym or "corpo principal",
+                            "line_start": start_idx + 1,
+                            "snippet": snippet_text
+                        })
+                    except Exception as err:
+                        logger.debug(f"Falha ao ler snippet cirúrgico de {rel_file}: {err}")
+
         return {
             "region_id": region_id,
             "files_count": len(target_file_ids),
@@ -182,7 +241,8 @@ class IterativeCognitiveService:
             "symbols": symbols,
             "relations": relations,
             "data_flows": data_flows,
-            "hotspots": hotspots
+            "hotspots": hotspots,
+            "code_snippets": code_snippets
         }
 
     # =========================================================================
@@ -208,7 +268,11 @@ class IterativeCognitiveService:
             "symbols_sample": [f"{s['type']} {s['name']} ({s['file']})" for s in evidences.get("symbols", [])[:25]],
             "relations_sample": [f"{r['source_file']} -> {r['type']} -> {r['target_name']}" for r in evidences.get("relations", [])[:20]],
             "data_flows": [f"{df['entity']} [{df['kind']}] {df['action']} -> {df['target']}" for df in evidences.get("data_flows", [])[:15]],
-            "hotspots": [f"{h['file']} ({h['commits']} commits, risco: {h['risk']})" for h in evidences.get("hotspots", [])[:5]]
+            "hotspots": [f"{h['file']} ({h['commits']} commits, risco: {h['risk']})" for h in evidences.get("hotspots", [])[:5]],
+            "code_snippets": [
+                f"[{cs['file']}:L{cs.get('line_start', 1)} - {cs['symbol']}]\n{cs['snippet']}"
+                for cs in evidences.get("code_snippets", [])[:4]
+            ]
         }
 
         prev_context = ""
@@ -225,14 +289,14 @@ PERGUNTAS INVESTIGADAS NESTA RODADA:
 {json.dumps(questions, ensure_ascii=False, indent=2)}
 
 {prev_context}
-EVIDÊNCIAS TÉCNICAS ESTRUTURADAS (Fatos extraídos do AST, Banco e Git):
+EVIDÊNCIAS TÉCNICAS ESTRUTURADAS (Fatos extraídos do AST, Banco, Git e Trechos Reais de Código):
 {json.dumps(ev_summary, ensure_ascii=False, indent=2)}
 
 INSTRUÇÕES RIGOROSAS:
 1. Segregue sua compreensão em 4 categorias absolutas:
-   - "facts": [Fato observável] Diretamente sustentados pelos símbolos, arquivos e relações presentes nas evidências.
-   - "documented": [Documentado] Informações declaradas em convenções ou fontes conhecidas.
-   - "inferences": [Inferência IA] Deduções de regras de negócio ou papel arquitetural com base nas evidências.
+   - "facts": [Fato observável] Diretamente sustentados pelos símbolos, arquivos, relações e trechos reais de código (cite métodos, parâmetros e comportamentos comprovados nos snippets).
+   - "documented": [Documentado] Informações declaradas em comentários, docstrings ou convenções conhecidas.
+   - "inferences": [Inferência IA] Deduções lógicas sobre regras de negócio, fluxos de execução, dependências funcionais e propósito do subsistema.
    - "unknown": [Desconhecido] O que NÃO pode ser afirmado com as evidências atuais ou requer investigação futura.
 
 2. Execute sua Auto-Avaliação Crítica:
@@ -241,6 +305,29 @@ INSTRUÇÕES RIGOROSAS:
    - "contradictions": lista de contradições encontradas (ou lista vazia).
    - "gaps": lista de lacunas específicas e concretas que ainda impedem a compreensão total.
    - "progress_score": número de 0.0 a 1.0 representando o grau de avanço real desta rodada.
+
+3. Proponha Enriquecimentos Topológicos (Relações e Nós Cognitivos com Rastreabilidade Epistêmica):
+   - "proposed_relations": Conexões arquiteturais ou de negócio prováveis entre arquivos/componentes reais:
+     [
+       {{
+         "source": "caminho/do/arquivo_origem.php",
+         "target": "caminho/do/arquivo_destino.php",
+         "relation_type": "calls|persists|dispatches|authenticates|handles|relates_to",
+         "epistemic_state": "inferred",
+         "confidence_score": 0.75,
+         "justification": "Racional arquitetural detalhado explicando por que essa conexão existe",
+         "evidence_reference": "Arquivo.php:L40"
+       }}
+     ]
+   - "proposed_nodes": Conceitos arquiteturais ou regras de negócio identificadas:
+     [
+       {{
+         "name": "Nome do Conceito Arquitetural ou Pipeline",
+         "node_category": "architectural_concept|business_knowledge",
+         "description": "Explicação da responsabilidade compartilhada",
+         "justification": "Racional arquitetural de domínio"
+       }}
+     ]
 
 RETORNE EXCLUSIVAMENTE UM OBJETO JSON VÁLIDO com a seguinte estrutura:
 {{
@@ -256,13 +343,15 @@ RETORNE EXCLUSIVAMENTE UM OBJETO JSON VÁLIDO com a seguinte estrutura:
     "contradictions": [],
     "gaps": ["Lacuna 1", "..."],
     "progress_score": 0.85
-  }}
+  }},
+  "proposed_relations": [],
+  "proposed_nodes": []
 }}
 """
 
         response_text = await LLMService.generate_text(
             prompt=prompt,
-            system_prompt="Você é um engenheiro de software cético, preciso e rigoroso. Não invente comportamentos não comprovados."
+            system_prompt="Você é um engenheiro de software sênior, cético e rigoroso. Use os trechos reais de código para entender o propósito do negócio e as regras operacionais."
         )
 
         if response_text:
@@ -273,7 +362,10 @@ RETORNE EXCLUSIVAMENTE UM OBJETO JSON VÁLIDO com a seguinte estrutura:
                     clean = re.sub(r"\n?```$", "", clean)
                 data = json.loads(clean.strip())
                 if "provisional_understanding" in data and "evaluation" in data:
-                    return data["provisional_understanding"], data["evaluation"]
+                    und = data["provisional_understanding"]
+                    und["proposed_relations"] = data.get("proposed_relations", [])
+                    und["proposed_nodes"] = data.get("proposed_nodes", [])
+                    return und, data["evaluation"]
             except Exception as e:
                 logger.warning(f"Falha ao decodificar JSON do LLM na rodada cognitiva: {e}. Usando fallback analítico.")
 
@@ -287,18 +379,23 @@ RETORNE EXCLUSIVAMENTE UM OBJETO JSON VÁLIDO com a seguinte estrutura:
         evidences: Dict[str, Any],
         previous_understanding: Optional[Dict[str, Any]] = None
     ) -> Tuple[Dict[str, Any], Dict[str, Any]]:
-        """Gera análise estruturada baseada puramente nas evidências do SQLite."""
+        """Gera análise estruturada e propostas de relações/nós baseadas puramente nas evidências do SQLite."""
         symbols = evidences.get("symbols", [])
         relations = evidences.get("relations", [])
         data_flows = evidences.get("data_flows", [])
         hotspots = evidences.get("hotspots", [])
+        code_snippets = evidences.get("code_snippets", [])
+        region_id = evidences.get("region_id", "backend")
 
         facts = []
-        for s in symbols[:8]:
+        for cs in code_snippets[:3]:
+            facts.append(f"Trecho inspecionado em '{cs['file']}' (L{cs.get('line_start', 1)}): `{cs['symbol']}`")
+
+        for s in symbols[:6]:
             sig_str = f" ({s['signature']})" if s.get("signature") else ""
             facts.append(f"Entidade {s['type']} '{s['name']}'{sig_str} em '{s['file']}'")
 
-        for r in relations[:6]:
+        for r in relations[:5]:
             ext_str = " (externo)" if r.get("is_external") else ""
             facts.append(f"Relação de {r['type']}: '{r['source_file']}' referencia '{r['target_name']}'{ext_str}")
 
@@ -327,14 +424,214 @@ RETORNE EXCLUSIVAMENTE UM OBJETO JSON VÁLIDO com a seguinte estrutura:
             "progress_score": 0.65 if facts else 0.2
         }
 
+        # Deduções arquiteturais determinísticas para candidatos a enriquecimento
+        proposed_relations = []
+        proposed_nodes = []
+
+        classes = [s for s in symbols if s.get("type") == "class"]
+        ctrls = [c for c in classes if "controller" in c["name"].lower()]
+        srvs = [c for c in classes if "service" in c["name"].lower()]
+        models = [c for c in classes if any(w in c["name"].lower() for w in ["model", "repository", "entity", "user", "inspection", "client"])]
+
+        for c in ctrls:
+            base_name = c["name"].lower().replace("controller", "")
+            for s in srvs:
+                if base_name and base_name in s["name"].lower():
+                    proposed_relations.append({
+                        "source": f"file:{c['file']}",
+                        "target": f"file:{s['file']}",
+                        "relation_type": "calls",
+                        "epistemic_state": "inferred",
+                        "confidence_score": 0.78,
+                        "justification": f"Padrão arquitetural de domínio: '{c['name']}' coordena fluxos operacionais através de '{s['name']}'",
+                        "evidence_reference": f"{c['file']}:L{c.get('line', 1)}"
+                    })
+
+        for s in srvs:
+            base_name = s["name"].lower().replace("service", "")
+            for m in models:
+                if base_name and base_name in m["name"].lower():
+                    proposed_relations.append({
+                        "source": f"file:{s['file']}",
+                        "target": f"file:{m['file']}",
+                        "relation_type": "persists",
+                        "epistemic_state": "inferred",
+                        "confidence_score": 0.72,
+                        "justification": f"Padrão arquitetural de persistência: '{s['name']}' manipula a entidade '{m['name']}'",
+                        "evidence_reference": f"{s['file']}:L{s.get('line', 1)}"
+                    })
+
+        if len(classes) >= 2:
+            clean_sub = region_id.replace("comp:", "").split("/")[-1].capitalize()
+            concept_slug = f"concept:{clean_sub.lower()}_pipeline"
+            proposed_nodes.append({
+                "id": concept_slug,
+                "name": f"Pipeline de {clean_sub}",
+                "node_category": "architectural_concept",
+                "description": f"Fluxo estrutural inferido de orquestração para os componentes de {clean_sub}",
+                "region": region_id.replace("comp:", "").split("/")[0] if "/" in region_id else "backend",
+                "epistemic_state": "inferred",
+                "justification": f"Agrupamento arquitetural identificado entre {len(classes)} classes colaborativas da região"
+            })
+
         understanding = {
             "facts": facts,
-            "documented": [f"Região arquitetural '{evidences.get('region_id')}' mapeada com {evidences.get('files_count', 0)} arquivos."],
+            "documented": [f"Região arquitetural '{region_id}' mapeada com {evidences.get('files_count', 0)} arquivos."],
             "inferences": inferences,
-            "unknown": gaps
+            "unknown": gaps,
+            "proposed_relations": proposed_relations,
+            "proposed_nodes": proposed_nodes
         }
 
         return understanding, evaluation
+
+    # =========================================================================
+    # Validador de Conhecimento e Anti-Alucinação (Enriquecimento Topológico)
+    # =========================================================================
+
+    def validate_and_persist_enrichment(
+        self,
+        project_id: str,
+        cycle_id: str,
+        region_id: str,
+        proposed_relations: List[Dict[str, Any]],
+        proposed_nodes: List[Dict[str, Any]],
+        evidences: Optional[Dict[str, Any]] = None
+    ) -> Dict[str, Any]:
+        """
+        Validador de Conhecimento e Anti-Alucinação (Seções 5 e 6 do plano):
+        1. Valida nós de código contra arquivos reais existentes no SQLite. Descarta alucinações.
+        2. Normaliza nós conceituais com prefixo ('concept:', 'biz:').
+        3. Valida relações cognitivas:
+           - Verifica existência dos nós ponta.
+           - Verifica se já existe como fato determinístico (promove para 'observed').
+           - Identifica corroborações (se já existia como 'inferred' e agora tem evidência técnica).
+           - Persiste no SQLite com rastreabilidade epistêmica estrita.
+        """
+        project_id = sqlite_index_service.normalize_project_id(project_id)
+        persisted_nodes = []
+        rejected_nodes = []
+        persisted_relations = []
+        rejected_relations = []
+
+        with sqlite_index_service.get_connection() as conn:
+            valid_files = {
+                r["relative_path"]
+                for r in conn.execute("SELECT relative_path FROM files WHERE project_id = ?;", (project_id,)).fetchall()
+            }
+            existing_concepts = {
+                r["id"]
+                for r in conn.execute("SELECT id FROM cognitive_nodes WHERE project_id = ?;", (project_id,)).fetchall()
+            }
+            deterministic_rels = {
+                (r["source_path"], r["target_name"], r["relation_type"])
+                for r in conn.execute("""
+                    SELECT sf.relative_path as source_path, r.target_name, r.relation_type
+                    FROM relations r
+                    JOIN files sf ON r.source_file_id = sf.id
+                    WHERE r.project_id = ?;
+                """, (project_id,)).fetchall()
+            }
+
+            # 1. Processa e valida nós propostos
+            for node_data in proposed_nodes or []:
+                name = (node_data.get("name") or "").strip()
+                cat = node_data.get("node_category") or "architectural_concept"
+                desc = node_data.get("description") or ""
+                f_path = node_data.get("file_path") or node_data.get("relative_path")
+                justification = node_data.get("justification") or ""
+                ev_ref = node_data.get("evidence_reference")
+
+                if not name:
+                    continue
+
+                if cat == "code_entity":
+                    if not f_path or f_path not in valid_files:
+                        rejected_nodes.append({
+                            "name": name,
+                            "reason": f"Arquivo físico '{f_path}' não existe no projeto (rejeitado por anti-alucinação)."
+                        })
+                        continue
+                    node_id = f"file:{f_path}"
+                    epistemic = "observed"
+                else:
+                    node_id = node_data.get("id")
+                    if not node_id:
+                        slug = re.sub(r"[^a-zA-Z0-9_]+", "_", name.lower()).strip("_")
+                        prefix = "concept" if cat == "architectural_concept" else "biz"
+                        node_id = f"{prefix}:{slug}"
+                    epistemic = node_data.get("epistemic_state") or "inferred"
+
+                saved_node = sqlite_index_service.replace_cognitive_node(
+                    project_id=project_id,
+                    node_id=node_id,
+                    name=name,
+                    node_category=cat,
+                    description=desc,
+                    region=region_id.replace("comp:", "").split("/")[0] if "/" in region_id else "backend",
+                    file_path=f_path,
+                    epistemic_state=epistemic,
+                    evidence_reference=ev_ref,
+                    cycle_id=cycle_id
+                )
+                existing_concepts.add(node_id)
+                persisted_nodes.append(saved_node)
+
+            # 2. Processa e valida relações propostas
+            for rel_data in proposed_relations or []:
+                src = (rel_data.get("source") or rel_data.get("source_id") or "").strip()
+                tgt = (rel_data.get("target") or rel_data.get("target_id") or "").strip()
+                r_type = (rel_data.get("relation_type") or rel_data.get("type") or "relates_to").strip()
+                just = rel_data.get("justification") or ""
+                ev_ref = rel_data.get("evidence_reference") or rel_data.get("evidence")
+                score = float(rel_data.get("confidence_score") or 0.65)
+                state = rel_data.get("epistemic_state") or "inferred"
+
+                if not src or not tgt:
+                    continue
+
+                src_clean = src.replace("file:", "").replace("\\", "/")
+                tgt_clean = tgt.replace("file:", "").replace("\\", "/")
+
+                src_valid = (src in existing_concepts) or (src_clean in valid_files) or src.startswith("comp:")
+                tgt_valid = (tgt in existing_concepts) or (tgt_clean in valid_files) or tgt.startswith("comp:")
+
+                if not src_valid or not tgt_valid:
+                    rejected_relations.append({
+                        "source": src,
+                        "target": tgt,
+                        "relation_type": r_type,
+                        "reason": f"Extremidade inexistente no projeto (src_valid={src_valid}, tgt_valid={tgt_valid})."
+                    })
+                    continue
+
+                if (src_clean, tgt_clean, r_type) in deterministic_rels:
+                    state = "observed"
+                    score = 1.0
+                elif ev_ref and any(ext in ev_ref for ext in [".php", ".js", ".ts", ".py", ":L"]):
+                    state = "corroborated"
+                    score = max(score, 0.88)
+
+                saved_rel = sqlite_index_service.replace_cognitive_relation(
+                    project_id=project_id,
+                    source_id=src,
+                    target_id=tgt,
+                    relation_type=r_type,
+                    epistemic_state=state,
+                    confidence_score=score,
+                    justification=just,
+                    evidence_reference=ev_ref,
+                    cycle_id=cycle_id
+                )
+                persisted_relations.append(saved_rel)
+
+        return {
+            "persisted_nodes": persisted_nodes,
+            "rejected_nodes": rejected_nodes,
+            "persisted_relations": persisted_relations,
+            "rejected_relations": rejected_relations,
+            "total_persisted": len(persisted_nodes) + len(persisted_relations)
+        }
 
     # =========================================================================
     # 3. Planejador: Formulação de Novas Perguntas Priorizadas (Etapa 5)
@@ -465,29 +762,37 @@ RETORNE EXCLUSIVAMENTE UM OBJETO JSON VÁLIDO com a seguinte estrutura:
                 if nq not in cumulative_open_q:
                     cumulative_open_q.append(nq)
 
-        # Monta Markdown estruturado
+        # Monta Markdown estruturado no padrão Obsidian (conforme guia.txt)
         clean_name = sqlite_index_service.slugify(region_name or region_id)
         dna_dir = project_path / ".dna-graph" / "regions"
         dna_dir.mkdir(parents=True, exist_ok=True)
         doc_file = dna_dir / f"{clean_name}.md"
 
         now_str = time.strftime("%Y-%m-%dT%H:%M:%S")
+        summary_sentence = cumulative_inferences[0] if cumulative_inferences else f"Região '{region_name}' contendo subsistemas e regras de execução do projeto."
 
         md_lines = [
             "---",
+            "type: region",
+            f"status: {'evergreen' if cycle_status == 'completed' else 'active'}",
+            f"project: \"[[../overview|{project_id}]]\"",
             f"region_id: \"{region_id}\"",
             f"region_name: \"{region_name}\"",
             f"cycle_id: \"{cycle_id}\"",
-            f"status: \"{cycle_status}\"",
             f"rounds_executed: {len(rounds)}",
             f"updated_at: \"{now_str}\"",
-            "tags: [dna-graph, regiao-cognitiva]",
+            "tags:",
+            "  - dna-graph",
+            "  - cognitive-region",
+            f"  - {clean_name}",
             "---\n",
             f"# Conhecimento Consolidado: {region_name}\n",
             f"> **Região Topológica:** `{region_id}`  ",
             f"> **Status do Aprendizado:** `{cycle_status}` ({len(rounds)} rodadas realizadas)  ",
             f"> **Data de Consolidação:** {now_str}\n",
-            "## 📌 Fatos Observados (Comprovados por AST e Evidências)",
+            "## 🎯 Resumo em uma Frase",
+            f"{summary_sentence}\n",
+            "## 📌 Fatos Observados (Comprovados por Código e Evidências)",
         ]
 
         if cumulative_facts:
@@ -497,13 +802,34 @@ RETORNE EXCLUSIVAMENTE UM OBJETO JSON VÁLIDO com a seguinte estrutura:
             md_lines.append("- *Nenhum fato observável registrado.*")
 
         md_lines.extend([
-            "\n## 💡 Inferências e Regras de Negócio Deduzidas",
+            "\n## 💡 Regras de Negócio e Mecânicas de Execução Deduzidas",
         ])
         if cumulative_inferences:
             for inf in cumulative_inferences:
                 md_lines.append(f"- [Inferência IA] {inf}")
         else:
             md_lines.append("- *Nenhuma inferência registrada.*")
+
+        # Entidades, Contratos e Links Relacionados (Wikilinks Obsidian)
+        entities_links = []
+        for rnd in rounds:
+            for ev in rnd.get("evidences", []):
+                if isinstance(ev, dict) and ev.get("name") and ev.get("file"):
+                    entities_links.append(f"- [[{ev['file']}|{ev['name']}]] ({ev.get('type', 'símbolo')})")
+                elif isinstance(ev, dict) and ev.get("source_file"):
+                    entities_links.append(f"- [[{ev['source_file']}]] -> `{ev.get('type', 'relação')}` -> [[{ev.get('target_name', 'alvo')}]]")
+
+        if entities_links:
+            seen_el = set()
+            dedup_el = []
+            for el in entities_links:
+                if el not in seen_el:
+                    dedup_el.append(el)
+                    seen_el.add(el)
+            md_lines.extend([
+                "\n## 🔗 Entidades, Contratos e Links Relacionados",
+                *dedup_el[:15]
+            ])
 
         md_lines.extend([
             "\n## ❓ Desconhecido & Lacunas Identificadas",
@@ -515,7 +841,7 @@ RETORNE EXCLUSIVAMENTE UM OBJETO JSON VÁLIDO com a seguinte estrutura:
             md_lines.append("- *Nenhuma lacuna crítica aberta.*")
 
         md_lines.extend([
-            "\n## 🧭 Perguntas Pendentes para Futuras Rodadas",
+            "\n## 🧭 Próximos Passos & Perguntas de Investigação",
         ])
         if cumulative_open_q:
             for q in cumulative_open_q:
@@ -632,7 +958,12 @@ RETORNE EXCLUSIVAMENTE UM OBJETO JSON VÁLIDO com a seguinte estrutura:
             current_q_texts = [f"Aprofundar investigação de regras e persistência em '{region_name}'."]
 
         # Etapa 2: Coleta de evidências
-        evidences = self.gather_region_evidences(project_id, region_id, question_focus=current_q_texts[0])
+        evidences = self.gather_region_evidences(
+            project_id=project_id,
+            region_id=region_id,
+            question_focus=current_q_texts[0],
+            project_path=project_path
+        )
 
         # Recupera rodadas anteriores para contexto
         previous_rounds = sqlite_index_service.get_cycle_rounds(cycle_id)
@@ -644,6 +975,18 @@ RETORNE EXCLUSIVAMENTE UM OBJETO JSON VÁLIDO com a seguinte estrutura:
             questions=current_q_texts,
             evidences=evidences,
             previous_understanding=prev_und
+        )
+
+        # Enriquecimento Cognitivo da Topologia (Validador de Conhecimento e Anti-Alucinação)
+        proposed_rels = understanding.get("proposed_relations", [])
+        proposed_nds = understanding.get("proposed_nodes", [])
+        enrichment_result = self.validate_and_persist_enrichment(
+            project_id=project_id,
+            cycle_id=cycle_id,
+            region_id=region_id,
+            proposed_relations=proposed_rels,
+            proposed_nodes=proposed_nds,
+            evidences=evidences
         )
 
         # Etapa 5: Formular novas perguntas para as lacunas
@@ -725,12 +1068,14 @@ RETORNE EXCLUSIVAMENTE UM OBJETO JSON VÁLIDO com a seguinte estrutura:
                 "cycle": sqlite_index_service.get_cognitive_cycle(cycle_id),
                 "round": round_record,
                 "consolidated": consolidated,
+                "enrichment": enrichment_result,
                 "is_finished": True
             }
 
         return {
             "cycle": sqlite_index_service.get_cognitive_cycle(cycle_id),
             "round": round_record,
+            "enrichment": enrichment_result,
             "is_finished": False
         }
 
@@ -762,4 +1107,119 @@ RETORNE EXCLUSIVAMENTE UM OBJETO JSON VÁLIDO com a seguinte estrutura:
             "knowledge": knowledge
         }
 
+    async def learn_primary_regions(
+        self,
+        project_path: Path,
+        project_id: Optional[str] = None,
+        max_regions: int = 5,
+        rounds_per_region: int = 2
+    ) -> Dict[str, Any]:
+        """
+        Descobre automaticamente as principais regiões/componentes de código do projeto
+        e executa ciclos cognitivos iterativos com coleta cirúrgica de trechos de código,
+        consolidando a memória viva profunda em .dna-graph/regions/*.md e o MOC em README.md.
+        """
+        project_id = sqlite_index_service.normalize_project_id(project_id or project_path)
+
+        # 1. Descobre as principais regiões no SQLite baseado nos arquivos de código
+        with sqlite_index_service.get_connection() as conn:
+            file_rows = conn.execute("""
+                SELECT relative_path, region, language, file_type
+                FROM files
+                WHERE project_id = ? AND file_type = 'code'
+                ORDER BY size_bytes DESC;
+            """, (project_id,)).fetchall()
+
+        if not file_rows:
+            return {"status": "error", "message": "Nenhum arquivo de código indexado para este projeto."}
+
+        # Agrupa os caminhos em componentes estruturais reais (1º e 2º nível de pasta)
+        component_counts: Dict[str, int] = {}
+        for r in file_rows:
+            p = r["relative_path"].replace("\\", "/").strip("/")
+            parts = p.split("/")
+            if len(parts) >= 2:
+                comp_id = f"comp:{parts[0]}/{parts[1]}"
+            else:
+                comp_id = f"comp:{parts[0]}"
+            component_counts[comp_id] = component_counts.get(comp_id, 0) + 1
+
+        # Ordena componentes priorizando camadas ricas em regras (services, controllers, models, traits, livewire)
+        sorted_comps = sorted(
+            component_counts.items(),
+            key=lambda x: (
+                0 if any(k in x[0].lower() for k in ["service", "controller", "http", "model", "trait", "livewire", "api", "domain", "logic", "ai"]) else 1,
+                -x[1]
+            )
+        )
+
+        selected_regions = [c[0] for c in sorted_comps[:max_regions]]
+        results: Dict[str, Any] = {}
+
+        for reg_id in selected_regions:
+            reg_name = reg_id.split(":")[-1]
+            # Cria ou busca ciclo
+            cycle = self.start_cycle(
+                project_id=project_id,
+                region_id=reg_id,
+                region_name=reg_name,
+                objective=f"Investigar em profundidade a responsabilidade, regras de negócio e fluxos de código de '{reg_name}'.",
+                max_rounds=rounds_per_region,
+                budget_tokens=16000
+            )
+
+            # Executa até a conclusão
+            res = await self.run_to_completion(cycle["id"], project_path)
+            results[reg_id] = {
+                "cycle_id": cycle["id"],
+                "status": res["cycle"]["status"],
+                "rounds_executed": res["rounds_executed"],
+                "summary": res.get("knowledge", {}).get("summary", "")
+            }
+
+        # Gera MOC (Map of Content) em .dna-graph/regions/README.md
+        dna_dir = project_path / ".dna-graph" / "regions"
+        dna_dir.mkdir(parents=True, exist_ok=True)
+        moc_file = dna_dir / "README.md"
+
+        now_str = time.strftime("%Y-%m-%dT%H:%M:%S")
+        moc_lines = [
+            "---",
+            "type: moc",
+            f"project: \"[[../overview|{project_id}]]\"",
+            f"updated_at: \"{now_str}\"",
+            "tags:",
+            "  - dna-graph",
+            "  - moc",
+            "  - regions",
+            "---\n",
+            "# MOC — Regiões Cognitivas e Regras Profundas de Negócio\n",
+            "> Mapa de Conteúdo (MOC) consolidando o aprendizado iterativo profundo por região topológica.\n",
+            "## 🧭 Regiões Investigadas e Consolidadas\n"
+        ]
+
+        for reg_id in selected_regions:
+            clean_name = sqlite_index_service.slugify(reg_id.split(":")[-1] or reg_id)
+            reg_info = results.get(reg_id, {})
+            moc_lines.append(f"- [[{clean_name}|{reg_id.split(':')[-1]}]] — *{reg_info.get('summary', 'Conhecimento consolidado')}*")
+
+        moc_lines.extend([
+            "\n## 🔗 Links Principais do Sistema",
+            "- [[../overview|Visão Geral do Produto]]",
+            "- [[../domains|Domínios de Negócio & Bounded Contexts]]",
+            "- [[../architecture|Arquitetura de Software]]",
+            "- [[../components|Catálogo de Componentes]]\n"
+        ])
+
+        moc_file.write_text("\n".join(moc_lines), encoding="utf-8")
+
+        return {
+            "status": "success",
+            "project_id": project_id,
+            "regions_learned": len(selected_regions),
+            "regions": results,
+            "moc_file": str(moc_file)
+        }
+
 iterative_cognitive_service = IterativeCognitiveService()
+

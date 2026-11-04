@@ -90,7 +90,8 @@ class BaseCognitiveAgent:
             project_id=project_id,
             layer=layer,
             file_path=f".dna-graph/{layer}.md",
-            content_hash=content_hash
+            content_hash=content_hash,
+            content=full_content
         )
 
         return {

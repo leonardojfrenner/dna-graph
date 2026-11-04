@@ -249,6 +249,8 @@ class TestTopologyEngine:
         # 1. Teste de classificação determinística de regiões
         assert topo_svc.classify_region("resources/views/order.blade.php")["region"] == "frontend"
         assert topo_svc.classify_region("routes/web.php")["region"] == "frontend"
+        assert topo_svc.classify_region("app/View/Components/AppLayout.php")["region"] == "frontend"
+        assert topo_svc.classify_region("app/Livewire/OrderCounter.php")["region"] == "frontend"
         assert topo_svc.classify_region("app/Http/Controllers/OrderController.php")["region"] == "backend"
         assert topo_svc.classify_region("app/Services/OrderService.php")["region"] == "backend"
         assert topo_svc.classify_region("database/migrations/2026_01_01_create_orders.php")["region"] == "database"
@@ -256,6 +258,8 @@ class TestTopologyEngine:
         assert topo_svc.classify_region("package.json")["region"] == "infra"
 
         assert topo_svc.classify_level("routes/web.php", region="frontend") == 0
+        assert topo_svc.classify_level("app/View/Components/AppLayout.php", region="frontend") == 0
+        assert topo_svc.classify_level("app/View/Components/Alert.php", region="frontend") == 1
         assert topo_svc.classify_level("app/Http/Controllers/OrderController.php", region="backend") == 0
         assert topo_svc.classify_level("app/Services/OrderService.php", region="backend") == 1
         assert topo_svc.classify_level("database/migrations/2026_01_01_create_orders.php", region="database") == 0
