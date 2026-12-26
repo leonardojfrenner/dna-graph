@@ -1,0 +1,85 @@
+{
+  "name": "dna-graph",
+  "displayName": "DNA Graph 3D",
+  "description": "Explorador Topológico 3D, Motor Tensorial de Dados, Evolução Git e Mente Cognitiva (ELYS) dentro do VS Code.",
+  "version": "0.1.0",
+  "publisher": "dna-graph",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Visualization",
+    "Other"
+  ],
+  "main": "./dist/extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "dnaGraph.openExplorer",
+        "title": "DNA Graph: Abrir Explorador 3D",
+        "icon": "$(globe)"
+      },
+      {
+        "command": "dnaGraph.reindexWorkspace",
+        "title": "DNA Graph: Reindexar Workspace",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "dnaGraph.showLogs",
+        "title": "DNA Graph: Mostrar Logs do Motor",
+        "icon": "$(output)"
+      }
+    ],
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "dna-graph",
+          "title": "DNA Graph 3D",
+          "icon": "resources/dna-graph-icon.svg"
+        }
+      ]
+    },
+    "views": {
+      "dna-graph": [
+        {
+          "id": "dnaGraph.explorerView",
+          "name": "Explorador 3D"
+        }
+      ]
+    },
+    "viewsWelcome": [
+      {
+        "view": "dnaGraph.explorerView",
+        "contents": "Visualize a arquitetura do seu projeto em espaço 3D tensorial, evolução Git e converse com a ELYS.\n[Abrir Explorador 3D](command:dnaGraph.openExplorer)\n[Reindexar Workspace](command:dnaGraph.reindexWorkspace)\n[Ver Logs do Motor](command:dnaGraph.showLogs)"
+      }
+    ],
+    "configuration": {
+      "title": "DNA Graph 3D",
+      "properties": {
+        "dnaGraph.pythonPath": {
+          "type": "string",
+          "default": "",
+          "description": "Caminho opcional para o executável Python usado pelo motor local do DNA Graph. Deixe vazio para detecção automática."
+        },
+        "dnaGraph.enginePath": {
+          "type": "string",
+          "default": "",
+          "description": "Caminho opcional para o diretório 'api' do motor DNA Graph. Deixe vazio para detecção automática."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "compile": "node esbuild.js",
+    "watch": "node esbuild.js --watch",
+    "typecheck": "tsc --noEmit",
+    "sync-frontend": "node scripts/sync-frontend.mjs",
+    "build": "npm run sync-frontend && npm run compile"
+  },
+  "devDependencies": {
+    "@types/node": "^20.11.0",
+    "@types/vscode": "^1.85.0",
+    "esbuild": "^0.24.0",
+    "typescript": "^5.6.0"
+  }
+}

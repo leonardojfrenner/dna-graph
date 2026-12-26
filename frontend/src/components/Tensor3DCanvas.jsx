@@ -3573,6 +3573,42 @@ export const Tensor3DCanvas = ({
     searchQuery
   ]);
 
+  // Pause/Resume WebGL animation when hidden (especially inside VS Code Webview with retainContextWhenHidden)
+  useEffect(() => {
+    const applyVisibility = (isVisible) => {
+      const instance = graphInstanceRef.current;
+      if (!instance) return;
+      if (isVisible) {
+        if (typeof instance.resumeAnimation === 'function') {
+          instance.resumeAnimation();
+        }
+      } else {
+        if (typeof instance.pauseAnimation === 'function') {
+          instance.pauseAnimation();
+        }
+      }
+    };
+
+    const handleDocVisibility = () => {
+      applyVisibility(!document.hidden);
+    };
+
+    const handleWindowMessage = (event) => {
+      const msg = event?.data;
+      if (msg && msg.type === 'visibilityChanged') {
+        applyVisibility(Boolean(msg.visible));
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleDocVisibility);
+    window.addEventListener('message', handleWindowMessage);
+
+    return () => {
+      document.removeEventListener('visibilitychange', handleDocVisibility);
+      window.removeEventListener('message', handleWindowMessage);
+    };
+  }, []);
+
   // Dynamic Selection Cursor Update (0ms, 60fps in-place update without canvas recreation)
   useEffect(() => {
     selectedNodeRef.current = selectedNode;

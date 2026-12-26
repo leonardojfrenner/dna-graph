@@ -1,5 +1,14 @@
 # Nova experiência de interação e investigação — DNA Graph
 
+**ID do Plano:** `PLAN-001`  
+**Status:** Backlog / Pausado  
+**Localização:** `plan/backlog/001-experiencia-interacao-elys.md`  
+**Referências:**
+- Arquitetura de Documentação: [`docs/architecture/documentation-architecture.md`](../../docs/architecture/documentation-architecture.md)
+- Diretrizes do Agente: [`AGENTS.md`](../../AGENTS.md)
+
+---
+
 ## 1. Visão geral
 
 Quero introduzir uma nova forma de interagir com o conhecimento do projeto dentro do DNA Graph.

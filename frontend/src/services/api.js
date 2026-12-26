@@ -1,13 +1,29 @@
 import axios from 'axios';
 
-const API_BASE_URL = 'http://localhost:8000';
+const resolveApiBaseUrl = () => {
+  if (typeof window !== 'undefined' && window.__DNA_GRAPH_CONFIG__?.apiBaseUrl) {
+    return window.__DNA_GRAPH_CONFIG__.apiBaseUrl;
+  }
+  return 'http://localhost:8000';
+};
+
+export const getApiBaseUrl = () => resolveApiBaseUrl();
 
 const api = axios.create({
-  baseURL: API_BASE_URL,
+  baseURL: resolveApiBaseUrl(),
   headers: {
     'Content-Type': 'application/json',
   },
   timeout: 180000
+});
+
+api.interceptors.request.use((config) => {
+  config.baseURL = resolveApiBaseUrl();
+  const token = typeof window !== 'undefined' ? window.__DNA_GRAPH_CONFIG__?.sessionToken : null;
+  if (token) {
+    config.headers['X-DNA-Graph-Token'] = token;
+  }
+  return config;
 });
 
 export const checkHealth = async () => {
