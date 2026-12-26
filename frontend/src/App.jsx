@@ -28,6 +28,14 @@ import {
   fetchTensorFlow,
   fetchCognitiveRiskField
 } from './services/api';
+import {
+  isVsCodeWebview,
+  getRuntimeConfig,
+  notifyWebviewReady,
+  openFileInVsCode,
+  updateFollowPreferenceInVsCode,
+  extractNodeFileLocation
+} from './services/vscodeBridge';
 import { AlertCircle, PanelRightOpen } from 'lucide-react';
 
 export default function App() {
@@ -59,6 +67,23 @@ export default function App() {
   // ELYS Floating Intelligence Cards State (Multi-card simultaneous support)
   const [elysCards, setElysCards] = useState([]);
   const topZIndexRef = useRef(100);
+
+  // VS Code Webview Integration State (Follow Mode & Teleport)
+  const isVsCodeMode = useMemo(() => isVsCodeWebview(), []);
+  const [followModeEnabled, setFollowModeEnabled] = useState(() => {
+    const cfg = getRuntimeConfig();
+    return cfg.syncActiveEditor !== undefined ? Boolean(cfg.syncActiveEditor) : true;
+  });
+  const [followBehavior, setFollowBehavior] = useState(() => {
+    const cfg = getRuntimeConfig();
+    return cfg.followBehavior === 'micro' ? 'micro' : 'focus';
+  });
+  const [hasApiKey, setHasApiKey] = useState(() => Boolean(getRuntimeConfig().hasApiKey));
+  const [teleportRequest, setTeleportRequest] = useState(null);
+  const graphDataRef = useRef(null);
+  useEffect(() => {
+    graphDataRef.current = graphData;
+  }, [graphData]);
   
   // Topological Continuity State (Expanded Nodes & Impact View)
   const [expandedNodeIds, setExpandedNodeIds] = useState(new Set());
@@ -730,6 +755,132 @@ export default function App() {
     setNodeDetails(null);
   };
 
+  // Jump to Code: opens file at exact line inside VS Code when running in Webview, or falls back to modal in web mode
+  const handleInspectNode = useCallback((node) => {
+    if (isVsCodeMode) {
+      const loc = extractNodeFileLocation(node);
+      if (loc && loc.filePath) {
+        openFileInVsCode(loc.filePath, loc.lineStart, loc.lineEnd);
+        return;
+      }
+    }
+    setInspectingNode(node);
+  }, [isVsCodeMode]);
+
+  const handleToggleFollowMode = useCallback(() => {
+    setFollowModeEnabled((prev) => {
+      const next = !prev;
+      updateFollowPreferenceInVsCode(next, followBehavior);
+      return next;
+    });
+  }, [followBehavior]);
+
+  const handleToggleFollowBehavior = useCallback(() => {
+    setFollowBehavior((prev) => {
+      const next = prev === 'micro' ? 'focus' : 'micro';
+      updateFollowPreferenceInVsCode(followModeEnabled, next);
+      return next;
+    });
+  }, [followModeEnabled]);
+
+  // Bidirectional Message Listener (VS Code Extension Host -> Webview 3D)
+  useEffect(() => {
+    if (!isVsCodeMode) return;
+    notifyWebviewReady();
+
+    const handleVsCodeMessage = async (event) => {
+      const msg = event?.data;
+      if (!msg || typeof msg !== 'object') return;
+
+      if (msg.type === 'followModeChanged') {
+        if (typeof msg.enabled === 'boolean') setFollowModeEnabled(msg.enabled);
+        if (msg.behavior === 'micro' || msg.behavior === 'focus') setFollowBehavior(msg.behavior);
+        return;
+      }
+
+      if (msg.type === 'apiKeyStatusChanged') {
+        setHasApiKey(Boolean(msg.hasApiKey));
+        return;
+      }
+
+      if (msg.type === 'workspaceUpdated') {
+        if (selectedDbId) {
+          loadGraph(selectedDbId);
+          fetchGitSummary().then(setGitSummary).catch(() => {});
+        }
+        return;
+      }
+
+      if (msg.type === 'askElysAboutFile' && msg.relativePath) {
+        const cleanPath = String(msg.relativePath).replace(/\\/g, '/');
+        const fileNodeId = `file:${cleanPath}`;
+        const nodes = graphDataRef.current?.nodes || [];
+        const match = nodes.find(
+          (n) =>
+            n.id === fileNodeId ||
+            String(n.file_path || '').replace(/\\/g, '/') === cleanPath
+        ) || { id: fileNodeId, name: cleanPath.split('/').pop(), file_path: cleanPath, type: 'file' };
+
+        setSelectedNodeId(match.id);
+        handleOpenElysCard(match, msg.question || null);
+        return;
+      }
+
+      if (msg.type === 'teleportToFile' && msg.relativePath) {
+        const cleanPath = String(msg.relativePath).replace(/\\/g, '/');
+        const targetFileId = `file:${cleanPath}`;
+        const mode = msg.mode === 'micro' ? 'micro' : 'focus';
+
+        setActiveLens('structure');
+
+        if (mode === 'micro') {
+          await handleEnterScope(targetFileId);
+          setTeleportRequest({ nodeId: targetFileId, ts: Date.now() });
+          return;
+        }
+
+        const currentNodes = graphDataRef.current?.nodes || [];
+        const directMatch = currentNodes.find((n) => {
+          if (!n) return false;
+          if (n.id === targetFileId) return true;
+          const fp = String(n.file_path || n.metadata?.file_path || '').replace(/\\/g, '/');
+          return fp === cleanPath;
+        });
+
+        if (directMatch) {
+          await handleSelectNode(directMatch);
+          setTeleportRequest({ nodeId: directMatch.id, ts: Date.now() });
+          return;
+        }
+
+        // If we are in Macro view and the file lives inside a structural_component, enter that component first
+        const parentComponent = currentNodes.find((n) => {
+          if (n.type !== 'structural_component') return false;
+          const compPath = String(n.id || '')
+            .replace(/^comp:/, '')
+            .replace(/^component:/, '')
+            .replace(/\\/g, '/')
+            .replace(/\/+$/, '');
+          return compPath && cleanPath.startsWith(`${compPath}/`);
+        });
+
+        if (parentComponent) {
+          await handleEnterScope(parentComponent.id);
+          await handleSelectNode({ id: targetFileId, name: cleanPath.split('/').pop(), file_path: cleanPath, type: 'file' });
+          setTeleportRequest({ nodeId: targetFileId, ts: Date.now() });
+          return;
+        }
+
+        // Fallback: open the file's own Micro scope directly
+        await handleEnterScope(targetFileId);
+        setTeleportRequest({ nodeId: targetFileId, ts: Date.now() });
+      }
+    };
+
+    window.addEventListener('message', handleVsCodeMessage);
+    return () => window.removeEventListener('message', handleVsCodeMessage);
+  }, [isVsCodeMode, selectedDbId, handleOpenElysCard]);
+
   const currentDb = databases.find((d) => d.id === selectedDbId);
 
   return (
@@ -762,6 +913,12 @@ export default function App() {
           selectedNode={selectedNode}
           isElysCardOpen={elysCards.length > 0}
           onToggleElysCard={() => handleOpenElysCard(selectedNode)}
+          isVsCodeMode={isVsCodeMode}
+          followModeEnabled={followModeEnabled}
+          followBehavior={followBehavior}
+          onToggleFollowMode={handleToggleFollowMode}
+          onToggleFollowBehavior={handleToggleFollowBehavior}
+          hasApiKey={hasApiKey}
         />
 
         {/* Error Toast */}
@@ -817,6 +974,7 @@ export default function App() {
               onGitSubgraphLoaded={setGitSubgraphInfo}
               isDetailsPanelOpen={!isDetailsPanelCollapsed && activeLens === 'git'}
               onOpenElysCard={(node) => handleOpenElysCard(node || selectedNode)}
+              teleportRequest={teleportRequest}
             />
           </main>
 
@@ -839,7 +997,7 @@ export default function App() {
               projectName={currentDb?.title || selectedDbId}
               selectedNode={card.node}
               onSelectNode={handleSelectNode}
-              onInspectNode={(node) => setInspectingNode(node)}
+              onInspectNode={handleInspectNode}
               initialQuestion={card.initialQuestion}
             />
           ))}
@@ -864,7 +1022,7 @@ export default function App() {
                 onClose={() => handleSelectNode(null)}
                 onStatusChange={handleStatusChange}
                 onSelectNode={handleSelectNode}
-                onInspectNode={(node) => setInspectingNode(node)}
+                onInspectNode={handleInspectNode}
                 onToggleCollapse={() => setIsDetailsPanelCollapsed(true)}
                 activeLens={activeLens}
                 availableEntities={availableEntities}

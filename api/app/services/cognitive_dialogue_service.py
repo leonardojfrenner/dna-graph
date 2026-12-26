@@ -1414,6 +1414,121 @@ DIRETRIZES DE RESPOSTA:
             return short[:32]
         return (clean_target or "Conversa ELYS")[:28]
 
+    @staticmethod
+    def _classify_artifact_layer(relative_path: str) -> str:
+        """
+        Classifica de forma agnóstica de linguagem/framework se um arquivo pertence
+        a código de execução (runtime), artefato de migração/schema (deploy-only) ou testes.
+        """
+        norm = f"/{(relative_path or '').replace(chr(92), '/').lower().lstrip('/')}"
+        migration_markers = (
+            "/migrations/",
+            "/migrate/",
+            "/alembic/",
+            "/prisma/migrations/",
+            "/db/migrate/",
+            "/seeders/",
+            "/seeds/",
+            "/factories/",
+        )
+        if any(m in norm for m in migration_markers):
+            return "migration_schema"
+
+        test_markers = (
+            "/tests/",
+            "/test/",
+            "/__tests__/",
+            "/spec/",
+            ".test.",
+            ".spec.",
+        )
+        if any(m in norm for m in test_markers):
+            return "test_suite"
+
+        return "runtime"
+
+    @staticmethod
+    def _is_migration_schema_symbol(target_name: str) -> bool:
+        lower = (target_name or "").strip().lower()
+        return lower in {
+            "schema",
+            "blueprint",
+            "migration",
+            "illuminate\\support\\facades\\schema",
+            "illuminate\\database\\schema\\blueprint",
+            "illuminate\\database\\migrations\\migration",
+            "alembic",
+            "alembic.op",
+        } or lower.endswith("\\schema") or lower.endswith("\\blueprint") or lower.endswith("\\migration")
+
+    def _build_global_git_telemetry_block(self, proj_id: str) -> str:
+        """
+        Monta um resumo compacto e factual do histórico Git real (Top Hotspots,
+        Top Co-commits e commits recentes) para ancorar respostas globais da ELYS.
+        """
+        try:
+            hotspots = sqlite_index_service.get_all_hotspots(proj_id, limit=10)
+        except Exception:
+            hotspots = []
+
+        try:
+            couplings = sqlite_index_service.get_temporal_coupling(proj_id, limit=8)
+        except Exception:
+            couplings = []
+
+        try:
+            commits = sqlite_index_service.get_project_commits(proj_id, limit=10)
+        except Exception:
+            commits = []
+
+        if not hotspots and not couplings and not commits:
+            return "Sem telemetria Git indexada para este repositório."
+
+        sections: List[str] = []
+
+        if hotspots:
+            hs_lines = []
+            for h in hotspots:
+                rel = h.get("relative_path", "")
+                layer = self._classify_artifact_layer(rel)
+                layer_tag = " [MIGRATION/SCHEMA]" if layer == "migration_schema" else (" [TESTE]" if layer == "test_suite" else "")
+                commits_cnt = h.get("commit_count", 0)
+                added = h.get("lines_added", 0)
+                deleted = h.get("lines_deleted", 0)
+                fix_ratio = h.get("fix_ratio")
+                trend = h.get("trend") or ""
+                fix_str = f", {fix_ratio * 100:.0f}% fixes" if isinstance(fix_ratio, (int, float)) else ""
+                trend_str = f", tendência: {trend}" if trend else ""
+                hs_lines.append(
+                    f"- `{rel}`{layer_tag}: {commits_cnt} commits (+{added}/-{deleted} linhas{fix_str}{trend_str})"
+                )
+            sections.append("TOP HOTSPOTS REAIS (MAIOR ESFORÇO DE MANUTENÇÃO NO GIT):\n" + "\n".join(hs_lines))
+
+        if couplings:
+            cp_lines = []
+            for c in couplings:
+                fa = c.get("file_a", "")
+                fb = c.get("file_b", "")
+                cnt = c.get("co_commit_count", 0)
+                strength = c.get("strength")
+                st_str = f" ({strength * 100:.0f}% acoplamento)" if isinstance(strength, (int, float)) else ""
+                struct_str = "acoplamento estrutural + temporal" if c.get("has_structural_edge") else "acoplamento temporal oculto (sem import direto)"
+                cp_lines.append(f"- `{fa}` ↔ `{fb}`: {cnt} co-commits{st_str} [{struct_str}]")
+            sections.append("TOP CO-COMMITS (ARQUIVOS QUE MUDAM JUNTOS NO GIT):\n" + "\n".join(cp_lines))
+
+        if commits:
+            cm_lines = []
+            for cm in commits[:10]:
+                dt = (cm.get("committed_at") or "")[:10]
+                author = cm.get("author_name") or "Autor"
+                msg = (cm.get("message") or "").splitlines()[0][:95]
+                files_cnt = cm.get("files_changed_count", 0)
+                fix_tag = "[FIX] " if cm.get("is_fix") else ""
+                cm_lines.append(f"- ({dt}) {fix_tag}\"{msg}\" — {author} ({files_cnt} arquivos)")
+            sections.append("COMMITS MAIS RECENTES:\n" + "\n".join(cm_lines))
+
+        return "\n\n".join(sections)
+
     async def get_elys_contextual_intelligence(
         self,
         project_id: str,
@@ -1588,10 +1703,19 @@ DIRETRIZES DE RESPOSTA:
                 else:
                     # Busca semântica e factual determinística no SQLite a partir dos termos da pergunta
                     matched_symbols = sqlite_index_service.search_relevant_symbols(proj_id, question, limit=25)
-                    symbols_evidence_lines = [
-                        f"- [{s['symbol_type'].upper()}] `{s['name']}` em `{s['relative_path']}`" + (f" (L{s['line_start']}-L{s['line_end']})" if s.get("line_start") else "")
-                        for s in matched_symbols
-                    ]
+                    symbols_evidence_lines = []
+                    for s in matched_symbols:
+                        rel_p = s.get("relative_path", "")
+                        layer = self._classify_artifact_layer(rel_p)
+                        layer_tag = (
+                            " [MIGRATION/SCHEMA - DEPLOY ONLY, NÃO É RUNTIME]"
+                            if layer == "migration_schema"
+                            else (" [TESTE]" if layer == "test_suite" else "")
+                        )
+                        line_suffix = f" (L{s['line_start']}-L{s['line_end']})" if s.get("line_start") else ""
+                        symbols_evidence_lines.append(
+                            f"- [{s['symbol_type'].upper()}] `{s['name']}` em `{rel_p}`{line_suffix}{layer_tag}"
+                        )
 
                     # Core services mais representativos
                     core_services_lines = [
@@ -1599,11 +1723,21 @@ DIRETRIZES DE RESPOSTA:
                         for s in core_services[:20]
                     ]
 
-                    # Integrações externas mapeadas
-                    external_integrations_lines = [
-                        f"- `{e['target_name']}` ({e['refs_count']} referências no código)"
-                        for e in external_integrations[:12]
-                    ]
+                    # Integrações externas mapeadas (com distinção clara de utilitários de migração/schema)
+                    external_integrations_lines = []
+                    for e in external_integrations[:12]:
+                        t_name = e["target_name"]
+                        mig_note = (
+                            " [ferramenta de migração/schema de deploy, NÃO é overhead de runtime]"
+                            if self._is_migration_schema_symbol(t_name)
+                            else ""
+                        )
+                        external_integrations_lines.append(
+                            f"- `{t_name}` ({e['refs_count']} referências no código){mig_note}"
+                        )
+
+                    # Telemetria Git real (Hotspots, Co-commits e Commits Recentes)
+                    git_telemetry_block = self._build_global_git_telemetry_block(proj_id)
 
                     q_prompt = f"""Você é ELYS, a mente analítica e inteligência arquitetural do DNA Graph.
 O desenvolvedor abriu o card de interação (Shift + K) na VISÃO GLOBAL do projeto '{project_path.name}'.
@@ -1636,6 +1770,9 @@ FATOS E MECÂNICAS OBSERVADAS NO CÓDIGO:
 ATIVIDADE GIT RECENTE:
 {recent_git_impact or 'Sem histórico recente'}
 
+--- TELEMETRIA GIT REAL (COMMITS, HOTSPOTS E CO-COMMITS) ---
+{git_telemetry_block}
+
 PERGUNTA DO DESENVOLVEDOR:
 "{question}"
 
@@ -1644,7 +1781,9 @@ DIRETRIZES DE RESPOSTA (RIGOROSAS E TÉCNICAS):
 2. NUNCA negue que o projeto possui uma tecnologia (ex: IA, visão computacional, LLMs, mensageria, pagamentos, etc.) se os Core Services, Símbolos Relevantes ou Capacidades indicam que ela existe no repositório. Explique exatamente como ela é implementada no código.
 3. Se perguntado sobre "o que tem de mais uau / especial / diferencial", destaque as tecnologias e capacidades especializadas mapeadas (ex: LLMs, detecção por visão computacional, agentes de mensageria, voice input, multi-tenancy avançado), a orquestração de serviços e a complexidade técnica resolvida.
 4. Se perguntado sobre o funcionamento de uma área (ex: IA, autenticação, billing, inspeção), explique o pipeline arquitetural correlacionando Controllers ➔ Services ➔ Provedores/Entidades.
-5. Responda em tom técnico, transparente, sem prolixidade e direto ao ponto (máximo 3 a 4 parágrafos objetivos ou tópicos bem formatados em Markdown)."""
+5. SEPARAÇÃO RUNTIME vs. MIGRATIONS/SUPORTE (REGRA CRÍTICA): NUNCA trate arquivos de `migrations/`, `alembic/`, `seeds/`, `tests/` ou referências a `Schema`/`Blueprint`/`Migration` como execução em tempo real ou overhead de runtime em produção. Migrações executam apenas em deploy.
+6. TELEMETRIA GIT FACTUAL: Quando perguntado sobre esforço da equipe, commits, hotspots, gargalos de manutenção ou evolução histórica, ANCORE a resposta nos dados reais da seção TELEMETRIA GIT REAL — citando arquivos exatos, número de commits, linhas alteradas, percentual de fixes e pares de co-commits.
+7. Responda em tom técnico, transparente, sem prolixidade e direto ao ponto (máximo 3 a 4 parágrafos objetivos ou tópicos bem formatados em Markdown)."""
 
                     try:
                         answer = await LLMService.generate_text(
@@ -1971,7 +2110,7 @@ DIRETRIZES DE RESPOSTA (RIGOROSAS E TÉCNICAS):
                         "o fluxo chamador com erro 500 não tratado."
                     ),
                     "why_it_is_a_risk": "Afeta diretamente a resiliência dos fluxos que dependem deste componente quando serviços externos oscilam.",
-                    "affected_part": ", ".join([u["name"] for u in upstream_dependents[:3]]) or short_title if 'short_title' in locals() else node_id,
+                    "affected_part": ", ".join([u["name"] for u in upstream_dependents[:3]]) or (Path(rel_path).name if rel_path else node_id),
                     "affected_node_id": upstream_dependents[0]["id"] if upstream_dependents else node_id,
                     "evidence": f"Identificadas chamadas de I/O externo em '{rel_path}' sem bloco try/catch local correspondente.",
                     "epistemic_type": "proven",

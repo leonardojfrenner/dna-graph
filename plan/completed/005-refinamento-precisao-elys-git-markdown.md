@@ -1,9 +1,10 @@
 # Plano de Execução: Refinamento de Precisão Epistêmica, Telemetria Git e Markdown da ELYS
 
 **ID do Plano:** `PLAN-005`  
-**Status:** Backlog  
+**Status:** Concluído  
 **Criado em:** 26 de Dezembro de 2026  
-**Localização:** `plan/backlog/005-refinamento-precisao-elys-git-markdown.md`  
+**Concluído em:** 26 de Dezembro de 2026  
+**Localização:** `plan/completed/005-refinamento-precisao-elys-git-markdown.md`  
 **Dependência:** Nenhuma (melhoria transversal aplicável tanto no modo Web quanto na Extensão VS Code)  
 **Referências:**
 - Arquitetura de Documentação: [`docs/architecture/documentation-architecture.md`](../../docs/architecture/documentation-architecture.md)
@@ -84,13 +85,19 @@ Elevar o rigor epistêmico e a qualidade visual da **ELYS** garantindo que:
 
 ## 6. Critérios de Conclusão
 
-- [ ] A ELYS não atribui overhead de runtime a arquivos de `migrations/` ou referências a `Schema`/`Blueprint` de migrações.
-- [ ] Ao perguntar sobre o maior trabalho/esforço pelos commits, a ELYS cita arquivos concretos dos Top Hotspots com números reais de commits/churn e co-commits (quando disponíveis no índice Git).
-- [ ] Nenhum marcador `###` ou `*texto*` cru aparece nas respostas renderizadas no `ElysFloatingCard.jsx`, e nomes em `snake_case` (ex.: `company_id`, `service_step_executions`) permanecem intactos.
-- [ ] Testes unitários novos passam e os builds de `frontend/` e `vscode-extension/` concluem com 0 erros.
+- [x] A ELYS não atribui overhead de runtime a arquivos de `migrations/` ou referências a `Schema`/`Blueprint` de migrações (classificação agnóstica `_classify_artifact_layer` + `_is_migration_schema_symbol` + Diretriz 5 no prompt).
+- [x] Ao perguntar sobre o maior trabalho/esforço pelos commits, a ELYS recebe a seção `TELEMETRIA GIT REAL` com Top 10 Hotspots (commits, churn, `% fixes`, tendência), Top 8 Co-commits e últimos 10 commits.
+- [x] Nenhum marcador `###` ou `*texto*` cru aparece nas respostas renderizadas no `ElysFloatingCard.jsx`, e nomes em `snake_case` (ex.: `company_id`, `service_step_executions`) permanecem intactos.
+- [x] Testes unitários novos (`api/tests/test_elys_refinements.py` — 3/3) passam e os builds de `frontend/` e `vscode-extension/` concluem com 0 erros.
 
 ---
 
 ## 7. Progresso e Descobertas
 
-- **26/12/2026:** Plano criado no backlog (`PLAN-005`) a partir dos 3 pontos finos levantados na validação real da ELYS sobre o projeto `inspecflow_ai` dentro do VS Code.
+- **26/12/2026:**
+  - Plano criado no backlog e promovido para `plan/active/`.
+  - Implementados todos os 3 pilares:
+    1. Separação agnóstica Runtime vs. Migrations/Testes em `api/app/services/cognitive_dialogue_service.py`.
+    2. Bloco `TELEMETRIA GIT REAL` (Top 10 Hotspots + Top 8 Co-commits + 10 commits recentes) injetado no contexto global da ELYS.
+    3. Suporte a cabeçalhos `#..####`, listas numeradas e `*itálico*` preservando `snake_case` em `frontend/src/components/ElysFloatingCard.jsx`.
+  - Validação automatizada: `api/tests/test_elys_refinements.py` (3 passed in 0.45s), `frontend` build e `vscode-extension` build.

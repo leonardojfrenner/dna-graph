@@ -130,7 +130,8 @@ export const Tensor3DCanvas = ({
   onChangeGitBranch = null,
   onGitSubgraphLoaded = null,
   isDetailsPanelOpen = false,
-  onOpenElysCard = null
+  onOpenElysCard = null,
+  teleportRequest = null
 }) => {
   const containerRef = useRef(null);
   const graphInstanceRef = useRef(null);
@@ -3608,6 +3609,71 @@ export const Tensor3DCanvas = ({
       window.removeEventListener('message', handleWindowMessage);
     };
   }, []);
+
+  // Smooth Camera Teleport when triggered by VS Code Follow Mode or Context Menu
+  useEffect(() => {
+    if (!teleportRequest?.nodeId) return;
+    let cancelled = false;
+    let attempts = 0;
+
+    const tryFocus = () => {
+      if (cancelled) return;
+      const instance = graphInstanceRef.current;
+      if (!instance) {
+        if (attempts < 10) {
+          attempts += 1;
+          setTimeout(tryFocus, 180);
+        }
+        return;
+      }
+
+      const currentData = instance.graphData?.();
+      const nodes = currentData?.nodes || [];
+      const targetId = teleportRequest.nodeId;
+      const cleanRel = String(targetId).replace(/^file:/, '').replace(/\\/g, '/').toLowerCase();
+
+      const target = nodes.find((n) => {
+        if (!n) return false;
+        if (n.id === targetId) return true;
+        const fp = String(n.file_path || n.metadata?.file_path || '').replace(/\\/g, '/').toLowerCase();
+        if (fp && (fp === cleanRel || fp.endsWith('/' + cleanRel))) return true;
+        const nid = String(n.id || '').replace(/^file:/, '').replace(/\\/g, '/').toLowerCase();
+        return nid === cleanRel || nid.endsWith('/' + cleanRel);
+      });
+
+      if (!target || typeof target.x !== 'number') {
+        if (attempts < 10) {
+          attempts += 1;
+          setTimeout(tryFocus, 200);
+        }
+        return;
+      }
+
+      const nx = target.x || 0;
+      const ny = target.y || 0;
+      const nz = target.z || 0;
+      const distance = 145;
+      const hypot = Math.hypot(nx, ny, nz) || 1;
+      const distRatio = 1 + distance / hypot;
+
+      cameraTweenUntilRef.current = performance.now() + 950;
+      instance.cameraPosition(
+        {
+          x: nx === 0 && nz === 0 ? distance : nx * distRatio,
+          y: ny + 45,
+          z: nx === 0 && nz === 0 ? distance : nz * distRatio
+        },
+        { x: nx, y: ny, z: nz },
+        850
+      );
+    };
+
+    const timer = setTimeout(tryFocus, 120);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [teleportRequest]);
 
   // Dynamic Selection Cursor Update (0ms, 60fps in-place update without canvas recreation)
   useEffect(() => {

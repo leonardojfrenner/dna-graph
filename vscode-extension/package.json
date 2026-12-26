@@ -2,7 +2,7 @@
   "name": "dna-graph",
   "displayName": "DNA Graph 3D",
   "description": "Explorador Topológico 3D, Motor Tensorial de Dados, Evolução Git e Mente Cognitiva (ELYS) dentro do VS Code.",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "publisher": "dna-graph",
   "engines": {
     "vscode": "^1.85.0"
@@ -28,8 +28,66 @@
         "command": "dnaGraph.showLogs",
         "title": "DNA Graph: Mostrar Logs do Motor",
         "icon": "$(output)"
+      },
+      {
+        "command": "dnaGraph.showFileIn3D",
+        "title": "DNA Graph: Mostrar este arquivo no 3D",
+        "icon": "$(target)"
+      },
+      {
+        "command": "dnaGraph.diveIntoFileMicro",
+        "title": "DNA Graph: Mergulhar neste arquivo (Micro 3D)",
+        "icon": "$(zoom-in)"
+      },
+      {
+        "command": "dnaGraph.askElysAboutFile",
+        "title": "DNA Graph: Perguntar à ELYS sobre este arquivo",
+        "icon": "$(sparkle)"
+      },
+      {
+        "command": "dnaGraph.configureApiKey",
+        "title": "DNA Graph: Configurar Chave API (ELYS)",
+        "icon": "$(key)"
+      },
+      {
+        "command": "dnaGraph.clearApiKey",
+        "title": "DNA Graph: Remover Chave API (ELYS)",
+        "icon": "$(trash)"
       }
     ],
+    "menus": {
+      "editor/context": [
+        {
+          "command": "dnaGraph.showFileIn3D",
+          "group": "dnaGraph@1"
+        },
+        {
+          "command": "dnaGraph.diveIntoFileMicro",
+          "group": "dnaGraph@2"
+        },
+        {
+          "command": "dnaGraph.askElysAboutFile",
+          "group": "dnaGraph@3"
+        }
+      ],
+      "explorer/context": [
+        {
+          "command": "dnaGraph.showFileIn3D",
+          "when": "!explorerResourceIsFolder",
+          "group": "dnaGraph@1"
+        },
+        {
+          "command": "dnaGraph.diveIntoFileMicro",
+          "when": "!explorerResourceIsFolder",
+          "group": "dnaGraph@2"
+        },
+        {
+          "command": "dnaGraph.askElysAboutFile",
+          "when": "!explorerResourceIsFolder",
+          "group": "dnaGraph@3"
+        }
+      ]
+    },
     "viewsContainers": {
       "activitybar": [
         {
@@ -43,19 +101,38 @@
       "dna-graph": [
         {
           "id": "dnaGraph.explorerView",
-          "name": "Explorador 3D"
+          "name": "DNA Graph 3D"
         }
       ]
     },
-    "viewsWelcome": [
-      {
-        "view": "dnaGraph.explorerView",
-        "contents": "Visualize a arquitetura do seu projeto em espaço 3D tensorial, evolução Git e converse com a ELYS.\n[Abrir Explorador 3D](command:dnaGraph.openExplorer)\n[Reindexar Workspace](command:dnaGraph.reindexWorkspace)\n[Ver Logs do Motor](command:dnaGraph.showLogs)"
-      }
-    ],
     "configuration": {
       "title": "DNA Graph 3D",
       "properties": {
+        "dnaGraph.syncActiveEditor": {
+          "type": "boolean",
+          "default": true,
+          "description": "Ativa o Follow Mode: ao trocar de arquivo no editor, a câmera 3D teletransporta automaticamente até o nó correspondente."
+        },
+        "dnaGraph.followBehavior": {
+          "type": "string",
+          "enum": ["focus", "micro"],
+          "enumDescriptions": [
+            "Focar no Território: voa a câmera 3D até o arquivo no prisma territorial.",
+            "Entrar no Código (Micro): mergulha automaticamente nos símbolos internos do arquivo."
+          ],
+          "default": "focus",
+          "description": "Comportamento do teletransporte automático ao mudar de arquivo no editor."
+        },
+        "dnaGraph.autoReindexOnSave": {
+          "type": "boolean",
+          "default": true,
+          "description": "Atualiza o índice incrementalmente quando você salva um arquivo do workspace."
+        },
+        "dnaGraph.llmModel": {
+          "type": "string",
+          "default": "",
+          "description": "Modelo LLM opcional para a ELYS (ex.: google/gemini-3.1-flash-lite). Deixe vazio para usar o padrão."
+        },
         "dnaGraph.pythonPath": {
           "type": "string",
           "default": "",

@@ -1,171 +1,175 @@
-# GraphRAG Project Planner
+# DNA Graph — Explorador Topológico 3D & Mente Cognitiva (ELYS)
 
-Aplicação full-stack interativa para desmembramento, visualização e acompanhamento de projetos de software a partir de escopos textuais em Markdown utilizando **GraphRAG**, **FastAPI**, **OpenRouter (LLM)** e **React (Cytoscape.js)**.
+**DNA Graph** é um segundo cérebro técnico e explorador espacial tridimensional de software que funciona tanto como **extensão para o VS Code** quanto em modo web.
+
+Diferente de visualizadores de grafos tradicionais baseados em física aleatória, o DNA Graph analisa repositórios reais de forma determinística (AST multi-linguagem + histórico Git + fluxo tensorial de dados) e projeta a arquitetura no espaço 3D segundo um modelo tensorial:
+
+$$\mathcal{T}(r, l, \tau) \;\longrightarrow\; \mathbf{P}(X, Y, Z) \in \mathbb{R}^3$$
+
+* **Eixo X ($r$ — Território):** Distribui módulos por domínios arquiteturais (Frontend, Controllers, Services, Database, Infra).
+* **Eixo Y ($l$ — Estrato Hierárquico):** Organiza camadas por nível de abstração (Entrada → Regras → Persistência).
+* **Eixo Z ($\tau$ — Tempo & Criticidade):** Projeta profundidade temporal, churn e calor de manutenção extraídos do Git.
+
+### Principais Recursos
+* **Aba Arquitetura 3D:** Prismas territoriais aramados, navegação multi-escala (Macro → Meso → Micro/símbolos atômicos) e fluxo de dependências.
+* **Aba Git:** Linha do tempo de branches, **Top Hotspots** de manutenção e detecção de **co-commits** (acoplamento temporal oculto).
+* **ELYS (Camada Cognitiva):** Cards flutuantes multi-abas para conversar com o projeto em visão global ou focada em um nó — incluindo investigação de lacunas (`/?`) e análise preventiva de falhas (`/fx`).
+* **Integração Nativa no VS Code:** Abertura em 1 clique, **Teletransporte Automático (*Follow Mode*)** do editor para o 3D em Split View, ***Jump to Code*** na linha exata, menus de contexto e armazenamento seguro de credenciais via `SecretStorage`.
 
 ---
 
-## 🚀 Visão Geral
-
-O **GraphRAG Project Planner** lê documentos `.md` contendo requisitos de software e utiliza Inteligência Artificial / LLMs para extrair um grafo de conhecimento contendo:
-* **Entidades do Projeto**: Projeto, Módulos, Features, Épicos, Requisitos, Etapas e Tarefas;
-* **Relacionamentos e Dependências**: Conexões hierárquicas (`possui`) e dependências técnicas (`depende_de`, `bloqueia`);
-* **Estados de Desenvolvimento**: `Pendente (○)`, `Em andamento (◐)`, `Concluído (✓)`, `Bloqueado (!)`.
-
-A aplicação permite navegar do nível macro (visão geral do projeto) ao nível micro (tarefas individuais) em um grafo visual interativo e atualizar o status de desenvolvimento em tempo real com persistência local em cache.
-
----
-
-## 🛠️ Arquitetura do Projeto
+## 🛠️ Estrutura do Repositório
 
 ```text
 dna-graph/
-│
-├── api/                      # Backend Python + FastAPI
-│   ├── app/
-│   │   ├── main.py           # Aplicação FastAPI e rotas CORS
-│   │   ├── api/routes/       # Endpoints REST (health, databases, nodes)
-│   │   ├── core/config.py    # Leitura de credenciais e modelo
-│   │   ├── schemas/graph.py  # Modelos Pydantic (Nodes, Edges, Stats)
-│   │   └── services/         # GraphRAG Engine (LLM, Markdown, Graph, Cache)
-│   ├── requirements.txt      # Dependências da API
-│   └── venv/                 # Ambiente virtual Python
-│
-├── frontend/                 # Frontend React + Vite + Tailwind CSS + Cytoscape.js
-│   ├── src/
-│   │   ├── components/       # Componentes visuais (Sidebar, Header, GraphCanvas, DetailsPanel)
-│   │   ├── services/api.js   # Cliente HTTP Axios
-│   │   ├── App.jsx
-│   │   └── index.css
-│   └── package.json
-│
-├── databases/                # Bases de conhecimento (.md)
-│   ├── taskflow.md
-│   ├── ecommerce.md
-│   ├── sistema-financeiro.md
-│   └── app-delivery.md
-│
-├── .cache/                   # Cache local dos grafos estruturados JSON
-├── model.txt                 # Definição do modelo OpenRouter (ex: google/gemini-3.1-flash-lite)
-├── api_key.txt               # Chave de API do OpenRouter
-├── .gitignore
-└── README.md
+├── api/                 # Backend Python (FastAPI, AST multi-linguagem, SQLite, Git, ELYS)
+├── frontend/            # Interface 3D (React 18, Vite, Three.js / 3d-force-graph, Tailwind)
+├── vscode-extension/    # Extensão VS Code (TypeScript, Webview 3D, BackendManager, Follow Mode)
+├── docs/                # Documentação técnica consolidada (architecture/, decisions/, guides/)
+├── plan/                # Gestão de planos (ideas/, backlog/, active/, completed/)
+├── .vscode/launch.json  # Configuração de debug (F5) para rodar a extensão no VS Code
+└── AGENTS.md            # Diretrizes para desenvolvimento e agentes de IA
 ```
 
 ---
 
 ## 📋 Pré-requisitos
 
-* **Python 3.10+**
+Antes de começar, certifique-se de ter instalado na máquina:
+
+* **Git**
+* **Python 3.10+** (recomendado 3.12)
 * **Node.js 18+** e **npm**
+* **Visual Studio Code 1.85+**
 
 ---
 
-## ⚙️ Configuração das Credenciais e Modelo
+## 🚀 Instalação Passo a Passo (Clonando do GitHub)
 
-1. **Definição do Modelo**:
-   Edite o arquivo `model.txt` na raiz do projeto com o modelo desejado da OpenRouter:
-   ```text
-   google/gemini-3.1-flash-lite
-   ```
-
-2. **Chave da API**:
-   Insira sua chave OpenRouter no arquivo `api_key.txt` (ou `api-key.txt`):
-   ```text
-   sk-or-v1-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
-   ```
-   > ⚠️ **Nota de Segurança**: Os arquivos `api_key.txt` e `api-key.txt` estão incluídos no `.gitignore` e não devem ser commitados.
-
----
-
-## 🐍 1. Instalação e Execução do Backend (API FastAPI)
-
-Navegue até a pasta `api`:
+### 1. Clonar o repositório
 
 ```bash
+git clone https://github.com/leonardojfrenner/dna-graph.git
+cd dna-graph
+```
+
+### 2. Instalar as dependências do Backend (Python)
+
+```powershell
 cd api
-```
-
-### Criar o ambiente virtual `venv`:
-
-```bash
-python -m venv venv
-```
-
-### Ativar o ambiente virtual:
-
-* **Windows (PowerShell)**:
-  ```powershell
-  .\venv\Scripts\Activate.ps1
-  ```
-* **Windows (CMD)**:
-  ```cmd
-  venv\Scripts\activate.bat
-  ```
-* **Linux / macOS**:
-  ```bash
-  source venv/bin/activate
-  ```
-
-### Instalar as dependências:
-
-```bash
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
+cd ..
 ```
 
-### Iniciar o servidor FastAPI:
+> **Linux / macOS:** use `source .venv/bin/activate` no lugar de `.\.venv\Scripts\Activate.ps1`.
+> A extensão detecta automaticamente a pasta `.venv` (ou `venv`) dentro de `api/` ou da raiz do projeto.
 
-```bash
-uvicorn app.main:app --reload --port 8000
-```
+### 3. Instalar e compilar o Frontend (React + Vite)
 
-A API estará rodando em: `http://localhost:8000` (Documentação em `http://localhost:8000/docs`).
-
----
-
-## 💻 2. Instalação e Execução do Frontend (React + Vite)
-
-Em um novo terminal, navegue até a pasta `frontend`:
-
-```bash
+```powershell
 cd frontend
-```
-
-### Instalar as dependências Node.js:
-
-```bash
 npm install
+npm run build
+cd ..
 ```
 
-### Iniciar o servidor de desenvolvimento:
+### 4. Instalar e compilar a Extensão do VS Code
 
-```bash
-npm run dev
+```powershell
+cd vscode-extension
+npm install
+npm run build
+cd ..
 ```
 
-O frontend estará disponível em: `http://localhost:3000` (ou `http://localhost:5173`).
+O comando `npm run build` em `vscode-extension/` sincroniza automaticamente o build do frontend (`frontend/dist` → `vscode-extension/media`) e gera o bundle TypeScript da extensão (`vscode-extension/dist/extension.js`).
 
 ---
 
-## 🔄 Como adicionar novas Bases Markdown
+## 🧩 Como Rodar a Extensão no VS Code (Modo Debug com `F5`)
 
-Para adicionar um novo projeto à aplicação:
+Este é o fluxo principal para usar e depurar o DNA Graph dentro do VS Code:
 
-1. Crie um novo arquivo `.md` dentro do diretório `databases/` (exemplo: `databases/meu-novo-projeto.md`).
-2. Escreva o escopo em seções Markdown com cabeçalhos (`#`, `##`) e listas de requisitos.
-3. Abra a aplicação no navegador e a nova base aparecerá instantaneamente no **Sidebar**!
-4. Clique na base para processar e gerar o grafo de conhecimento via GraphRAG.
+### 1. Iniciar o Extension Development Host
+1. Abra a pasta raiz **`dna-graph`** no VS Code.
+2. Pressione **`F5`** (ou abra a aba **Run and Debug** `Ctrl+Shift+D` → selecione **`Executar Extensão DNA Graph (F5)`**).
+3. O VS Code abrirá automaticamente uma **segunda janela** intitulada `[Extension Development Host]` já com a extensão **DNA Graph 3D** ativa.
+
+### 2. Abrir o projeto que você deseja analisar
+1. Na janela `[Extension Development Host]`, clique em **`Arquivo → Abrir Pasta...`** e abra **qualquer repositório local** (PHP/Laravel, Python, JS/TS, etc.).
+2. Clique no ícone do **DNA Graph 3D** na barra lateral esquerda (*Activity Bar*) — ou no botão **`DNA Graph 3D`** na barra inferior (*Status Bar*).
+3. Com **1 clique**, a extensão:
+   * Encontra uma porta local livre (`127.0.0.1`);
+   * Sobe o motor Python/FastAPI automaticamente apontando para o workspace aberto;
+   * Armazena o banco SQLite de índice em um diretório isolado do VS Code (sem criar arquivos dentro do projeto analisado);
+   * Abre a aba **`DNA Graph 3D`** pronta para navegação e devolve a lateral para o seu Explorer de arquivos.
+
+### 3. Configurar a Chave API da ELYS (Opcional)
+Todo o mapa 3D, prismas e análise Git funcionam **100% offline**. Para ativar o diálogo completo com a **ELYS** (via OpenRouter):
+1. Clique no ícone de **engrenagem (`⚙️`)** no canto superior direito da aba do DNA Graph.
+2. Clique em **`Chave API (ELYS)`** e cole sua chave do OpenRouter (`sk-or-v1-...`).
+3. A chave é salva com segurança no **`SecretStorage`** nativo do VS Code (nunca em arquivos de texto no repositório).
+
+### 4. Fluxo de Uso no Dia a Dia (Split View)
+* **Teletransporte Automático (*Follow Mode*):** Deixe o código na coluna esquerda e o DNA Graph 3D na direita. Ao clicar em qualquer arquivo no editor, a câmera 3D voa automaticamente até o nó correspondente. Use o botão **`Seguir`** no topo para ligar/desligar ou alternar entre **`Foco`** (território) e **`Micro`** (mergulhar direto nos símbolos internos).
+* **Jump to Code:** Clique em **`Ver Código`** dentro da ELYS ou do painel de detalhes para abrir o arquivo real na linha exata ao lado do grafo.
+* **Menu de Contexto:** Clique com o botão direito em qualquer arquivo no editor ou no Explorer para:
+  * `DNA Graph: Mostrar este arquivo no 3D`
+  * `DNA Graph: Mergulhar neste arquivo (Micro 3D)`
+  * `DNA Graph: Perguntar à ELYS sobre este arquivo`
 
 ---
 
-## 📡 Endpoints da API REST
+## 🐛 Como Funciona o Debug Console e os Logs
 
-| Método | Endpoint | Descrição |
+Durante a execução com **`F5`**, você tem **3 painéis de diagnóstico** complementares:
+
+| Onde olhar | Atalho / Como abrir | O que mostra |
 |---|---|---|
-| `GET` | `/health` | Verificação de status da API e configuração do LLM |
-| `GET` | `/databases` | Lista todas as bases `.md` disponíveis e métricas |
-| `GET` | `/databases/{id}` | Metadados de uma base específica |
-| `POST` | `/databases/{id}/process` | Executa o GraphRAG LLM e atualiza o cache |
-| `GET` | `/databases/{id}/graph` | Retorna o grafo estruturado em JSON |
-| `GET` | `/databases/{id}/nodes/{node_id}` | Detalhes de um nó e suas dependências |
-| `GET` | `/databases/{id}/nodes/{node_id}/dependencies` | Subgrafo de dependências e bloqueios |
-| `PUT` | `/databases/{id}/nodes/{node_id}/status` | Atualiza o status (`pending`, `in_progress`, `completed`, `blocked`) |
+| **Debug Console** *(na janela principal do VS Code)* | `Ctrl+Shift+Y` | Logs do Extension Host (TypeScript), exceções da extensão e avaliação de variáveis em breakpoints colocados em `vscode-extension/src/*.ts`. |
+| **Output Channel `DNA Graph`** *(na janela `[Extension Development Host]`)* | Clique em `⚙️ → Ver Logs do Motor` (ou `Ctrl+Shift+U` e escolha `DNA Graph`) | Saída em tempo real do motor backend Python/Uvicorn: porta escolhida, caminho do Python/venv, workspace alvo, storage isolado, rotas HTTP e erros de análise. |
+| **Webview Developer Tools** *(na janela `[Extension Development Host]`)* | `Ctrl+Shift+P` → `Developer: Open Webview Developer Tools` | Console do Chromium, aba Network (chamadas HTTP à API local) e inspeção DOM/WebGL do frontend React + Three.js rodando dentro da aba 3D. |
+
+> **Dica de desenvolvimento:** Sempre que alterar código em `frontend/`, rode `npm run build` em `frontend/` e `npm run build` em `vscode-extension/`, depois pressione `Ctrl+R` na janela de teste (ou reinicie com `Ctrl+Shift+F5`). Se alterar apenas TypeScript em `vscode-extension/src/`, basta rodar `npm run compile` (ou manter `npm run watch` aberto).
+
+---
+
+## 🌐 Executando no Modo Web (Opcional)
+
+Caso prefira rodar a interface direto no navegador fora do VS Code:
+
+1. **Backend (`api/`):**
+   ```powershell
+   cd api
+   .\.venv\Scripts\Activate.ps1
+   uvicorn app.main:app --reload --port 8000
+   ```
+2. **Frontend (`frontend/`):**
+   ```powershell
+   cd frontend
+   npm run dev
+   ```
+3. Acesse `http://localhost:3000`. Para habilitar a ELYS no modo web, defina a variável de ambiente `OPENROUTER_API_KEY` ou crie um arquivo `api_key.txt` na raiz (ignorado pelo `.gitignore`).
+
+---
+
+## 🧪 Testes e Validação
+
+* **Backend (Pytest):**
+  ```powershell
+  cd api
+  python -m pytest tests/
+  ```
+* **Frontend (Build de produção Vite):**
+  ```powershell
+  cd frontend
+  npm run build
+  ```
+* **Extensão VS Code (Typecheck + Build):**
+  ```powershell
+  cd vscode-extension
+  npm run typecheck
+  npm run build
+  ```

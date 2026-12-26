@@ -70,13 +70,13 @@ const renderCodeBadge = (val, key) => {
 };
 
 /**
- * Parser inline que elimina asteriscos brutos (**) e dá destaque sóbrio
- * a caminhos e nomenclaturas do projeto com ícones suaves.
+ * Parser inline que elimina asteriscos brutos (** e *) e dá destaque sóbrio
+ * a caminhos e nomenclaturas do projeto com ícones suaves, preservando snake_case.
  */
 const parseInlineMarkdown = (text) => {
   if (!text) return null;
 
-  const tokenRegex = /(\*\*[^*]+\*\*|`[^`]+`|\b(?:app|resources|routes|config|database|src|public|tests?)\/[a-zA-Z0-9_./\-]+(?:\.[a-zA-Z0-9]+)?|\b[A-Za-z0-9_]+\.(?:php|js|jsx|ts|tsx|json|blade\.php|sql|md|ya?ml)\b)/g;
+  const tokenRegex = /(\*\*[^*]+\*\*|(?<!\*)\*(?!\s)[^*\n]+?(?<!\s)\*(?!\*)|`[^`]+`|\b(?:app|resources|routes|config|database|src|public|tests?)\/[a-zA-Z0-9_./\-]+(?:\.[a-zA-Z0-9]+)?|\b[A-Za-z0-9_]+\.(?:php|js|jsx|ts|tsx|py|json|blade\.php|sql|md|ya?ml)\b)/g;
 
   const elements = [];
   let lastIndex = 0;
@@ -94,6 +94,13 @@ const parseInlineMarkdown = (text) => {
         <strong key={`bold-${match.index}`} className="font-semibold text-slate-100">
           {parseInlineMarkdown(inner)}
         </strong>
+      );
+    } else if (token.startsWith('*') && token.endsWith('*') && token.length > 2) {
+      const inner = token.slice(1, -1);
+      elements.push(
+        <em key={`italic-${match.index}`} className="italic text-slate-200/95">
+          {parseInlineMarkdown(inner)}
+        </em>
       );
     } else if (token.startsWith('`') && token.endsWith('`')) {
       const codeVal = token.slice(1, -1);
@@ -113,7 +120,7 @@ const parseInlineMarkdown = (text) => {
 };
 
 /**
- * Renderizador de parágrafos e listas markdown sem caracteres brutos de controle
+ * Renderizador de parágrafos, cabeçalhos e listas markdown sem caracteres brutos de controle
  */
 export const FormattedMarkdown = ({ content, className = '' }) => {
   if (!content) return null;
@@ -126,6 +133,35 @@ export const FormattedMarkdown = ({ content, className = '' }) => {
         const trimmed = line.trim();
         if (!trimmed) {
           return <div key={lIdx} className="h-1" />;
+        }
+
+        // Cabeçalhos Markdown (#, ##, ###, ####) -> subtítulos tipográficos limpos
+        const headingMatch = trimmed.match(/^(#{1,4})\s+(.+)$/);
+        if (headingMatch) {
+          const level = headingMatch[1].length;
+          const headingText = headingMatch[2].trim();
+          const headingClass =
+            level <= 2
+              ? 'text-[13px] font-semibold text-slate-100 pt-2 pb-0.5 tracking-tight'
+              : 'text-xs font-semibold text-slate-100/95 pt-1.5 pb-0.5';
+          return (
+            <h4 key={lIdx} className={headingClass}>
+              {parseInlineMarkdown(headingText)}
+            </h4>
+          );
+        }
+
+        // Lista numerada (1. ..., 2. ...)
+        const numberedMatch = trimmed.match(/^(\d+\.)\s+(.+)$/);
+        if (numberedMatch) {
+          return (
+            <div key={lIdx} className="flex items-start gap-2 text-xs leading-relaxed text-slate-300">
+              <span className="text-slate-400 font-semibold flex-shrink-0 text-[11px] mt-0.5">
+                {numberedMatch[1]}
+              </span>
+              <div className="flex-1">{parseInlineMarkdown(numberedMatch[2])}</div>
+            </div>
+          );
         }
 
         const isBullet = trimmed.startsWith('- ') || trimmed.startsWith('* ') || trimmed.startsWith('• ');

@@ -15,8 +15,20 @@ import {
   Clock,
   PanelRight,
   Sparkles,
-  X
+  X,
+  Crosshair,
+  Settings,
+  KeyRound,
+  Terminal,
+  SlidersHorizontal
 } from 'lucide-react';
+import {
+  requestConfigureApiKey,
+  requestClearApiKey,
+  requestOpenVsCodeSettings,
+  requestShowMotorLogs,
+  requestReindexFromVsCode
+} from '../services/vscodeBridge';
 
 export const INVESTIGATION_MODES = [
   {
@@ -62,13 +74,21 @@ export const Header = ({
   onSelectNode,
   selectedNode = null,
   isElysCardOpen = false,
-  onToggleElysCard
+  onToggleElysCard,
+  isVsCodeMode = false,
+  followModeEnabled = true,
+  followBehavior = 'focus',
+  onToggleFollowMode,
+  onToggleFollowBehavior,
+  hasApiKey = false
 }) => {
   const [showProjectPopover, setShowProjectPopover] = useState(false);
   const [showSearchDropdown, setShowSearchDropdown] = useState(false);
+  const [showSettingsPopover, setShowSettingsPopover] = useState(false);
   const [inputPath, setInputPath] = useState(currentProjectPath || '');
   const popoverRef = useRef(null);
   const searchRef = useRef(null);
+  const settingsRef = useRef(null);
 
   useEffect(() => {
     if (currentProjectPath) {
@@ -84,6 +104,9 @@ export const Header = ({
       }
       if (searchRef.current && !searchRef.current.contains(e.target)) {
         setShowSearchDropdown(false);
+      }
+      if (settingsRef.current && !settingsRef.current.contains(e.target)) {
+        setShowSettingsPopover(false);
       }
     };
     document.addEventListener('mousedown', handleClickOutside);
@@ -396,6 +419,41 @@ export const Header = ({
           </div>
         )}
 
+        {/* VS Code Follow Mode Toggle (Editor -> 3D Teleport) */}
+        {isVsCodeMode && (
+          <div className="flex items-center rounded-xl bg-white/[0.04] border border-white/10 p-0.5">
+            <button
+              onClick={onToggleFollowMode}
+              title={
+                followModeEnabled
+                  ? 'Seguir Editor (ATIVADO): clicar em um arquivo no VS Code teletransporta a câmera 3D até ele'
+                  : 'Seguir Editor (DESATIVADO): clique para reativar o teletransporte automático'
+              }
+              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-mono font-medium transition-all cursor-pointer ${
+                followModeEnabled
+                  ? 'bg-cyan-500/20 text-cyan-200 border border-cyan-400/35'
+                  : 'text-slate-400 hover:text-slate-200 border border-transparent'
+              }`}
+            >
+              <Crosshair className={`w-3.5 h-3.5 ${followModeEnabled ? 'text-cyan-300' : 'text-slate-500'}`} />
+              <span>Seguir</span>
+            </button>
+            {followModeEnabled && (
+              <button
+                onClick={onToggleFollowBehavior}
+                title={
+                  followBehavior === 'micro'
+                    ? 'Modo Micro: ao clicar em um arquivo no VS Code, mergulha automaticamente nos símbolos internos'
+                    : 'Modo Foco: ao clicar em um arquivo no VS Code, voa a câmera até o arquivo no território'
+                }
+                className="px-2 py-1 rounded-lg text-[10px] font-mono uppercase tracking-wider text-slate-300 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+              >
+                {followBehavior === 'micro' ? 'Micro' : 'Foco'}
+              </button>
+            )}
+          </div>
+        )}
+
         {/* Sync Button */}
         <button
           onClick={onScanAndIndex || onReprocess}
@@ -405,6 +463,100 @@ export const Header = ({
         >
           <RefreshCw className={`w-3.5 h-3.5 ${isProcessing ? 'animate-spin text-cyan-400' : ''}`} />
         </button>
+
+        {/* Discreet VS Code Extension Settings Gear */}
+        {isVsCodeMode && (
+          <div className="relative" ref={settingsRef}>
+            <button
+              onClick={() => setShowSettingsPopover((prev) => !prev)}
+              title="Configurações da Extensão DNA Graph"
+              className={`p-2 rounded-xl border transition-all cursor-pointer ${
+                showSettingsPopover
+                  ? 'bg-white/10 border-white/25 text-white'
+                  : 'bg-white/[0.03] hover:bg-white/10 border-white/10 text-slate-400 hover:text-white'
+              }`}
+            >
+              <Settings className="w-3.5 h-3.5" />
+            </button>
+
+            {showSettingsPopover && (
+              <div className="absolute right-0 mt-2 w-72 rounded-2xl bg-slate-950/95 border border-white/15 shadow-2xl backdrop-blur-2xl p-2 z-50 font-mono text-xs text-slate-200">
+                <div className="px-2.5 py-1.5 text-[10px] uppercase tracking-wider text-slate-400 border-b border-white/10 mb-1.5 flex items-center justify-between">
+                  <span>Configurações • VS Code</span>
+                  <span className={`w-1.5 h-1.5 rounded-full ${hasApiKey ? 'bg-emerald-400' : 'bg-amber-400'}`} />
+                </div>
+
+                {/* Chave API da ELYS */}
+                <button
+                  onClick={() => {
+                    requestConfigureApiKey();
+                    setShowSettingsPopover(false);
+                  }}
+                  className="w-full text-left px-2.5 py-2 rounded-xl hover:bg-white/10 transition-colors flex items-center justify-between cursor-pointer"
+                >
+                  <span className="flex items-center gap-2 text-slate-200">
+                    <KeyRound className="w-3.5 h-3.5 text-cyan-400" />
+                    <span>Chave API (ELYS)</span>
+                  </span>
+                  <span className={`text-[10px] px-1.5 py-0.5 rounded ${hasApiKey ? 'bg-emerald-500/15 text-emerald-300' : 'bg-amber-500/15 text-amber-300'}`}>
+                    {hasApiKey ? 'Ativa' : 'Configurar'}
+                  </span>
+                </button>
+
+                {hasApiKey && (
+                  <button
+                    onClick={() => {
+                      requestClearApiKey();
+                      setShowSettingsPopover(false);
+                    }}
+                    className="w-full text-left px-2.5 py-1.5 rounded-xl hover:bg-rose-500/15 text-rose-300 transition-colors flex items-center gap-2 cursor-pointer text-[11px]"
+                  >
+                    <Trash2 className="w-3 h-3" />
+                    <span>Remover chave salva</span>
+                  </button>
+                )}
+
+                <div className="my-1.5 border-t border-white/10" />
+
+                {/* Reindexar Workspace */}
+                <button
+                  onClick={() => {
+                    requestReindexFromVsCode();
+                    setShowSettingsPopover(false);
+                  }}
+                  className="w-full text-left px-2.5 py-2 rounded-xl hover:bg-white/10 transition-colors flex items-center gap-2 text-slate-200 cursor-pointer"
+                >
+                  <RefreshCw className="w-3.5 h-3.5 text-slate-400" />
+                  <span>Reindexar Workspace</span>
+                </button>
+
+                {/* Ver Logs do Motor */}
+                <button
+                  onClick={() => {
+                    requestShowMotorLogs();
+                    setShowSettingsPopover(false);
+                  }}
+                  className="w-full text-left px-2.5 py-2 rounded-xl hover:bg-white/10 transition-colors flex items-center gap-2 text-slate-200 cursor-pointer"
+                >
+                  <Terminal className="w-3.5 h-3.5 text-slate-400" />
+                  <span>Ver Logs do Motor</span>
+                </button>
+
+                {/* Abrir aba nativa de Settings do VS Code */}
+                <button
+                  onClick={() => {
+                    requestOpenVsCodeSettings();
+                    setShowSettingsPopover(false);
+                  }}
+                  className="w-full text-left px-2.5 py-2 rounded-xl hover:bg-white/10 transition-colors flex items-center gap-2 text-slate-300 hover:text-white cursor-pointer"
+                >
+                  <SlidersHorizontal className="w-3.5 h-3.5 text-slate-400" />
+                  <span>Preferências do VS Code...</span>
+                </button>
+              </div>
+            )}
+          </div>
+        )}
       </div>
     </header>
   );

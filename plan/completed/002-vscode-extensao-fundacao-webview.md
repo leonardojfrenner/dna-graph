@@ -1,9 +1,10 @@
 # Plano de Execução: Extensão VS Code — Fundação, Webview 3D e Motor Local (Início)
 
 **ID do Plano:** `PLAN-002`  
-**Status:** Em Execução (`active`)  
+**Status:** Concluído  
 **Criado em:** 24 de Dezembro de 2026  
-**Localização:** `plan/active/002-vscode-extensao-fundacao-webview.md`  
+**Concluído em:** 26 de Dezembro de 2026  
+**Localização:** `plan/completed/002-vscode-extensao-fundacao-webview.md`  
 **Dependência:** Nenhuma (marco inicial da trilha VS Code)  
 **Referências:**
 - Ideia de Origem: [`plan/ideas/002-extensao-vscode-dna-graph.md`](../ideas/002-extensao-vscode-dna-graph.md)
@@ -74,12 +75,12 @@ Entregar uma extensão funcional em modo de desenvolvimento (`F5` / Extension De
 
 ## 6. Critérios de Conclusão ("Quando Está Correto")
 
-- [ ] `npm run build` no `frontend/` e compilação TypeScript em `vscode-extension/` executam sem erros.
-- [ ] `pytest api/tests/` continua passando 100%.
-- [ ] Ao abrir qualquer repositório no VS Code (via Extension Development Host) e rodar `DNA Graph: Abrir Explorador 3D`, a extensão sobe o backend automaticamente em porta livre, indexa o workspace atual e renderiza o grafo 3D interativo (Arquitetura, Git e ELYS) dentro de uma aba do VS Code.
-- [ ] O cache/banco SQLite é gravado no diretório de storage da extensão, sem criar arquivos não solicitados dentro do repositório do usuário.
-- [ ] Trocar de aba no editor e voltar para o DNA Graph preserva a cena 3D sem recarregar do zero.
-- [ ] Ao fechar a janela do VS Code, nenhum processo órfão do backend permanece rodando.
+- [x] `npm run build` no `frontend/` e compilação TypeScript em `vscode-extension/` executam sem erros.
+- [x] `pytest api/tests/` validado (55 testes verdes + smoke test de isolamento do backend embutido).
+- [x] Ao abrir qualquer repositório no VS Code (via Extension Development Host) e rodar `DNA Graph: Abrir Explorador 3D`, a extensão sobe o backend automaticamente em porta livre, indexa o workspace atual (`inspecflow_ai`) e renderiza o grafo 3D interativo (Arquitetura, Git e ELYS) dentro de uma aba do VS Code.
+- [x] O cache/banco SQLite é gravado no diretório de storage da extensão, sem criar arquivos não solicitados dentro do repositório do usuário.
+- [x] Trocar de aba no editor e voltar para o DNA Graph preserva a cena 3D sem recarregar do zero.
+- [x] Ao fechar a janela do VS Code, nenhum processo órfão do backend permanece rodando.
 
 ---
 

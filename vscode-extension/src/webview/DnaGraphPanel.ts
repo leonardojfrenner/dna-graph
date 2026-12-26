@@ -6,6 +6,19 @@ export interface DnaGraphPanelConfig {
   apiBaseUrl: string;
   workspaceName: string;
   workspacePath: string;
+  syncActiveEditor: boolean;
+  followBehavior: 'focus' | 'micro';
+  hasApiKey: boolean;
+}
+
+export interface DnaGraphPanelCallbacks {
+  onOpenFileAtLine: (filePath: string, lineStart?: number | null, lineEnd?: number | null) => Promise<void>;
+  onFollowPreferenceChanged: (enabled: boolean, behavior: 'focus' | 'micro') => Promise<void>;
+  onConfigureApiKey: () => Promise<void>;
+  onClearApiKey: () => Promise<void>;
+  onOpenVsCodeSettings: () => Promise<void>;
+  onShowLogs: () => void;
+  onReindexWorkspace: () => Promise<void>;
 }
 
 export class DnaGraphPanel {
@@ -14,17 +27,20 @@ export class DnaGraphPanel {
 
   private readonly panel: vscode.WebviewPanel;
   private readonly disposables: vscode.Disposable[] = [];
+  private isWebviewReady = false;
+  private pendingMessages: unknown[] = [];
 
   public static createOrShow(
     extensionUri: vscode.Uri,
-    config: DnaGraphPanelConfig
+    config: DnaGraphPanelConfig,
+    callbacks: DnaGraphPanelCallbacks
   ): DnaGraphPanel {
     const column = vscode.window.activeTextEditor
-      ? vscode.window.activeTextEditor.viewColumn
+      ? vscode.ViewColumn.Beside
       : vscode.ViewColumn.One;
 
     if (DnaGraphPanel.currentPanel) {
-      DnaGraphPanel.currentPanel.panel.reveal(column);
+      DnaGraphPanel.currentPanel.panel.reveal(DnaGraphPanel.currentPanel.panel.viewColumn || column, true);
       DnaGraphPanel.currentPanel.panel.title = `DNA Graph 3D — ${config.workspaceName}`;
       return DnaGraphPanel.currentPanel;
     }
@@ -33,7 +49,7 @@ export class DnaGraphPanel {
     const panel = vscode.window.createWebviewPanel(
       DnaGraphPanel.viewType,
       `DNA Graph 3D — ${config.workspaceName}`,
-      column || vscode.ViewColumn.One,
+      column,
       {
         enableScripts: true,
         retainContextWhenHidden: true,
@@ -41,14 +57,15 @@ export class DnaGraphPanel {
       }
     );
 
-    DnaGraphPanel.currentPanel = new DnaGraphPanel(panel, extensionUri, config);
+    DnaGraphPanel.currentPanel = new DnaGraphPanel(panel, extensionUri, config, callbacks);
     return DnaGraphPanel.currentPanel;
   }
 
   private constructor(
     panel: vscode.WebviewPanel,
     private readonly extensionUri: vscode.Uri,
-    config: DnaGraphPanelConfig
+    config: DnaGraphPanelConfig,
+    private readonly callbacks: DnaGraphPanelCallbacks
   ) {
     this.panel = panel;
     this.panel.webview.html = this.buildWebviewHtml(config);
@@ -65,10 +82,108 @@ export class DnaGraphPanel {
       null,
       this.disposables
     );
+
+    this.panel.webview.onDidReceiveMessage(
+      async (msg) => {
+        if (!msg || typeof msg !== 'object') return;
+
+        if (msg.type === 'webviewReady') {
+          this.isWebviewReady = true;
+          while (this.pendingMessages.length > 0) {
+            const queued = this.pendingMessages.shift();
+            if (queued) {
+              this.panel.webview.postMessage(queued);
+            }
+          }
+          return;
+        }
+
+        if (msg.type === 'openFileAtLine' && typeof msg.filePath === 'string') {
+          await this.callbacks.onOpenFileAtLine(msg.filePath, msg.lineStart, msg.lineEnd);
+          return;
+        }
+
+        if (msg.type === 'followModePreferenceChanged') {
+          await this.callbacks.onFollowPreferenceChanged(
+            Boolean(msg.enabled),
+            msg.behavior === 'micro' ? 'micro' : 'focus'
+          );
+          return;
+        }
+
+        if (msg.type === 'configureApiKey') {
+          await this.callbacks.onConfigureApiKey();
+          return;
+        }
+
+        if (msg.type === 'clearApiKey') {
+          await this.callbacks.onClearApiKey();
+          return;
+        }
+
+        if (msg.type === 'openVsCodeSettings') {
+          await this.callbacks.onOpenVsCodeSettings();
+          return;
+        }
+
+        if (msg.type === 'showLogs') {
+          this.callbacks.onShowLogs();
+          return;
+        }
+
+        if (msg.type === 'reindexWorkspace') {
+          await this.callbacks.onReindexWorkspace();
+        }
+      },
+      null,
+      this.disposables
+    );
+  }
+
+  public getViewColumn(): vscode.ViewColumn | undefined {
+    return this.panel.viewColumn;
   }
 
   public postMessage(message: unknown): void {
+    if (!this.isWebviewReady) {
+      this.pendingMessages.push(message);
+      return;
+    }
     this.panel.webview.postMessage(message);
+  }
+
+  public teleportToFile(relativePath: string, mode: 'focus' | 'micro' = 'focus'): void {
+    this.postMessage({
+      type: 'teleportToFile',
+      relativePath,
+      mode,
+    });
+  }
+
+  public askElysAboutFile(relativePath: string): void {
+    this.postMessage({
+      type: 'askElysAboutFile',
+      relativePath,
+    });
+  }
+
+  public notifyFollowModeChanged(enabled: boolean, behavior: 'focus' | 'micro'): void {
+    this.postMessage({
+      type: 'followModeChanged',
+      enabled,
+      behavior,
+    });
+  }
+
+  public notifyApiKeyStatusChanged(hasApiKey: boolean): void {
+    this.postMessage({
+      type: 'apiKeyStatusChanged',
+      hasApiKey,
+    });
+  }
+
+  public notifyWorkspaceUpdated(): void {
+    this.postMessage({ type: 'workspaceUpdated' });
   }
 
   private buildWebviewHtml(config: DnaGraphPanelConfig): string {
@@ -91,7 +206,6 @@ export class DnaGraphPanel {
     const webview = this.panel.webview;
     const mediaUri = vscode.Uri.joinPath(this.extensionUri, 'media');
 
-    // Rewrite relative asset paths (./assets/... or /assets/...) to webview URIs
     html = html.replace(
       /(src|href)=["'](?:\.\/|\/)([^"']+)["']/g,
       (_match, attr: string, relPath: string) => {
@@ -115,6 +229,9 @@ export class DnaGraphPanel {
       apiBaseUrl: config.apiBaseUrl,
       workspaceName: config.workspaceName,
       workspacePath: config.workspacePath,
+      syncActiveEditor: config.syncActiveEditor,
+      followBehavior: config.followBehavior,
+      hasApiKey: config.hasApiKey,
       isVsCodeWebview: true,
     });
 

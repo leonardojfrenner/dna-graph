@@ -12,10 +12,24 @@ export interface BackendStatus {
   workspacePath: string | null;
 }
 
+export interface BackendStartOptions {
+  apiKey?: string;
+  llmModel?: string;
+}
+
+export interface HotspotItem {
+  file_path: string;
+  commit_count: number;
+  churn_lines?: number;
+  total_churn?: number;
+  risk_score?: number;
+}
+
 export class BackendManager {
   private process: ChildProcess | null = null;
   private port: number | null = null;
   private activeWorkspacePath: string | null = null;
+  private activeStorageDir: string | null = null;
   private startingPromise: Promise<string> | null = null;
 
   constructor(
@@ -32,7 +46,11 @@ export class BackendManager {
     };
   }
 
-  public async ensureStarted(workspacePath: string, storageDir: string): Promise<string> {
+  public async ensureStarted(
+    workspacePath: string,
+    storageDir: string,
+    options: BackendStartOptions = {}
+  ): Promise<string> {
     if (
       this.process &&
       !this.process.killed &&
@@ -49,14 +67,28 @@ export class BackendManager {
       return this.startingPromise;
     }
 
-    this.startingPromise = this.startInternal(workspacePath, storageDir).finally(() => {
+    this.startingPromise = this.startInternal(workspacePath, storageDir, options).finally(() => {
       this.startingPromise = null;
     });
 
     return this.startingPromise;
   }
 
-  private async startInternal(workspacePath: string, storageDir: string): Promise<string> {
+  public async restartIfRunning(options: BackendStartOptions = {}): Promise<string | null> {
+    if (!this.activeWorkspacePath || !this.activeStorageDir) {
+      return null;
+    }
+    const ws = this.activeWorkspacePath;
+    const storage = this.activeStorageDir;
+    await this.stop();
+    return this.ensureStarted(ws, storage, options);
+  }
+
+  private async startInternal(
+    workspacePath: string,
+    storageDir: string,
+    options: BackendStartOptions
+  ): Promise<string> {
     await this.stop();
 
     const apiDir = this.resolveEngineDir(workspacePath);
@@ -87,6 +119,15 @@ export class BackendManager {
       PYTHONUNBUFFERED: '1',
     };
 
+    if (options.apiKey && options.apiKey.trim()) {
+      env.OPENROUTER_API_KEY = options.apiKey.trim();
+      this.output.appendLine(`[DNA Graph] Chave API da ELYS injetada via SecretStorage.`);
+    }
+
+    if (options.llmModel && options.llmModel.trim()) {
+      env.DNA_GRAPH_MODEL = options.llmModel.trim();
+    }
+
     const child = spawn(
       pythonExec,
       ['-m', 'uvicorn', 'app.main:app', '--host', '127.0.0.1', '--port', String(port)],
@@ -100,6 +141,7 @@ export class BackendManager {
     this.process = child;
     this.port = port;
     this.activeWorkspacePath = workspacePath;
+    this.activeStorageDir = storageDir;
 
     let exitedEarly = false;
     let exitInfo = '';
@@ -178,11 +220,55 @@ export class BackendManager {
     });
   }
 
+  public async fetchHotspots(limit = 15): Promise<HotspotItem[]> {
+    if (!this.port) {
+      return [];
+    }
+
+    return new Promise<HotspotItem[]>((resolve) => {
+      const req = http.get(
+        {
+          hostname: '127.0.0.1',
+          port: this.port!,
+          path: `/databases/hotspots?limit=${limit}`,
+          timeout: 8000,
+        },
+        (res) => {
+          const chunks: Buffer[] = [];
+          res.on('data', (c) => chunks.push(c));
+          res.on('end', () => {
+            if (!res.statusCode || res.statusCode < 200 || res.statusCode >= 300) {
+              resolve([]);
+              return;
+            }
+            try {
+              const parsed = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+              const list = Array.isArray(parsed)
+                ? parsed
+                : Array.isArray(parsed?.hotspots)
+                  ? parsed.hotspots
+                  : [];
+              resolve(list as HotspotItem[]);
+            } catch {
+              resolve([]);
+            }
+          });
+        }
+      );
+      req.on('error', () => resolve([]));
+      req.on('timeout', () => {
+        req.destroy();
+        resolve([]);
+      });
+    });
+  }
+
   public async stop(): Promise<void> {
     const child = this.process;
     this.process = null;
     this.port = null;
     this.activeWorkspacePath = null;
+    this.activeStorageDir = null;
 
     if (!child || child.killed || !child.pid) {
       return;
