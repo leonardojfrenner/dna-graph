@@ -705,14 +705,22 @@ export default function App() {
       });
       setCurrentScope(componentId);
       setBreadcrumbs(scopeData.breadcrumbs || []);
-      setSelectedNodeId(componentId);
 
-      try {
-        const details = await fetchNodeDetails(selectedDbId, componentId);
-        setNodeDetails(details);
-      } catch (err) {
-        const found = scopeData.nodes.find(n => n.id === componentId);
-        setNodeDetails(found ? { node: found } : null);
+      // Clear previous layer's selection when drilling down so no ghost selection marker remains on screen
+      const existsInNewScope = Array.isArray(scopeData.nodes) && scopeData.nodes.some((n) => n.id === componentId);
+      setSelectedNodeId(existsInNewScope ? componentId : null);
+      setSelectedOverlayNode(null);
+
+      if (existsInNewScope) {
+        try {
+          const details = await fetchNodeDetails(selectedDbId, componentId);
+          setNodeDetails(details);
+        } catch (err) {
+          const found = scopeData.nodes.find(n => n.id === componentId);
+          setNodeDetails(found ? { node: found } : null);
+        }
+      } else {
+        setNodeDetails(null);
       }
     } catch (err) {
       setErrorMessage(`Erro ao entrar no escopo: ${err.message || 'Verifique o backend'}`);
@@ -846,7 +854,7 @@ export default function App() {
 
         if (mode === 'micro') {
           await handleEnterScope(targetFileId);
-          setTeleportRequest({ nodeId: targetFileId, ts: Date.now() });
+          setTeleportRequest({ nodeId: targetFileId, mode: 'micro', scopeChanged: true, ts: Date.now() });
           return;
         }
 
@@ -860,7 +868,7 @@ export default function App() {
 
         if (directMatch) {
           await handleSelectNode(directMatch);
-          setTeleportRequest({ nodeId: directMatch.id, ts: Date.now() });
+          setTeleportRequest({ nodeId: directMatch.id, mode: 'focus', scopeChanged: false, ts: Date.now() });
           return;
         }
 
@@ -878,13 +886,13 @@ export default function App() {
         if (parentComponent) {
           await handleEnterScope(parentComponent.id);
           await handleSelectNode({ id: targetFileId, name: cleanPath.split('/').pop(), file_path: cleanPath, type: 'file' });
-          setTeleportRequest({ nodeId: targetFileId, ts: Date.now() });
+          setTeleportRequest({ nodeId: targetFileId, mode: 'focus', scopeChanged: true, ts: Date.now() });
           return;
         }
 
         // Fallback: open the file's own Micro scope directly
         await handleEnterScope(targetFileId);
-        setTeleportRequest({ nodeId: targetFileId, ts: Date.now() });
+        setTeleportRequest({ nodeId: targetFileId, mode: 'micro', scopeChanged: true, ts: Date.now() });
       }
     };
 

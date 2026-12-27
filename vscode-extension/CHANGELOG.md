@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.4 — 2026-12-27
+- Corrigida duplicação de label 3D ao selecionar nós com label permanente (ex.: `Ponto Quente` + `file`).
+- Corrigido zoom automático do teletransporte (*Follow Mode*): `zoomToFit` confortável no modo `Micro` e câmera preservando ângulo (`distance = 260`) no modo `Foco`, sem cair em pontos cegos.
+- Eliminada marcação fantasma de seleção no vazio ao adentrar camadas (*drill-down* em pastas e arquivos).
+
 ## 0.3.3 — 2026-12-27
 - Corrigido erro `AttributeError` (`sqlite3.Row`) ao entrar no escopo Micro de arquivos sem símbolos AST internos (`.blade.php`, `.json`, `.css`, `.md`, etc.).
 - Adicionado handler global de exceções com headers CORS no backend para nunca mascarar erros reais como `Network Error` no Webview.

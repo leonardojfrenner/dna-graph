@@ -3616,6 +3616,9 @@ export const Tensor3DCanvas = ({
     let cancelled = false;
     let attempts = 0;
 
+    const isMicroMode = teleportRequest.mode === 'micro';
+    const initialDelay = teleportRequest.scopeChanged ? 520 : 140;
+
     const tryFocus = () => {
       if (cancelled) return;
       const instance = graphInstanceRef.current;
@@ -3629,6 +3632,24 @@ export const Tensor3DCanvas = ({
 
       const currentData = instance.graphData?.();
       const nodes = currentData?.nodes || [];
+      if (nodes.length === 0) {
+        if (attempts < 10) {
+          attempts += 1;
+          setTimeout(tryFocus, 200);
+        }
+        return;
+      }
+
+      // In Micro mode, the entire visible scene IS the file and its internal symbols:
+      // frame the whole constellation comfortably instead of zooming blindly onto a single point.
+      if (isMicroMode) {
+        cameraTweenUntilRef.current = performance.now() + 900;
+        if (typeof instance.zoomToFit === 'function') {
+          instance.zoomToFit(750, 110);
+        }
+        return;
+      }
+
       const targetId = teleportRequest.nodeId;
       const cleanRel = String(targetId).replace(/^file:/, '').replace(/\\/g, '/').toLowerCase();
 
@@ -3641,8 +3662,8 @@ export const Tensor3DCanvas = ({
         return nid === cleanRel || nid.endsWith('/' + cleanRel);
       });
 
-      if (!target || typeof target.x !== 'number') {
-        if (attempts < 10) {
+      if (!target || typeof target.x !== 'number' || !Number.isFinite(target.x)) {
+        if (attempts < 8) {
           attempts += 1;
           setTimeout(tryFocus, 200);
         }
@@ -3652,23 +3673,36 @@ export const Tensor3DCanvas = ({
       const nx = target.x || 0;
       const ny = target.y || 0;
       const nz = target.z || 0;
-      const distance = 145;
-      const hypot = Math.hypot(nx, ny, nz) || 1;
-      const distRatio = 1 + distance / hypot;
 
+      // Preserve current camera viewing angle so the camera never snaps into a blind spot
+      const camera = instance.camera?.();
+      const controls = instance.controls?.();
+      const curCamPos = camera ? camera.position : new THREE.Vector3(340, 220, 360);
+      const curTarget = controls ? controls.target : new THREE.Vector3(0, 0, 0);
+      const dir = new THREE.Vector3().subVectors(curCamPos, curTarget);
+      if (dir.length() < 1) {
+        dir.set(1.0, 0.55, 1.0);
+      }
+      dir.normalize();
+      if (dir.y < 0.28) {
+        dir.y = 0.28;
+        dir.normalize();
+      }
+
+      const distance = 260;
       cameraTweenUntilRef.current = performance.now() + 950;
       instance.cameraPosition(
         {
-          x: nx === 0 && nz === 0 ? distance : nx * distRatio,
-          y: ny + 45,
-          z: nx === 0 && nz === 0 ? distance : nz * distRatio
+          x: nx + dir.x * distance,
+          y: ny + dir.y * distance,
+          z: nz + dir.z * distance
         },
         { x: nx, y: ny, z: nz },
         850
       );
     };
 
-    const timer = setTimeout(tryFocus, 120);
+    const timer = setTimeout(tryFocus, initialDelay);
     return () => {
       cancelled = true;
       clearTimeout(timer);
@@ -3685,6 +3719,11 @@ export const Tensor3DCanvas = ({
     const targetId = typeof selectedNode === 'string' ? selectedNode : selectedNode?.id;
     if (!targetId) {
       selGroup.visible = false;
+      const allNodes = graph.graphData()?.nodes || [];
+      for (let i = 0; i < allNodes.length; i++) {
+        const nativeLabel = allNodes[i]?.__threeObj?.userData?.labelSprite;
+        if (nativeLabel) nativeLabel.visible = true;
+      }
       updateSpritesLOD();
       if (typeof graph.linkOpacity === 'function') graph.linkOpacity(graph.linkOpacity());
       if (typeof graph.linkWidth === 'function') graph.linkWidth(graph.linkWidth());
@@ -3692,14 +3731,30 @@ export const Tensor3DCanvas = ({
     }
 
     const nodes = graph.graphData()?.nodes || [];
+
+    // Always restore any previously hidden native node labelSprites before updating selection
+    for (let i = 0; i < nodes.length; i++) {
+      const nativeLabel = nodes[i]?.__threeObj?.userData?.labelSprite;
+      if (nativeLabel) {
+        nativeLabel.visible = true;
+      }
+    }
+
+    // Only render the 3D selection ring if the node actually exists in the currently rendered scene
     const foundNode =
       nodes.find((n) => n.id === targetId) ||
       gitCommitNodesMapRef.current.get(targetId) ||
-      selectedNode;
+      null;
 
     if (foundNode && foundNode.x !== undefined && foundNode.y !== undefined && foundNode.z !== undefined) {
       selGroup.position.set(foundNode.x, foundNode.y, foundNode.z);
       selGroup.visible = true;
+
+      // Hide the node's own permanent labelSprite while the selection badge is active to prevent duplicate overlapping labels
+      const selectedNativeLabel = foundNode.__threeObj?.userData?.labelSprite;
+      if (selectedNativeLabel) {
+        selectedNativeLabel.visible = false;
+      }
 
       // Update selection badge sprite
       if (selectionSpriteRef.current) {
@@ -3721,14 +3776,22 @@ export const Tensor3DCanvas = ({
       );
       const totalFiles = foundNode.hierarchy?.total_files || foundNode.metrics?.files_count || 0;
       const subdirsCount = foundNode.hierarchy?.subdirs_count || 0;
+      const isHotspotNode = Boolean(
+        foundNode.git?.risk_level === 'critical' ||
+        foundNode.git?.risk_level === 'high' ||
+        (foundNode.metrics?.churn_score || 0) >= 60
+      );
 
+      const baseTypeLabel = foundNode.type_label || foundNode.symbol_type || foundNode.type || '';
       const typeLabel = isCommitNode
         ? `FIXADO EM EVIDÊNCIA • ${foundNode.metadata?.files_changed_count || foundNode.metadata?.files_modified?.length || 0} arquivos`
         : isContainer
           ? `${totalFiles} arquivos${subdirsCount > 0 ? ` • ${subdirsCount} subpastas` : ''}`
-          : (foundNode.type_label || foundNode.symbol_type || foundNode.type || '');
+          : isHotspotNode
+            ? (baseTypeLabel ? `Ponto Quente • ${baseTypeLabel}` : 'Ponto Quente')
+            : baseTypeLabel;
 
-      const sprite = createTextSprite(labelText, isCommitNode ? '#f8fafc' : '#38bdf8', 14, typeLabel);
+      const sprite = createTextSprite(labelText, isCommitNode ? '#f8fafc' : (isHotspotNode ? '#f87171' : '#38bdf8'), 14, typeLabel);
       sprite.position.set(0, isCommitNode ? -9.5 : -5.8, 0);
       selGroup.add(sprite);
       selectionSpriteRef.current = sprite;
