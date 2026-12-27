@@ -2,8 +2,27 @@
   "name": "dna-graph",
   "displayName": "DNA Graph 3D",
   "description": "Explorador Topológico 3D, Motor Tensorial de Dados, Evolução Git e Mente Cognitiva (ELYS) dentro do VS Code.",
-  "version": "0.2.0",
+  "version": "0.3.2",
   "publisher": "dna-graph",
+  "license": "MIT",
+  "icon": "resources/dna-graph-icon.png",
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/leonardojfrenner/dna-graph.git"
+  },
+  "keywords": [
+    "3d",
+    "architecture",
+    "graph",
+    "git",
+    "hotspots",
+    "visualization",
+    "elys",
+    "ast"
+  ],
   "engines": {
     "vscode": "^1.85.0"
   },
@@ -115,7 +134,10 @@
         },
         "dnaGraph.followBehavior": {
           "type": "string",
-          "enum": ["focus", "micro"],
+          "enum": [
+            "focus",
+            "micro"
+          ],
           "enumDescriptions": [
             "Focar no Território: voa a câmera 3D até o arquivo no prisma territorial.",
             "Entrar no Código (Micro): mergulha automaticamente nos símbolos internos do arquivo."
@@ -151,11 +173,13 @@
     "watch": "node esbuild.js --watch",
     "typecheck": "tsc --noEmit",
     "sync-frontend": "node scripts/sync-frontend.mjs",
-    "build": "npm run sync-frontend && npm run compile"
+    "build": "npm run sync-frontend && npm run compile",
+    "package:win32-x64": "npx vsce package --target win32-x64 --no-dependencies"
   },
   "devDependencies": {
     "@types/node": "^20.11.0",
     "@types/vscode": "^1.85.0",
+    "@vscode/vsce": "^4.1.1",
     "esbuild": "^0.24.0",
     "typescript": "^5.6.0"
   }

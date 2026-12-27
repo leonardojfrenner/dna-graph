@@ -31,14 +31,23 @@ class OverviewAgent(BaseCognitiveAgent):
         tables = [s for s in symbols if s["symbol_type"] == "table"]
         components = [s for s in symbols if s["symbol_type"] == "component"]
 
-        # Extrair propósito do produto do README se disponível
+        # Extrair propósito do produto do README se disponível (ignorando HTML, badges, imagens e boilerplate padrão)
         readme_text = entry_docs.get("README.md") or entry_docs.get("readme.md") or ""
         readme_purpose = ""
         if readme_text:
-            cleaned_lines = [
-                line.strip() for line in readme_text.splitlines()
-                if line.strip() and not line.strip().startswith("#") and not line.strip().startswith("[!") and not line.strip().startswith("[<")
-            ]
+            cleaned_lines = []
+            for raw_line in readme_text.splitlines():
+                s = raw_line.strip()
+                sl = s.lower()
+                if not s or len(s) < 20:
+                    continue
+                if s.startswith(("#", "<", "![", "[!", "[<", "---", "|", "```", ">")):
+                    continue
+                if any(tag in sl for tag in ("<img", "<a ", "</p>", "</div>", "</span>", "shields.io", "badge.svg")):
+                    continue
+                if "laravel is a web application framework" in sl:
+                    continue
+                cleaned_lines.append(s)
             if cleaned_lines:
                 readme_purpose = cleaned_lines[0]
 

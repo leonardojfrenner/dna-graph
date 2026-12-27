@@ -803,6 +803,17 @@ export default function App() {
         return;
       }
 
+      if (msg.type === 'backendConfigChanged' && msg.apiBaseUrl) {
+        if (typeof window !== 'undefined') {
+          window.__DNA_GRAPH_CONFIG__ = {
+            ...(window.__DNA_GRAPH_CONFIG__ || {}),
+            apiBaseUrl: msg.apiBaseUrl,
+            sessionToken: msg.sessionToken || null,
+          };
+        }
+        return;
+      }
+
       if (msg.type === 'workspaceUpdated') {
         if (selectedDbId) {
           loadGraph(selectedDbId);

@@ -4,6 +4,7 @@ import * as path from 'node:path';
 
 export interface DnaGraphPanelConfig {
   apiBaseUrl: string;
+  sessionToken: string;
   workspaceName: string;
   workspacePath: string;
   syncActiveEditor: boolean;
@@ -182,6 +183,14 @@ export class DnaGraphPanel {
     });
   }
 
+  public notifyBackendConfigChanged(apiBaseUrl: string, sessionToken: string): void {
+    this.postMessage({
+      type: 'backendConfigChanged',
+      apiBaseUrl,
+      sessionToken,
+    });
+  }
+
   public notifyWorkspaceUpdated(): void {
     this.postMessage({ type: 'workspaceUpdated' });
   }
@@ -227,6 +236,7 @@ export class DnaGraphPanel {
 
     const runtimeConfigJson = JSON.stringify({
       apiBaseUrl: config.apiBaseUrl,
+      sessionToken: config.sessionToken,
       workspaceName: config.workspaceName,
       workspacePath: config.workspacePath,
       syncActiveEditor: config.syncActiveEditor,

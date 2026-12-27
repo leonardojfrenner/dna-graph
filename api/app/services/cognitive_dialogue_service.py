@@ -1565,7 +1565,7 @@ DIRETRIZES DE RESPOSTA:
             external_integrations = cog_ctx.get("external_integrations", [])
             multi_tenant = cog_ctx.get("multi_tenant", {})
 
-            # Síntese rica e informativa do propósito
+            # Síntese rica e informativa do propósito (filtrando HTML cru, badges e imagens)
             purpose_summary = ""
             if overview_text:
                 in_frontmatter = False
@@ -1579,11 +1579,19 @@ DIRETRIZES DE RESPOSTA:
                     cleaned = stripped.lstrip("-*# ").strip()
                     if not cleaned or cleaned.startswith("generated_at") or cleaned.startswith("project:"):
                         continue
+                    candidate = ""
                     if cleaned.startswith("[Documentado]") or cleaned.startswith("[Inferência IA]"):
-                        purpose_summary = cleaned.replace("[Documentado] ", "").replace("[Inferência IA] ", "")
-                        break
+                        candidate = cleaned.replace("[Documentado] ", "").replace("[Inferência IA] ", "").strip()
                     elif len(cleaned) > 30 and not stripped.startswith("#"):
-                        purpose_summary = cleaned
+                        candidate = cleaned
+                    if candidate:
+                        cl = candidate.lower()
+                        if (
+                            candidate.startswith(("<", "![", "[!"))
+                            or any(tag in cl for tag in ("<img", "<a ", "</p>", "</div>", "shields.io", "laravel is a web application framework"))
+                        ):
+                            continue
+                        purpose_summary = candidate
                         break
 
             proj_title = project_path.name.replace("_", " ").title() if hasattr(project_path, "name") else str(proj_id).replace("_", " ").title()

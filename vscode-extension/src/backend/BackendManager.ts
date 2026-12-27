@@ -3,13 +3,16 @@ import * as path from 'node:path';
 import * as fs from 'node:fs';
 import * as net from 'node:net';
 import * as http from 'node:http';
+import * as crypto from 'node:crypto';
 import { ChildProcess, spawn, execFile } from 'node:child_process';
 
 export interface BackendStatus {
   running: boolean;
   port: number | null;
   apiBaseUrl: string | null;
+  sessionToken: string | null;
   workspacePath: string | null;
+  mode: 'sidecar' | 'python' | null;
 }
 
 export interface BackendStartOptions {
@@ -17,20 +20,19 @@ export interface BackendStartOptions {
   llmModel?: string;
 }
 
-export interface HotspotItem {
-  file_path: string;
-  commit_count: number;
-  churn_lines?: number;
-  total_churn?: number;
-  risk_score?: number;
+export interface BackendStartResult {
+  apiBaseUrl: string;
+  sessionToken: string;
 }
 
 export class BackendManager {
   private process: ChildProcess | null = null;
   private port: number | null = null;
+  private sessionToken: string | null = null;
   private activeWorkspacePath: string | null = null;
   private activeStorageDir: string | null = null;
-  private startingPromise: Promise<string> | null = null;
+  private activeMode: 'sidecar' | 'python' | null = null;
+  private startingPromise: Promise<BackendStartResult> | null = null;
 
   constructor(
     private readonly extensionPath: string,
@@ -42,7 +44,9 @@ export class BackendManager {
       running: Boolean(this.process && !this.process.killed && this.port),
       port: this.port,
       apiBaseUrl: this.port ? `http://127.0.0.1:${this.port}` : null,
+      sessionToken: this.sessionToken,
       workspacePath: this.activeWorkspacePath,
+      mode: this.activeMode,
     };
   }
 
@@ -50,16 +54,20 @@ export class BackendManager {
     workspacePath: string,
     storageDir: string,
     options: BackendStartOptions = {}
-  ): Promise<string> {
+  ): Promise<BackendStartResult> {
     if (
       this.process &&
       !this.process.killed &&
       this.port &&
+      this.sessionToken &&
       this.activeWorkspacePath === workspacePath
     ) {
       const alive = await this.checkHealth(this.port);
       if (alive) {
-        return `http://127.0.0.1:${this.port}`;
+        return {
+          apiBaseUrl: `http://127.0.0.1:${this.port}`,
+          sessionToken: this.sessionToken,
+        };
       }
     }
 
@@ -74,7 +82,9 @@ export class BackendManager {
     return this.startingPromise;
   }
 
-  public async restartIfRunning(options: BackendStartOptions = {}): Promise<string | null> {
+  public async restartIfRunning(
+    options: BackendStartOptions = {}
+  ): Promise<BackendStartResult | null> {
     if (!this.activeWorkspacePath || !this.activeStorageDir) {
       return null;
     }
@@ -88,27 +98,22 @@ export class BackendManager {
     workspacePath: string,
     storageDir: string,
     options: BackendStartOptions
-  ): Promise<string> {
+  ): Promise<BackendStartResult> {
     await this.stop();
 
-    const apiDir = this.resolveEngineDir(workspacePath);
-    if (!apiDir) {
+    const sidecarPath = this.resolveSidecarBinary();
+    const apiDir = sidecarPath ? null : this.resolveEngineDir(workspacePath);
+
+    if (!sidecarPath && !apiDir) {
       throw new Error(
-        'Diretório do motor backend (api/) não encontrado. Configure "dnaGraph.enginePath" nas configurações do VS Code.'
+        'Motor do DNA Graph não encontrado (nem binário sidecar embutido nem diretório api/). Configure "dnaGraph.enginePath" nas configurações do VS Code.'
       );
     }
 
-    const pythonExec = this.resolvePythonExecutable(apiDir);
     const port = await this.findFreePort();
+    const sessionToken = crypto.randomBytes(24).toString('hex');
 
     fs.mkdirSync(storageDir, { recursive: true });
-
-    this.output.appendLine(`[DNA Graph] Iniciando motor local...`);
-    this.output.appendLine(`[DNA Graph] Python: ${pythonExec}`);
-    this.output.appendLine(`[DNA Graph] Engine dir: ${apiDir}`);
-    this.output.appendLine(`[DNA Graph] Workspace alvo: ${workspacePath}`);
-    this.output.appendLine(`[DNA Graph] Storage isolado: ${storageDir}`);
-    this.output.appendLine(`[DNA Graph] Porta local: ${port}`);
 
     const env: NodeJS.ProcessEnv = {
       ...process.env,
@@ -116,6 +121,7 @@ export class BackendManager {
       PROJECT_PATH: workspacePath,
       DNA_GRAPH_FORCE_WORKSPACE: '1',
       DNA_GRAPH_STORAGE_DIR: storageDir,
+      DNA_GRAPH_SESSION_TOKEN: sessionToken,
       PYTHONUNBUFFERED: '1',
     };
 
@@ -128,18 +134,44 @@ export class BackendManager {
       env.DNA_GRAPH_MODEL = options.llmModel.trim();
     }
 
-    const child = spawn(
-      pythonExec,
-      ['-m', 'uvicorn', 'app.main:app', '--host', '127.0.0.1', '--port', String(port)],
-      {
-        cwd: apiDir,
+    let child: ChildProcess;
+    if (sidecarPath) {
+      this.activeMode = 'sidecar';
+      this.output.appendLine(`[DNA Graph] Iniciando motor autocontido (Sidecar)...`);
+      this.output.appendLine(`[DNA Graph] Binário: ${sidecarPath}`);
+      this.output.appendLine(`[DNA Graph] Workspace alvo: ${workspacePath}`);
+      this.output.appendLine(`[DNA Graph] Storage isolado: ${storageDir}`);
+      this.output.appendLine(`[DNA Graph] Porta local: ${port}`);
+
+      child = spawn(sidecarPath, ['--host', '127.0.0.1', '--port', String(port)], {
+        cwd: path.dirname(sidecarPath),
         env,
         windowsHide: true,
-      }
-    );
+      });
+    } else {
+      this.activeMode = 'python';
+      const pythonExec = this.resolvePythonExecutable(apiDir!);
+      this.output.appendLine(`[DNA Graph] Iniciando motor local (Python dev)...`);
+      this.output.appendLine(`[DNA Graph] Python: ${pythonExec}`);
+      this.output.appendLine(`[DNA Graph] Engine dir: ${apiDir}`);
+      this.output.appendLine(`[DNA Graph] Workspace alvo: ${workspacePath}`);
+      this.output.appendLine(`[DNA Graph] Storage isolado: ${storageDir}`);
+      this.output.appendLine(`[DNA Graph] Porta local: ${port}`);
+
+      child = spawn(
+        pythonExec,
+        ['-m', 'uvicorn', 'app.main:app', '--host', '127.0.0.1', '--port', String(port)],
+        {
+          cwd: apiDir!,
+          env,
+          windowsHide: true,
+        }
+      );
+    }
 
     this.process = child;
     this.port = port;
+    this.sessionToken = sessionToken;
     this.activeWorkspacePath = workspacePath;
     this.activeStorageDir = storageDir;
 
@@ -167,10 +199,12 @@ export class BackendManager {
       if (this.process === child) {
         this.process = null;
         this.port = null;
+        this.sessionToken = null;
+        this.activeMode = null;
       }
     });
 
-    const ready = await this.waitForHealth(port, 25000, () => exitedEarly);
+    const ready = await this.waitForHealth(port, 30000, () => exitedEarly);
     if (!ready) {
       await this.stop();
       throw new Error(
@@ -180,13 +214,25 @@ export class BackendManager {
       );
     }
 
-    this.output.appendLine(`[DNA Graph] Motor pronto em http://127.0.0.1:${port}`);
-    return `http://127.0.0.1:${port}`;
+    this.output.appendLine(
+      `[DNA Graph] Motor pronto (${this.activeMode}) em http://127.0.0.1:${port}`
+    );
+    return {
+      apiBaseUrl: `http://127.0.0.1:${port}`,
+      sessionToken,
+    };
   }
 
   public async triggerReindex(): Promise<void> {
     if (!this.port) {
       throw new Error('O motor local do DNA Graph ainda não está em execução.');
+    }
+
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+    };
+    if (this.sessionToken) {
+      headers['X-DNA-Graph-Token'] = this.sessionToken;
     }
 
     await new Promise<void>((resolve, reject) => {
@@ -196,7 +242,7 @@ export class BackendManager {
           port: this.port!,
           path: '/databases/scan-index',
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers,
           timeout: 180000,
         },
         (res) => {
@@ -220,55 +266,14 @@ export class BackendManager {
     });
   }
 
-  public async fetchHotspots(limit = 15): Promise<HotspotItem[]> {
-    if (!this.port) {
-      return [];
-    }
-
-    return new Promise<HotspotItem[]>((resolve) => {
-      const req = http.get(
-        {
-          hostname: '127.0.0.1',
-          port: this.port!,
-          path: `/databases/hotspots?limit=${limit}`,
-          timeout: 8000,
-        },
-        (res) => {
-          const chunks: Buffer[] = [];
-          res.on('data', (c) => chunks.push(c));
-          res.on('end', () => {
-            if (!res.statusCode || res.statusCode < 200 || res.statusCode >= 300) {
-              resolve([]);
-              return;
-            }
-            try {
-              const parsed = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-              const list = Array.isArray(parsed)
-                ? parsed
-                : Array.isArray(parsed?.hotspots)
-                  ? parsed.hotspots
-                  : [];
-              resolve(list as HotspotItem[]);
-            } catch {
-              resolve([]);
-            }
-          });
-        }
-      );
-      req.on('error', () => resolve([]));
-      req.on('timeout', () => {
-        req.destroy();
-        resolve([]);
-      });
-    });
-  }
-
   public async stop(): Promise<void> {
     const child = this.process;
     this.process = null;
     this.port = null;
+    this.sessionToken = null;
     this.activeWorkspacePath = null;
     this.activeStorageDir = null;
+    this.activeMode = null;
 
     if (!child || child.killed || !child.pid) {
       return;
@@ -288,6 +293,23 @@ export class BackendManager {
         // ignore
       }
     }
+  }
+
+  private resolveSidecarBinary(): string | null {
+    const platformTag = `${process.platform}-${process.arch}`;
+    const exeName = process.platform === 'win32' ? 'dna-graph-engine.exe' : 'dna-graph-engine';
+
+    const candidates = [
+      path.join(this.extensionPath, 'bin', platformTag, 'dna-graph-engine', exeName),
+      path.join(this.extensionPath, 'bin', platformTag, exeName),
+    ];
+
+    for (const candidate of candidates) {
+      if (fs.existsSync(candidate)) {
+        return candidate;
+      }
+    }
+    return null;
   }
 
   private resolveEngineDir(workspacePath: string): string | null {

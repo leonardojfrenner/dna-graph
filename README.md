@@ -136,6 +136,43 @@ Durante a execução com **`F5`**, você tem **3 painéis de diagnóstico** comp
 
 ---
 
+## 📦 Distribuição Autocontida (`.vsix` + Executável Sidecar)
+
+Para distribuir o DNA Graph a qualquer usuário Windows **sem exigir Python, `venv`, Node.js ou clone do repositório**, o projeto empacota a extensão em um arquivo `.vsix` autocontido (`dna-graph-win32-x64-*.vsix`).
+
+### Como o executável funciona por baixo dos panos
+
+1. **Motor Embutido (`dna-graph-engine.exe`):** O backend FastAPI + parser AST + analisador Git + SQLite + perfis de frameworks (`app/profiles/`, `app/config/`) é compilado via **PyInstaller (`--onedir`)** e embutido em `bin/win32-x64/dna-graph-engine/` dentro do `.vsix`.
+2. **Inicialização Automática:** Ao abrir o DNA Graph no VS Code, o `BackendManager` detecta automaticamente o executável embutido (usando Python local apenas como fallback em modo de desenvolvimento), escolhe uma porta livre em `127.0.0.1` e aponta o motor para o workspace aberto.
+3. **Isolamento & Segurança Local:**
+   * O banco SQLite (`index.db`) fica salvo no diretório de storage da própria extensão (`context.storageUri`), **sem criar nenhum arquivo dentro do repositório do usuário**.
+   * A cada sessão, a extensão gera um **token efêmero aleatório** (`DNA_GRAPH_SESSION_TOKEN`) validado no header `X-DNA-Graph-Token` — bloqueando chamadas externas não autorizadas (`401`) na porta local.
+   * Ao salvar ou remover a chave API da ELYS pela engrenagem `⚙️` (`SecretStorage`), o motor reinicia com a nova credencial em memória e sincroniza automaticamente a nova porta e token com a aba 3D aberta.
+   * Ao fechar o VS Code, o processo filho é encerrado de forma limpa (zero processos órfãos).
+
+### Instalar o `.vsix` gerado
+
+```powershell
+code --install-extension "vscode-extension\dna-graph-win32-x64-0.3.2.vsix"
+```
+
+*(Ou pela interface do VS Code: abra **Extensions** `Ctrl+Shift+X` → clique em `...` → **Install from VSIX...** e selecione o arquivo.)*
+
+### Gerar um novo pacote `.vsix` (Windows x64)
+
+O script [scripts/build-vsix.ps1](scripts/build-vsix.ps1) automatiza todo o pipeline (build do frontend Vite → empacotamento do sidecar com PyInstaller → compilação TypeScript → empacotamento via `@vscode/vsce`):
+
+```powershell
+# Pipeline completo (frontend + sidecar Python + extensão + .vsix)
+powershell -ExecutionPolicy Bypass -File .\scripts\build-vsix.ps1
+
+# Atalhos úteis durante ajustes rápidos:
+powershell -ExecutionPolicy Bypass -File .\scripts\build-vsix.ps1 -SkipFrontend  # pula o Vite build
+powershell -ExecutionPolicy Bypass -File .\scripts\build-vsix.ps1 -SkipSidecar   # reutiliza o .exe já compilado
+```
+
+---
+
 ## 🌐 Executando no Modo Web (Opcional)
 
 Caso prefira rodar a interface direto no navegador fora do VS Code:

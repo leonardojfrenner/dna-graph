@@ -1,4 +1,5 @@
 import os
+import sys
 import json
 import re
 from pathlib import Path
@@ -11,7 +12,10 @@ class FrameworkProfileService:
     """
 
     def __init__(self, profiles_dir: Optional[Path] = None, config_dir: Optional[Path] = None):
-        self.base_dir = Path(__file__).resolve().parent.parent
+        if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
+            self.base_dir = Path(sys._MEIPASS) / "app"
+        else:
+            self.base_dir = Path(__file__).resolve().parent.parent
         self.profiles_dir = profiles_dir or (self.base_dir / "profiles")
         self.config_dir = config_dir or (self.base_dir / "config")
         

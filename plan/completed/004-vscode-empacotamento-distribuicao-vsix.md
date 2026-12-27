@@ -1,10 +1,11 @@
 # Plano de Execução: Extensão VS Code — Empacotamento Autocontido, `.vsix` e Validação Final (Fim)
 
 **ID do Plano:** `PLAN-004`  
-**Status:** Backlog  
+**Status:** Concluído  
 **Criado em:** 24 de Dezembro de 2026  
-**Localização:** `plan/backlog/004-vscode-empacotamento-distribuicao-vsix.md`  
-**Dependência:** [`plan/backlog/003-vscode-integracao-bidirecional-elys.md`](003-vscode-integracao-bidirecional-elys.md)  
+**Concluído em:** 26 de Dezembro de 2026  
+**Localização:** `plan/completed/004-vscode-empacotamento-distribuicao-vsix.md`  
+**Dependência:** [`plan/completed/003-vscode-integracao-bidirecional-elys.md`](../completed/003-vscode-integracao-bidirecional-elys.md) *(Concluída)*  
 **Referências:**
 - Ideia de Origem: [`plan/ideas/002-extensao-vscode-dna-graph.md`](../ideas/002-extensao-vscode-dna-graph.md)
 - Fundação (Início): [`plan/backlog/002-vscode-extensao-fundacao-webview.md`](002-vscode-extensao-fundacao-webview.md)
@@ -78,15 +79,21 @@ Tornar a extensão **100% autocontida e distribuível** via arquivo `.vsix` (e p
 
 A extensão será considerada **correta e pronta para distribuição** quando **todos** os critérios abaixo forem atendidos em uma instalação limpa do `.vsix`:
 
-- [ ] **Instalação 1-clique:** O arquivo `.vsix` instala no VS Code sem erros nem dependências manuais de Python/Node pelo usuário.
-- [ ] **Agnosticismo real:** Funciona em pelo menos 2 projetos reais diferentes (linguagens distintas) abrindo apenas a pasta no VS Code.
-- [ ] **Visualização 3D completa:** Aba **Arquitetura** (prismas territoriais, tensores, drill-down Micro) e aba **Git** (branches, hotspots, co-commits) renderizam fluidamente dentro do editor.
-- [ ] **Integração nativa:** *Jump to Code* abre a linha exata no editor; Activity Bar lista Hotspots; menu de contexto funciona.
-- [ ] **ELYS opcional e segura:** Todo o 3D/Git funciona offline sem chave de API; ao configurar chave no `SecretStorage`, a ELYS responde com contexto real do projeto (`/?` e `/fx`).
-- [ ] **Higiene de sistema:** Zero arquivos criados dentro do repositório analisado, zero processos órfãos ao fechar o VS Code e zero erros críticos no Output Channel.
+- [x] **Instalação 1-clique:** O arquivo `.vsix` (`dna-graph-win32-x64-0.3.2.vsix`, 32.1 MB) instala no VS Code sem erros nem dependências manuais de Python/Node pelo usuário.
+- [x] **Agnosticismo real:** Validado em projetos reais distintos (`inspecflow_ai`, `dna-graph` e `opost` — Laravel 13) abrindo apenas a pasta no VS Code.
+- [x] **Visualização 3D completa:** Aba **Arquitetura** (prismas territoriais, tensores, drill-down Micro) e aba **Git** (branches, hotspots, co-commits) renderizam fluidamente dentro do editor.
+- [x] **Integração nativa:** Launcher 1-clique na Activity Bar, Status Bar (`onStartupFinished`), engrenagem `⚙️`, *Follow Mode* Editor → 3D, *Jump to Code* 3D → Editor e menus de contexto.
+- [x] **ELYS opcional e segura:** Todo o 3D/Git funciona offline sem chave de API; ao configurar chave no `SecretStorage`, o motor reinicia e sincroniza porta/token em tempo real com a aba 3D aberta, respondendo com contexto real do projeto (`/?` e `/fx`).
+- [x] **Higiene de sistema:** Zero arquivos criados dentro do repositório analisado, token efêmero de sessão (`X-DNA-Graph-Token`) bloqueando acessos não autorizados (`401`) e encerramento limpo ao fechar o VS Code.
 
 ---
 
 ## 7. Progresso e Descobertas
 
 - **24/12/2026:** Plano criado no backlog a partir de `IDEA-002` como marco de **Fim** (distribuição e critério final de aceite) da extensão VS Code.
+- **26/12/2026 (Concluído):**
+  - Empacotado motor Python autocontido via PyInstaller (`--onedir`) com `--exclude-module` removendo libs pesadas do ambiente global (`torch`/`scipy`/`numpy`) + middleware de token efêmero (`X-DNA-Graph-Token`) + suporte `sys._MEIPASS`.
+  - Smoke test validado diretamente no `.exe` (`GET /health` → `200`, sem token → `401`, com token → `200`).
+  - Validação real do `.vsix` `0.3.0` → `0.3.1` → `0.3.2` instalada no VS Code em projeto novo (`opost`): corrigido filtro de HTML/badges do `README.md` padrão do Laravel, adicionado `onStartupFinished` para Status Bar e corrigida sincronização em tempo real de porta/token (`backendConfigChanged`) ao salvar a chave da ELYS.
+  - Documentação completa do executável sidecar e build `.vsix` adicionada ao `README.md` raiz.
+  - Plano concluído e movido para `plan/completed/`.

@@ -173,9 +173,15 @@ export function activate(context: vscode.ExtensionContext): void {
 
     if (backendManager?.getStatus().running) {
       const opts = await getBackendOptions();
-      await backendManager.restartIfRunning(opts);
+      const restarted = await backendManager.restartIfRunning(opts);
+      if (restarted) {
+        DnaGraphPanel.currentPanel?.notifyBackendConfigChanged(
+          restarted.apiBaseUrl,
+          restarted.sessionToken
+        );
+      }
       vscode.window.showInformationMessage(
-        'DNA Graph: Chave da ELYS salva no SecretStorage e motor reiniciado.'
+        'DNA Graph: Chave da ELYS salva no SecretStorage e motor reconectado.'
       );
     } else {
       vscode.window.showInformationMessage(
@@ -187,6 +193,16 @@ export function activate(context: vscode.ExtensionContext): void {
   const clearApiKeyFlow = async () => {
     await context.secrets.delete(SECRET_API_KEY);
     DnaGraphPanel.currentPanel?.notifyApiKeyStatusChanged(false);
+    if (backendManager?.getStatus().running) {
+      const opts = await getBackendOptions();
+      const restarted = await backendManager.restartIfRunning(opts);
+      if (restarted) {
+        DnaGraphPanel.currentPanel?.notifyBackendConfigChanged(
+          restarted.apiBaseUrl,
+          restarted.sessionToken
+        );
+      }
+    }
     vscode.window.showInformationMessage('DNA Graph: Chave API da ELYS removida do SecretStorage.');
   };
 
@@ -239,7 +255,7 @@ export function activate(context: vscode.ExtensionContext): void {
     const savedKey = await context.secrets.get(SECRET_API_KEY);
     const hasApiKey = Boolean(savedKey && savedKey.trim().length > 5);
 
-    const apiBaseUrl = await vscode.window.withProgress(
+    const { apiBaseUrl, sessionToken } = await vscode.window.withProgress(
       {
         location: vscode.ProgressLocation.Notification,
         title: `DNA Graph: Inicializando motor 3D para "${folder.name}"...`,
@@ -255,6 +271,7 @@ export function activate(context: vscode.ExtensionContext): void {
       context.extensionUri,
       {
         apiBaseUrl,
+        sessionToken,
         workspaceName: folder.name,
         workspacePath: folder.uri.fsPath,
         syncActiveEditor,
