@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.3 — 2026-12-27
+- Corrigido erro `AttributeError` (`sqlite3.Row`) ao entrar no escopo Micro de arquivos sem símbolos AST internos (`.blade.php`, `.json`, `.css`, `.md`, etc.).
+- Adicionado handler global de exceções com headers CORS no backend para nunca mascarar erros reais como `Network Error` no Webview.
+
 ## 0.3.0 — 2026-12-26
 - Empacotamento autocontido com motor Sidecar Windows (`win32-x64`) — zero dependência de Python para o usuário final.
 - Proteção da API local com token efêmero de sessão (`X-DNA-Graph-Token`).

@@ -1,28 +1,37 @@
 ---
 layer: overview
-generated_at: "2026-10-13T18:44:23.501037"
-total_files: 64
-total_symbols: 215
+generated_at: "2026-12-26T22:36:13.550198"
+total_files: 136
+total_symbols: 704
+total_routes: 75
 ---
 
 # Visão Geral do Produto
 
 ## 1. Propósito e Problema Resolvido
-- [Documentado] O **GraphRAG Project Planner** é uma ferramenta full-stack projetada para transformar requisitos de software descritos em arquivos Markdown em grafos de conhecimento interativos.
-- [Inferência IA] O sistema resolve a dificuldade de visualização e rastreabilidade em projetos complexos, utilizando LLMs (via OpenRouter) para extrair automaticamente entidades (Épicos, Features, Tarefas) e seus relacionamentos, permitindo o acompanhamento do status de desenvolvimento (Pendente, Em andamento, Concluído, Bloqueado) de forma hierárquica e visual.
+- [Documentado] **DNA Graph** é um segundo cérebro técnico e explorador espacial tridimensional de software que funciona tanto como **extensão para o VS Code** quanto em modo web.
 
-## 2. Evidências da Estrutura do Repositório
-- [Fato observável] O repositório contém 64 arquivos no total, com uma clara separação entre backend (Python/FastAPI) e frontend (React/Vite/Cytoscape.js).
-- [Fato observável] Foram identificados 215 símbolos, incluindo 29 classes de domínio (ex: `Node`, `Edge`, `GraphStats`) e 18 rotas de API que gerenciam o ciclo de vida do grafo e a inspeção de nós.
-- [Documentado] O projeto utiliza `Cytoscape.js` para a renderização do grafo no frontend e `Pydantic` para a validação de esquemas no backend.
-- [Documentado] A persistência é baseada em arquivos Markdown de entrada (`/databases`) e cache local de grafos estruturados (`/.cache`).
+## 2. Diferenciais & Tecnologias Centrais
+- [Fato observável] O projeto implementa capacidades especializadas de: **regras de negócio convencionais e persistência transacional**.
 
-## 3. Principais Módulos e Componentes Identificados
-- [Fato observável] **Backend (API)**: Estruturado em `api/app/`, contendo serviços de GraphRAG, esquemas de dados e rotas REST para manipulação de grafos (`/project`, `/link`, `/node-evidence/{node_id}`).
-- [Fato observável] **Frontend (UI)**: Composto por componentes React como `NodeInspectionModal`, `ProcessingModal` e `StatusBadge`, focados na interação do usuário com a topologia do projeto.
-- [Fato observável] **Engine de Processamento**: O sistema utiliza um fluxo de extração baseado em LLM, configurável via `model.txt` e `api_key.txt`, centralizando a inteligência no serviço de GraphRAG.
+- [Fato observável] Integrações e ecossistema externo detectado: `pathlib.Path`, `typing.Dict`, `typing.Any`, `typing.Optional`, `typing.List`, `react`, `typing.Tuple`, `typing.Set`, `os`, `pytest`.
 
-## 4. Riscos e Observações Técnicas
-- [Inferência IA] **Dependência de LLM**: A qualidade da estrutura do grafo depende diretamente da capacidade do modelo configurado em `model.txt` de interpretar corretamente a hierarquia dos arquivos Markdown.
-- [Inferência IA] **Escalabilidade de Cache**: O uso de um diretório `.cache/` para grafos JSON sugere uma estratégia de performance para evitar chamadas repetitivas à API, mas pode gerar inconsistências se os arquivos Markdown originais forem alterados sem a invalidação do cache.
-- [Inferência IA] **Segurança**: Embora o `.gitignore` proteja as chaves de API, a aplicação expõe endpoints de manipulação de dados que, em um ambiente de produção, exigiriam camadas adicionais de autenticação e controle de acesso, visto que atualmente o sistema parece focado em uso local ou desenvolvimento.
+## 3. Mapa Cognitivo do Sistema
+- [[domains|Domínios de Negócio]]: Contextos delimitados, entidades de domínio e persistência relacional.
+- [[architecture|Arquitetura de Software]]: Padrões arquiteturais, territórios e fronteiras de camadas.
+- [[components|Catálogo de Componentes]]: Módulos estruturais, hotspots de churn e acoplamento temporal.
+
+## 4. Evidências da Estrutura do Repositório
+- [Fato observável] Repositório possui 71 arquivos de código, 50 de documentação e 11 de configuração.
+- [Fato observável] Territórios Topológicos: Frontend (27 arquivos), Backend (41 arquivos), Database (2 arquivos), Infra (56 arquivos), QA (10 arquivos).
+- [Fato observável] Foram extraídas 78 classes, 543 funções, 75 rotas de API, 0 tabelas de banco e 8 componentes de UI.
+
+## 5. Principais Serviços, Contratos e Entidades Identificados
+- [Fato observável] **Serviços Centrais (Core Services):** [[api/app/services/architecture_agent.py|ArchitectureAgent]], [[api/app/services/base_cognitive_agent.py|BaseCognitiveAgent]], [[api/app/services/code_parser_service.py|CodeParserService]], [[api/app/services/cognitive_dialogue_service.py|CognitiveDialogueService]], [[api/app/services/cognitive_orchestrator_service.py|CognitiveOrchestratorService]], [[api/app/services/components_agent.py|ComponentsAgent]], [[api/app/services/domains_agent.py|DomainsAgent]], [[api/app/services/framework_profile_service.py|FrameworkProfileService]], [[api/app/services/git_analyzer_service.py|GitAnalyzerService]], [[api/app/services/graph_service.py|GraphService]], [[api/app/services/iterative_cognitive_service.py|IterativeCognitiveService]], [[api/app/services/llm_service.py|LLMService]].
+- [Fato observável] **Contratos e Interfaces:** Implementação direta sem interfaces segregadas.
+- [Fato observável] **DTOs & Contratos de Dados:** [[api/app/schemas/graph.py|GraphResponse]], [[api/app/schemas/graph.py|StatusUpdateRequest]], [[api/app/schemas/graph.py|NodeDetailResponse]], [[api/app/schemas/graph.py|HealthResponse]], [[api/app/schemas/graph.py|ProjectLinkRequest]], [[api/app/schemas/graph.py|ProjectConfigResponse]], [[api/app/schemas/graph.py|ExpandTopologyRequest]], [[api/app/schemas/graph.py|CollapseTopologyRequest]].
+- [Fato observável] **Tabelas de Banco:** Nenhuma identificada.
+- [Fato observável] **Rotas de API:** `GET /project`, `POST /link`, `POST /scan-index`, `GET /git-summary`, `GET /hotspots`, `GET /temporal-coupling`, `GET /commits`, `GET /tensor/entities`, `GET /tensor/flow`, `GET /tensor/provenance`.
+
+## 6. Riscos e Observações Técnicas
+- [Inferência IA] Recomenda-se manter os testes de integração e o monitoramento das fronteiras entre serviços atualizados.

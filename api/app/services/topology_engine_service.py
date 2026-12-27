@@ -1394,7 +1394,8 @@ class TopologyEngineService:
                         }
                     })
             else:
-                f_lvl, is_f_c = self.classify_level_with_confidence(clean_path, file_reg, file_rec.get("file_type"))
+                file_rec_dict = dict(file_rec)
+                f_lvl, is_f_c = self.classify_level_with_confidence(clean_path, file_reg, file_rec_dict.get("file_type"))
                 arch_role = file_levels.get(f_lvl, {}).get("label", "Não classificado") if is_f_c else "Não classificado"
                 nodes.append({
                     "id": f"file:{clean_path}",

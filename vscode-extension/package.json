@@ -2,7 +2,7 @@
   "name": "dna-graph",
   "displayName": "DNA Graph 3D",
   "description": "Explorador Topológico 3D, Motor Tensorial de Dados, Evolução Git e Mente Cognitiva (ELYS) dentro do VS Code.",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "publisher": "dna-graph",
   "license": "MIT",
   "icon": "resources/dna-graph-icon.png",
